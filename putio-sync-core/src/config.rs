@@ -517,7 +517,8 @@ pub const DEFAULT_ARR_USERNAME: &str = "putio-sync";
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(default)]
 pub struct ArrConfig {
-    /// Answer the Transmission RPC at `/transmission/rpc`
+    /// Answer the Transmission RPC at `/transmission/rpc` and the qBittorrent API at
+    /// `/api/v2/` (feature 067)
     pub enabled: bool,
     /// Username the *arr apps send
     pub username: String,
@@ -1726,7 +1727,7 @@ impl Config {
             self.database.path = Some(expand_path(db)?);
         }
 
-        // The daemon moves uploaded watch files here (`~/processed` in the README)
+        // The daemon moves uploaded watch files here (`~/processed` in the docs)
         if let Some(archive) = &self.watch.archive_directory {
             self.watch.archive_directory = Some(expand_path(archive)?);
         }

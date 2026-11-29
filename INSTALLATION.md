@@ -350,7 +350,7 @@ docker run -d \
   server --daemon
 ```
 
-See the main README for Docker Compose examples.
+See [Docker](site/book/src/docker.md) for Docker Compose examples.
 
 ### Hardened images
 
@@ -371,7 +371,7 @@ the default image, so switching is a tag change.
 ### Media server (DLNA)
 
 TVs and players find putio-sync with multicast discovery, which Docker's default bridge
-network hides. To use the media server ([README](README.md#media-server)), run the container
+network hides. To use the media server ([Media server](site/book/src/media-server.md)), run the container
 on the host network. In Docker Compose:
 
 ```yaml
@@ -590,7 +590,7 @@ After installation:
 5. **Follow a guide**: the [guides](https://devclinton.github.io/putio-sync/docs/guides/index.html)
    walk through setup on each platform, then adding Radarr, Sonarr and more.
 
-See the main [README.md](README.md) for usage examples and features.
+See [Using putio-sync](site/book/src/using.md) for usage examples and [All features](site/book/src/features.md) for what it does.
 
 ---
 

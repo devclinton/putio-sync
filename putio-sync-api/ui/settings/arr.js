@@ -457,7 +457,7 @@ function updateOffer(list, reload) {
   return box;
 }
 
-const PATH_HELP = "https://github.com/devclinton/putio-sync#path-mapping";
+const PATH_HELP = "https://devclinton.github.io/putio-sync/docs/radarr-and-sonarr.html#path-mapping";
 
 /** Can the application see the download folder (R10); null before a check */
 function pathLines(check, app) {

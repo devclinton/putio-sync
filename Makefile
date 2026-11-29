@@ -1,4 +1,5 @@
 .PHONY: help build test clean fmt lint ci install run-cli dev release check doc i18n i18n-translate i18n-cli \
+	config-reference config-reference-check \
 	dist-linux dist-macos docker-dhi release-patches \
 	docker-build docker-test docker-run docker-push docker-clean \
 	build-deb build-snap build-flatpak packages \
@@ -108,6 +109,12 @@ i18n-translate: i18n ## Translate the missing strings of the web UI and the CLI 
 
 i18n-cli: ## Refresh the CLI's catalogs from its strings (feature 060)
 	UPDATE_I18N=1 cargo test -p putio-sync-cli --test i18n_catalog
+
+config-reference: ## Rewrite the docs' config reference page from the config structs (feature 065)
+	UPDATE_CONFIG_REFERENCE=1 cargo test -p putio-sync-core --test config_reference
+
+config-reference-check: ## Fail when the config reference page is out of date (also part of `cargo test`)
+	cargo test -p putio-sync-core --test config_reference
 
 check: ## Quick check that the code compiles
 	@echo "Checking compilation..."

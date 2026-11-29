@@ -34,6 +34,7 @@
 - [Using putio-sync](using.md)
 - [Commands](commands.md)
 - [Configuration](configuration.md)
+- [Config reference](config-reference.md)
 - [Web UI](web-ui.md)
 - [Docker](docker.md)
 

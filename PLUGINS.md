@@ -386,7 +386,7 @@ its manifest, or a `plugin.toml` with its entry file. A URL can point at a `.was
 own folder in the plugins folder and starts off, with its hosts and folders listed for you
 to check before turning it on. Installing over a plugin of the same name needs **Replace a plugin of the same name**,
 which keeps its settings and store. `POST /plugins/install` does the same from scripts; see
-the [README](README.md#http-api).
+the [HTTP API](site/book/src/web-ui.md#http-api).
 
 ### Plugins from the registry
 

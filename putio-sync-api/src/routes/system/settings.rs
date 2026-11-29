@@ -928,7 +928,7 @@ async fn preview_precheck(
 }
 
 /// Download fields the engine's download manager picks up for the next download
-/// (README "Settings from the UI", checked against the daemon code)
+/// (docs, "Settings from the UI" in site/book/src/web-ui.md, checked against the daemon code)
 const DOWNLOAD_LIVE: &[&str] = &[
     "workers",
     "bandwidth_limit_bytes_per_sec",

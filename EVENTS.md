@@ -1,6 +1,6 @@
 # Events
 
-putio-sync puts what happens on one internal event bus. [Event hooks](README.md#event-hooks)
+putio-sync puts what happens on one internal event bus. [Event hooks](site/book/src/event-hooks.md)
 deliver each event as JSON to a command or a webhook, and later features (Lua plugins,
 notifications, media-server refresh) read the same events.
 
