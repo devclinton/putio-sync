@@ -17,6 +17,10 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 - Internal, with no change in behaviour: the downloader, the API, the Radarr/Sonarr
   service, storage and the pre-check reach Put.io through a provider interface (069, step
   1), the groundwork for other cloud providers. Put.io is the only provider.
+- Internal, with no change for Put.io: a provider can say its download links expire (069,
+  step 2). For such a provider no link is stored with a queued file, and each retry of a
+  download asks for a new one. Put.io's links last, so its queue rows and retries are as
+  they were.
 - The README is one page (065): what putio-sync is, how to install it, a quick start and
   links. Everything else it held is in the [docs](https://devclinton.github.io/putio-sync/docs/),
   one page per topic, with the same headings; the README keeps an entry for each old

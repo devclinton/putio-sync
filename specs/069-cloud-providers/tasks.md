@@ -25,10 +25,19 @@
 - [x] T012 CHANGELOG, ROADMAP
 - [x] T013 All checks pass; no string, config or catalog change
 
-## Later steps (not started; see plan.md)
+## Later steps (see plan.md)
 
-- [ ] T014 Decisions: one provider or several, names, which provider first
-- [ ] T015 Provider-neutral ids in the database; the link fetched when a download starts
+- [ ] T014 Decisions: one provider or several, names (which provider first: Real-Debrid)
+- [x] T015 The link asked for when a download starts and on a retry, and not at queue
+  time where links expire (step 2)
+- [x] T021 `research.md`: the Real-Debrid column checked against its API documentation
+- [x] T022 Design for provider-neutral ids, with the SQLite facts it rests on pinned by
+  `remote_id_storage.rs` (plan.md, "Ids")
+- [ ] T023 Tests pinning today's JSON for ids (API, events) before the type moves
+- [ ] T024 `RemoteId` as number-or-text, in the trait's models, with JSON and SQLite forms
+- [ ] T025 Rebuild the eight tables keyed on the row id; migration test from the previous
+  schema with rows in every table
+- [ ] T026 Database repositories, then download, API, *arr, doctor, pipeline on `RemoteId`
 - [ ] T016 Capability gating, with what is off said in the API, UI and CLI
 - [ ] T017 Choosing a provider: config, sign-in, setup, doctor
 - [ ] T018 The first other provider

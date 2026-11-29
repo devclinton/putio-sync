@@ -79,6 +79,10 @@ pub struct Capabilities {
     pub upload: bool,
     /// A download link is fetched with the account's credentials on the request
     pub authenticated_downloads: bool,
+    /// A download link stays good for as long as the file does and costs no call to
+    /// make, so it can be kept with a queued file and used again on a retry. Without
+    /// this, a link is asked for when a download starts and again on each retry.
+    pub lasting_links: bool,
 }
 
 impl Capabilities {
@@ -95,6 +99,7 @@ impl Capabilities {
         transfer_callback: true,
         upload: true,
         authenticated_downloads: true,
+        lasting_links: true,
     };
 }
 
@@ -195,6 +200,18 @@ pub fn require_putio(provider: &dyn Provider) -> ClientResult<&PutioApiClient> {
             provider.name()
         ))
     })
+}
+
+/// The link to keep with a queued file: the provider's when its links last
+/// ([`Capabilities::lasting_links`]), and none (an empty string) when they do not. A
+/// link that expires is asked for when the download starts, so asking at queue time
+/// would spend a call per file on a link nobody uses.
+pub async fn link_to_keep(provider: &dyn Provider, id: RemoteId) -> ClientResult<String> {
+    if provider.capabilities().lasting_links {
+        provider.download_link(id).await
+    } else {
+        Ok(String::new())
+    }
 }
 
 fn numbers(ids: Vec<RemoteId>) -> Vec<i64> {
@@ -387,6 +404,18 @@ mod tests {
         let none = Capabilities::default();
         assert!(!none.folders && !none.subtitle_lookup && !none.mp4_conversion);
         assert_ne!(none, Capabilities::PUTIO);
+    }
+
+    #[tokio::test]
+    async fn a_link_is_kept_with_a_queued_file_only_where_links_last() {
+        let putio = PutioApiClient::new("t".to_string());
+        assert!(putio.capabilities().lasting_links);
+        let kept = link_to_keep(&putio, 3.into()).await.unwrap();
+        assert_eq!(kept, putio.get_download_url(3));
+
+        let bare = Bare(reqwest::Client::new());
+        assert!(!bare.capabilities().lasting_links);
+        assert_eq!(link_to_keep(&bare, 3.into()).await.unwrap(), "");
     }
 
     #[test]

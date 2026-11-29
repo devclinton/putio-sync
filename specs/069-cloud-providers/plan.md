@@ -2,7 +2,9 @@
 
 ## Approach
 
-One step per PR. Step 1 is built; the rest wait on the open decisions below.
+One step per PR. Step 1 is built, and the links half of step 2. The ids half of step 2 is
+designed below and not built. The owner chose Real-Debrid as the first other provider;
+the other two decisions are still open.
 
 ### Step 1 (built): the interface, Put.io behind it
 
@@ -22,9 +24,7 @@ One step per PR. Step 1 is built; the rest wait on the open decisions below.
 
 ### Later steps
 
-2. **Provider-neutral ids and links.** `RemoteId` able to hold a string; the `file_id`
-   and `transfer_id` columns with it (a migration); the download link fetched when a
-   download starts rather than stored when it is queued. No second provider yet.
+2. **Provider-neutral ids and links.** In two parts; see "Step 2" below.
 3. **Capability gating.** The features in the spec's hatch tables check a
    `Capabilities` flag, and the API, UI and CLI say "not on this provider". A test per
    flag. Still Put.io only, with a test provider.
@@ -34,6 +34,113 @@ One step per PR. Step 1 is built; the rest wait on the open decisions below.
    sign-in and a recorded-response test suite.
 6. **One PR for each of the other three.**
 7. **Names**, if the decision is to rename: after everything works, as its own PR.
+
+## Step 2
+
+### Links (built)
+
+What was there: a queue row stores a `download_url`, written when the file is queued.
+Nothing has downloaded from it for some time: `run_claimed` already made the link again
+when a download started, on `main` as after step 1. So rows queued before any upgrade
+work, whatever their stored link says, and a paused or failed row that is resumed gets a
+link when it starts. Two things were still wrong for a provider whose links cost a call
+and expire:
+
+1. **A link was asked for per file at queue time** (the sync, the verify requeue, the
+   Library check's requeue). On Real-Debrid that is one `unrestrict/link` call per file
+   against 250 requests a minute, for a link nobody downloads from.
+2. **A retry inside one download used the link the download started with**, so a link
+   that ran out mid-file would be tried again until the retries were used up.
+
+What changed:
+
+- `Capabilities::lasting_links`: a link stays good for as long as the file does and
+  costs no call. True for Put.io, whose link is an address on its API.
+- `link_to_keep(provider, id)`: the link for a queue row. The provider's where links
+  last, an empty string where they do not. The three queue-time callers use it. Put.io
+  rows are written exactly as before, so an earlier binary reads the same rows.
+- `DownloadManager::attempt_link`: the first attempt uses the link the download started
+  with (`run_claimed` asks for it, and a failure there keeps the row and backs off, as
+  before). A retry uses it again where links last; where they do not, or the download
+  started with none, each retry asks the provider for a new one.
+- The `download_queue.download_url` column stays, `NOT NULL`, holding `''` for a
+  provider without lasting links. No migration.
+
+Left alone, on purpose: the CLI's `download` and `queue add` commands and the `server`
+command's transfer watcher still build Put.io's link from the client they hold; they move with the
+CLI (T020). `GET /putio/files/{id}/download` and the local download route ask for a link
+when called, which is right for both kinds.
+
+For the provider step: a failed `download_link` when a download starts keeps the row and
+tries again later, whatever the reason. Real-Debrid's permanent reasons (error codes 22,
+24, 35) have to come back as errors that `is_transient` calls permanent, or such a row is
+retried for ever. And a waiting reason for "the provider is refusing links" (rate limit,
+too many active downloads) belongs with the provider, not here: Put.io never produces it.
+
+### Ids (designed, not built)
+
+**Why not in this step.** About 450 places in 200 files type an id as `i64`: the
+`Provider` trait's own models (`FileEntry.id`, `parent_id`, `Transfer.id`, `file_id`),
+every repository in `putio-sync-db`, the download manager's maps and events, the API's
+path parameters and JSON, the CLI's arguments, the *arr service, the doctor, the pipeline.
+Twenty tables hold a `file_id` or `transfer_id`, eight of them as the row id. Changing
+all of it in one commit, with a migration of a live database inside it, is the risky big
+step. The facts the design needs are pinned by `putio-sync-db/tests/remote_id_storage.rs`
+instead, against today's schema.
+
+**The type.** `RemoteId` becomes a number or a text: `Num(i64)` for Put.io, always;
+`Text` for a provider whose ids are not numbers. A text id always starts with its
+provider's short name and a colon (`rd:…`), for two reasons: SQLite would turn a text id
+made only of digits into a number (`"0123"` becomes `123`; pinned), and the prefix keeps
+ids apart if several providers are ever allowed at once, so neither answer to that
+decision is foreclosed. `RemoteId` stops being `Copy` (a clone of a shared string).
+
+**JSON, routes, CLI, events.** A number id is written as a JSON number and a text id as
+a JSON string; either is read. Put.io's JSON does not change by a byte: numbers stay
+numbers in the API, in `EVENTS.md` payloads and in what plugins and hooks receive. A
+path parameter or CLI argument made of digits is a number id, anything else a text id.
+Before any of it moves, tests pin today's JSON for the queue, downloads, history,
+transfers, transfer choices, the Library check and one event, so the move is checked
+against them.
+
+**The database, and the downgrade answer.** No column changes type.
+
+- *Twelve tables* declare the id `INTEGER` without it being the row id (`downloads`,
+  `download_history`, `download_queue`, `arr_items`, `arr_item_files`,
+  `transfer_choice_files`, `pipeline_items`, `pipeline_item_files`, `release_checks`,
+  `release_reports`, `storage_run_files`, `verify_problems`). SQLite stores a number
+  there as a number and a prefixed text as text, and `UNIQUE` and the indexes work for
+  both (pinned). These need **no migration**. `RemoteId` binds as an integer or a text
+  and reads back by the stored value's type.
+- *Eight tables* key on the id as `INTEGER PRIMARY KEY`, which is SQLite's row id and
+  refuses text (pinned): `download_sources`, `transfer_origins`, `rule_decisions`,
+  `stream_files`, `organise_moves`, `pipeline_holds`, `transfer_choices`,
+  `pipeline_deferred_deletes`. Each is rebuilt with the key declared `INT PRIMARY KEY`:
+  the same name, the same values, numbers still numbers, `ON CONFLICT(file_id)` still
+  working, but an ordinary unique column that also takes text (pinned). The rebuild is
+  the pattern `migrate_pipeline_steps_checks` uses: in one transaction, create the new
+  table, copy every row, drop, rename, recreate the indexes; skipped when the table's
+  SQL already says `INT PRIMARY KEY`, so it can run any number of times.
+- **Downgrade works for a Put.io install**, after either kind of table: every value is
+  the integer it was, every column and table name is the same, and the earlier binary's
+  `CREATE TABLE IF NOT EXISTS` leaves the rebuilt tables alone. What an earlier binary
+  cannot read is a row with a text id, and those exist only after another provider has
+  been chosen, which that binary cannot do either.
+- The migration test builds a database with `origin/main`'s schema (a copy of its
+  `schema.rs` statements kept in the test), puts rows in all twenty tables, opens it
+  with the new code, and checks every row, every index and `PRAGMA foreign_key_check`;
+  then opens it a second time, and then runs the old statements over it again.
+
+**Order of work**, each its own PR and each compiling with Put.io unchanged:
+
+1. The JSON pin tests (no code change).
+2. `RemoteId` as number-or-text with its JSON and SQLite forms and tests; the trait's
+   models take it; the Put.io implementation turns it back into a number at its edge and
+   answers "not a Put.io id" for a text one.
+3. The eight rebuilds, with the migration test. Nothing writes text yet.
+4. `putio-sync-db` repositories and models take `RemoteId`.
+5. The download crate (maps, events, queue), then the API and *arr service, then the
+   doctor, pipeline and CLI.
 
 ## Open decisions (the owner's; step 1 forecloses none)
 
@@ -52,7 +159,8 @@ One step per PR. Step 1 is built; the rest wait on the open decisions below.
      (`putio_*`), routes (`/putio/...`), snap, Docker image and Homebrew formula kept as
      aliases for a time.
    - Step 1 renames nothing.
-3. **Which provider first?**
+3. **Which provider first?** Decided 2026-11-29: Real-Debrid. The notes below are why it
+   was a question.
    - Premiumize is nearest Put.io (folders, links on the item, a transfer for every kind
      of source), so it tests the interface least and ships soonest.
    - Real-Debrid has the most users and is the furthest (no tree, two-step links, file
@@ -73,6 +181,16 @@ One step per PR. Step 1 is built; the rest wait on the open decisions below.
 - Tests: `provider.rs` unit tests, `putio-sync-download/tests/provider_seam.rs` (new).
   Changed for types only: an import in the test modules of
   `putio-sync-download/src/stream.rs` and `putio-sync-storage/src/tests.rs`.
+
+## Files (step 2, links)
+
+- `putio-sync-client/src/provider.rs` (`lasting_links`, `link_to_keep`), `lib.rs`
+- `putio-sync-download/src/manager.rs` (`attempt_link`, the sync's queue write),
+  `verify.rs`; `putio-sync-api/src/routes/system/library.rs`
+- Tests: `putio-sync-download/tests/download_links.rs` (new),
+  `putio-sync-db/tests/remote_id_storage.rs` (new), one more unit test in `provider.rs`.
+  Changed: one assertion in `putio-sync-download/tests/provider_seam.rs`, whose provider
+  does not say its links last, so its queue rows now hold no link.
 
 ## Risks
 

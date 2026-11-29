@@ -16,7 +16,7 @@ use crate::transfer_events::{self, TransferChange, TransferClass, TransferEvents
 use crate::utils::retry_with_stall_detection;
 use futures_util::FutureExt;
 use putio_sync_client::models::Transfer;
-use putio_sync_client::{error_chain, FileEntry, Provider, RemoteId};
+use putio_sync_client::{error_chain, link_to_keep, FileEntry, Provider, RemoteId};
 use putio_sync_core::bandwidth::{
     Override, OverrideMode, Policy, ScheduleEntry, Status as BandwidthStatus, DEFAULT_SLOW_LIMIT,
 };
@@ -426,7 +426,7 @@ pub struct DownloadFile {
     pub relative_path: String,
     /// File size in bytes
     pub file_size: u64,
-    /// Download URL
+    /// The link the first attempt downloads from; empty asks the provider for one
     pub download_url: String,
     /// Put.io's CRC32 of the file, when known
     pub crc32: Option<String>,
@@ -2078,6 +2078,26 @@ impl DownloadManager {
         result
     }
 
+    /// The link one attempt at `file` downloads from. The first attempt uses the link
+    /// the download started with. A retry does too where the provider's links last
+    /// (Put.io); where they expire, or the download started with none, it asks the
+    /// provider for a new one, so a link that ran out is never tried twice.
+    async fn attempt_link<'f>(
+        &self,
+        file: &'f DownloadFile,
+        attempt: u32,
+    ) -> DownloadResult<std::borrow::Cow<'f, str>> {
+        let keep = attempt == 0 || self.client.capabilities().lasting_links;
+        if keep && !file.download_url.is_empty() {
+            return Ok(std::borrow::Cow::Borrowed(&file.download_url));
+        }
+        self.client
+            .download_link(file.file_id.into())
+            .await
+            .map(std::borrow::Cow::Owned)
+            .map_err(DownloadError::ClientError)
+    }
+
     /// Stream `file` into the hidden file of `target_path`, with retries. Each attempt
     /// continues from what the hidden file holds, so a retry after a failed attempt
     /// never asks for a range the file lacks. With `hash`, each attempt's CRC32 starts
@@ -2102,8 +2122,11 @@ impl DownloadManager {
         let resume_enabled = config.resume_enabled;
         let stop = self.stop_signal(file.file_id);
         let label = format!("Download {}", filename);
+        let attempts = std::sync::atomic::AtomicU32::new(0);
         let download = retry_with_stall_detection(
             || async {
+                let attempt = attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let link = self.attempt_link(file, attempt).await?;
                 let from = if resume_enabled {
                     check_resume(&temp_path, file.file_size).await?
                 } else {
@@ -2124,7 +2147,7 @@ impl DownloadManager {
                 };
                 stream_to_temp(
                     client,
-                    &file.download_url,
+                    &link,
                     target_path,
                     filename,
                     Some(file.file_size),
@@ -2717,9 +2740,8 @@ impl DownloadManager {
                 file.name, file.size, relative_path
             );
 
-            let download_url = self
-                .client
-                .download_link(file.id.into())
+            // Kept with the row only where links last; the download asks for its own
+            let download_url = link_to_keep(self.client.as_ref(), file.id.into())
                 .await
                 .map_err(DownloadError::ClientError)?;
 
