@@ -63,7 +63,7 @@ reqwest = { workspace = true }
 chrono = "0.4"
 
 # Base64 encoding/decoding
-base64 = "0.22"
+base64 = "0.23"
 
 # UUID generation
 uuid = { version = "1.6", features = ["v4"] }

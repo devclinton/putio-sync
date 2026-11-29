@@ -44,7 +44,7 @@ sqlx = { workspace = true }
 
 # Utilities
 dirs = { workspace = true }
-base64 = "0.22"
+base64 = "0.23"
 futures-util = "0.3"
 sha2 = "0.10"
 # Event ids (feature 027)
