@@ -13,6 +13,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use putio_sync_client::require_putio;
 use serde::{Deserialize, Serialize};
 use tracing::{error, info};
 
@@ -105,7 +106,8 @@ async fn trigger_scan(State(state): State<AppState>) -> Result<Json<ScanResponse
     info!("Manual scan triggered via API");
     match watcher
         .scan_once(
-            &state.client,
+            // The watcher uploads files the way Put.io takes them
+            require_putio(&state.client)?,
             delete_after_upload,
             state.database.as_deref(),
         )

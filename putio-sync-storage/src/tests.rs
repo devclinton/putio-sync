@@ -3,7 +3,7 @@
 
 use super::*;
 use mockito::{Matcher, Mock, Server, ServerGuard};
-use putio_sync_client::RetryPolicy;
+use putio_sync_client::{PutioApiClient, RetryPolicy};
 use putio_sync_db::models::{DownloadStatus, QueueStatus};
 use tempfile::TempDir;
 

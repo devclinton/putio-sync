@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use putio_sync_client::{error_chain, PutioApiClient};
+use putio_sync_client::{error_chain, require_putio, NewTransfer, Provider};
 use putio_sync_core::config::{normalize_arr_category, ArrServer, ArrSettings, PrecheckConfig};
 use putio_sync_core::pipeline_gate::PipelineGate;
 use putio_sync_core::rules::RuleSet;
@@ -198,7 +198,7 @@ const CATEGORY_FOLDER_TTL: Duration = Duration::from_secs(300);
 
 /// The *arr download client
 pub struct ArrService {
-    client: Arc<PutioApiClient>,
+    client: Arc<dyn Provider>,
     db: Arc<Database>,
     downloads: Arc<DownloadManager>,
     /// Swapped by [`ArrService::apply`] when the settings are saved (feature 018)
@@ -241,7 +241,7 @@ pub fn url_key(url: &str) -> String {
 impl ArrService {
     /// `target` is the sync's local target directory
     pub fn new(
-        client: Arc<PutioApiClient>,
+        client: Arc<dyn Provider>,
         db: Arc<Database>,
         downloads: Arc<DownloadManager>,
         settings: ArrSettings,
@@ -639,15 +639,17 @@ impl ArrService {
         payload: Payload,
     ) -> Result<putio_sync_client::Transfer, ArrError> {
         let parent = self.cached_category_folder(category).await?;
+        let parent = Some(parent.into());
         let added = match payload {
             Payload::Magnet(magnet) => {
                 self.client
-                    .add_transfer_url(&magnet, Some(parent), None)
+                    .add_transfer(NewTransfer::link(&magnet, parent))
                     .await
             }
             Payload::Torrent(bytes) => {
+                let filename = format!("{}.torrent", hash);
                 self.client
-                    .add_transfer_torrent(&format!("{}.torrent", hash), bytes, Some(parent))
+                    .add_transfer(NewTransfer::torrent(&filename, bytes, parent))
                     .await
             }
         };
@@ -1204,7 +1206,11 @@ impl ArrService {
         let refused = |e: putio_sync_client::ClientError| ArrError::Refused(error_chain(&e));
         let mut parent = 0;
         for segment in category.split('/').filter(|s| !s.is_empty()) {
-            let listing = self.client.list_files(parent).await.map_err(refused)?;
+            let listing = self
+                .client
+                .list_files(parent.into())
+                .await
+                .map_err(refused)?;
             let existing = listing
                 .files
                 .iter()
@@ -1217,7 +1223,9 @@ impl ArrService {
                         folder = segment,
                         parent, "Creating Put.io folder for arr category"
                     );
-                    self.client
+                    // Making a folder is Put.io's own
+                    require_putio(&self.client)
+                        .map_err(refused)?
                         .create_folder(segment, parent)
                         .await
                         .map_err(refused)?
@@ -1267,7 +1275,7 @@ impl ArrService {
             match self.client.list_transfers().await {
                 Ok(listing) => {
                     let transfers: HashMap<i64, _> =
-                        listing.transfers.into_iter().map(|t| (t.id, t)).collect();
+                        listing.into_iter().map(|t| (t.id, t)).collect();
                     let pending = self.pending_checks().await;
                     for item in items.iter().filter(|i| follows_putio(i)) {
                         let check = item.transfer_id.and_then(|id| pending.get(&id));
@@ -1604,7 +1612,7 @@ impl ArrService {
                 file_id,
                 "Deleting an arr item flagged fake from Put.io"
             );
-            if let Err(e) = self.client.delete_files(vec![file_id]).await {
+            if let Err(e) = self.client.delete_files(vec![file_id.into()]).await {
                 warn!(hash = %item.hash, error = %error_chain(&e), "Failed to delete Put.io files");
             }
         }
@@ -1878,13 +1886,13 @@ impl ArrService {
         }
 
         if let Some(transfer_id) = item.transfer_id {
-            if let Err(e) = self.client.cancel_transfers(vec![transfer_id]).await {
+            if let Err(e) = self.client.cancel_transfers(vec![transfer_id.into()]).await {
                 warn!(hash = %item.hash, error = %error_chain(&e), "Failed to cancel Put.io transfer");
             }
         }
         if let Some(file_id) = item.file_id {
             if item.state == ArrState::Done || delete_local {
-                if let Err(e) = self.client.delete_files(vec![file_id]).await {
+                if let Err(e) = self.client.delete_files(vec![file_id.into()]).await {
                     warn!(hash = %item.hash, error = %error_chain(&e), "Failed to delete Put.io files");
                 }
             }

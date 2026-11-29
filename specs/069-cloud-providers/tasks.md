@@ -1,0 +1,37 @@
+# Tasks: Other cloud providers (069)
+
+## Phase 1: Survey and spec (step 1)
+
+- [x] T001 Map every direct use of the Put.io client in the workspace
+- [x] T002 `research.md`: capability matrix for Put.io, Real-Debrid, AllDebrid,
+  Premiumize and TorBox, with what is unconfirmed marked
+- [x] T003 `spec.md`, `plan.md`: the later steps and the open decisions
+
+## Phase 2: The interface (step 1)
+
+- [x] T004 `provider.rs`: `Provider`, `Capabilities`, `RemoteId`, `NewTransfer`,
+  `require_putio`; Put.io as the implementation
+- [x] T005 The walk over `&dyn Provider`
+- [x] T006 Download manager, verify, dry run, stream and organiser on the interface
+- [x] T007 API state, handlers and routes on the interface
+- [x] T008 Arr service, storage, pre-check and the daemon's stall check on the interface
+- [x] T009 Put.io-only calls in the moved code go through `require_putio` / `as_putio`
+
+## Phase 3: Tests and docs (step 1)
+
+- [x] T010 Unit tests: capabilities, the hatch, `RemoteId`, the same calls as the client
+- [x] T011 `provider_seam.rs`: a provider that is not Put.io is synced, downloaded and
+  deleted from
+- [x] T012 CHANGELOG, ROADMAP
+- [x] T013 All checks pass; no string, config or catalog change
+
+## Later steps (not started; see plan.md)
+
+- [ ] T014 Decisions: one provider or several, names, which provider first
+- [ ] T015 Provider-neutral ids in the database; the link fetched when a download starts
+- [ ] T016 Capability gating, with what is off said in the API, UI and CLI
+- [ ] T017 Choosing a provider: config, sign-in, setup, doctor
+- [ ] T018 The first other provider
+- [ ] T019 The other three, one PR each
+- [ ] T020 The remaining crates off the Put.io client: doctor, DLNA, subtitles, watcher,
+  core, pipeline, CLI

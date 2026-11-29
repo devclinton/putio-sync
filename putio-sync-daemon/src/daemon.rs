@@ -6,7 +6,7 @@
 //! - API server (when enabled)
 
 use crate::error::DaemonResult;
-use putio_sync_client::PutioApiClient;
+use putio_sync_client::{Provider, PutioApiClient};
 use putio_sync_core::cleanup::EmptyFolderCleanup;
 use putio_sync_core::config::PrecheckConfig;
 use putio_sync_core::stall::StallTracker;
@@ -1146,12 +1146,12 @@ fn pipeline_gauges(counts: &Counts) -> Vec<(PipelineStage, PipelineState, usize)
 /// One stall check: fetch the transfer list, update `tracker` as of `now` and the
 /// `putio_sync_transfers_stalled` gauge. On a Put.io error nothing changes.
 pub async fn check_stalls(
-    client: &PutioApiClient,
+    client: &dyn Provider,
     tracker: &StallTracker,
     now: SystemTime,
 ) -> putio_sync_client::error::ClientResult<usize> {
-    let list = client.list_transfers().await?;
-    Ok(observe_stalls(&list.transfers, tracker, now))
+    let transfers = client.list_transfers().await?;
+    Ok(observe_stalls(&transfers, tracker, now))
 }
 
 /// [`check_stalls`] for a transfer list already fetched

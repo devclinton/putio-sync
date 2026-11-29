@@ -85,7 +85,7 @@ async fn putio_state(state: &AppState, path: &std::path::Path) -> &'static str {
     else {
         return "unknown";
     };
-    match state.client.get_file_details(download.file_id).await {
+    match state.client.file(download.file_id.into()).await {
         Ok(_) => "available",
         Err(e) if e.is_not_found() => "gone",
         Err(_) => "unknown",

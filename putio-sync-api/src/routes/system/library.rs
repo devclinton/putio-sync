@@ -271,13 +271,17 @@ async fn requeue(state: &AppState, db: &Database, row: &Row, file_id: i64) -> Ap
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let save_as = (saved != putio_sync_core::rules::sanitize_name(&row.name)).then_some(saved);
+    let link = match state.client.download_link(file_id.into()).await {
+        Ok(link) => link,
+        Err(e) => return Applied::Failed(e.to_string()),
+    };
     match db
         .queue()
         .add_redownload(
             file_id,
             &row.name,
             row.size,
-            &state.client.get_download_url(file_id),
+            &link,
             &folder,
             save_as.as_deref(),
         )

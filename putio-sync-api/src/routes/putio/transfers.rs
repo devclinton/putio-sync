@@ -35,6 +35,7 @@ use axum::{
     Json, Router,
 };
 use base64::Engine;
+use putio_sync_client::require_putio;
 use putio_sync_db::models::{Origin, TransferOrigin};
 use putio_sync_db::Choice;
 use putio_sync_download::waiting::code;
@@ -172,7 +173,7 @@ async fn retry_transfer(
     State(state): State<AppState>,
     Path(transfer_id): Path<i64>,
 ) -> Result<Json<TransferResponse>, ApiError> {
-    transfers::retry_transfer(&state.client, transfer_id)
+    transfers::retry_transfer(require_putio(&state.client)?, transfer_id)
         .await
         .map(Json)
 }
@@ -184,7 +185,7 @@ async fn readd_transfer(
     State(state): State<AppState>,
     Path(transfer_id): Path<i64>,
 ) -> Result<Json<ReaddResponse>, ApiError> {
-    transfers::readd_transfer(&state.client, transfer_id)
+    transfers::readd_transfer(require_putio(&state.client)?, transfer_id)
         .await
         .map(Json)
 }
@@ -218,7 +219,7 @@ async fn retry_transfers(
     request: Result<Json<CancelTransfersRequest>, JsonRejection>,
 ) -> Result<Json<RetryManyResponse>, ApiError> {
     let ids = bulk_ids(request)?;
-    transfers::retry_transfers(&state.client, ids)
+    transfers::retry_transfers(require_putio(&state.client)?, ids)
         .await
         .map(Json)
 }
@@ -231,7 +232,7 @@ async fn clear_transfers(
     request: Result<Json<ClearRequest>, JsonRejection>,
 ) -> Result<Json<ClearResponse>, ApiError> {
     let Json(request) = request.map_err(|rejection| ApiError::BadRequest(rejection.body_text()))?;
-    transfers::clear_transfers(&state.client, request)
+    transfers::clear_transfers(require_putio(&state.client)?, request)
         .await
         .map(Json)
 }

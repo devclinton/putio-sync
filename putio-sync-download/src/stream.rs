@@ -4,7 +4,7 @@ use crate::error::{DownloadError, DownloadResult};
 use crate::files::{create_temp_path, Crc32};
 use crate::rate_limiter::RateLimiter;
 use putio_sync_client::client::loggable_url;
-use putio_sync_client::PutioApiClient;
+use putio_sync_client::Provider;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -274,7 +274,7 @@ fn write_error(e: std::io::Error, path: &Path) -> DownloadError {
 
 #[allow(clippy::too_many_arguments)]
 pub async fn stream_download(
-    client: &PutioApiClient,
+    client: &dyn Provider,
     url: &str,
     target_path: &Path,
     filename: &str,
@@ -354,7 +354,7 @@ fn sync_parent_dir(path: &Path) {
 /// returned in `crc32`.
 #[allow(clippy::too_many_arguments)]
 pub async fn stream_to_temp(
-    client: &PutioApiClient,
+    client: &dyn Provider,
     url: &str,
     target_path: &Path,
     filename: &str,
@@ -401,7 +401,7 @@ pub async fn stream_to_temp(
     // Make the authenticated request on the shared download client (connect and read
     // timeouts, no total one); a stop ends the wait for the server's answer
     debug!("Making download request to: {}", loggable_url(url));
-    let mut request_builder = client.authenticated_download_request(url)?;
+    let mut request_builder = client.download_request(url)?;
 
     // Add user agent and other headers that Put.io might expect
     request_builder = request_builder
@@ -859,6 +859,7 @@ mod tests {
 
     use super::*;
     use mockito::Server;
+    use putio_sync_client::PutioApiClient;
     use std::time::Instant;
     use tempfile::TempDir;
 

@@ -394,11 +394,12 @@ impl Run<'_> {
         let lookup = if few && files.len() <= DETAILS_UP_TO {
             Lookup::Details
         } else {
-            let walk = self
-                .manager
-                .client
-                .walk_files(4, Instant::now() + WALK_DEADLINE)
-                .await;
+            let walk = putio_sync_client::walk::walk_files(
+                &self.manager.client,
+                4,
+                Instant::now() + WALK_DEADLINE,
+            )
+            .await;
             if walk.files.is_empty() && !walk.errors.is_empty() {
                 let error = redact::text(&walk.errors[0].error);
                 warn!(
@@ -567,11 +568,11 @@ impl Run<'_> {
     // The Err is always a small `Problem`, made once per file
     #[allow(clippy::result_large_err)]
     async fn details(&self, file_id: i64) -> Result<Remote, Outcome> {
-        match self.manager.client.get_file_details(file_id).await {
-            Ok(details) => Ok(Remote {
-                name: details.file.name,
-                size: details.file.size.max(0) as u64,
-                crc32: valid_crc32(details.file.crc32.as_deref()),
+        match self.manager.client.file(file_id.into()).await {
+            Ok(file) => Ok(Remote {
+                size: file.size.max(0) as u64,
+                crc32: valid_crc32(file.crc32.as_deref()),
+                name: file.name,
             }),
             Err(e) if e.is_not_found() => Err(Outcome::Problem(
                 "not_on_putio",
@@ -751,6 +752,13 @@ impl Run<'_> {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let save_as = (saved != sanitize_filename(&remote.name)).then_some(saved.as_str());
+        let link = match self.manager.client.download_link(row.file_id.into()).await {
+            Ok(link) => link,
+            Err(e) => {
+                warn!("Failed to queue {} to download again: {}", remote.name, e);
+                return false;
+            }
+        };
         match self
             .db
             .queue()
@@ -758,7 +766,7 @@ impl Run<'_> {
                 row.file_id,
                 &remote.name,
                 remote.size as i64,
-                &self.manager.client.get_download_url(row.file_id),
+                &link,
                 &folder,
                 save_as,
             )
