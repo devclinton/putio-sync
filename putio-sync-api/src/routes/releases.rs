@@ -312,8 +312,8 @@ async fn file_release(
         .map_err(db_error("Failed to look up the file's source"))?;
     let name = match name {
         Some(name) => name,
-        None => match state.client.get_file_details(file_id).await {
-            Ok(details) => details.file.name,
+        None => match state.client.file(file_id.into()).await {
+            Ok(file) => file.name,
             Err(_) => db
                 .history()
                 .latest_for_file(file_id)

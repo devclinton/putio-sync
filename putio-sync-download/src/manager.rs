@@ -16,7 +16,7 @@ use crate::transfer_events::{self, TransferChange, TransferClass, TransferEvents
 use crate::utils::retry_with_stall_detection;
 use futures_util::FutureExt;
 use putio_sync_client::models::Transfer;
-use putio_sync_client::{error_chain, FileEntry, PutioApiClient};
+use putio_sync_client::{error_chain, FileEntry, Provider, RemoteId};
 use putio_sync_core::bandwidth::{
     Override, OverrideMode, Policy, ScheduleEntry, Status as BandwidthStatus, DEFAULT_SLOW_LIMIT,
 };
@@ -370,6 +370,11 @@ const IDLE_POLL: Duration = Duration::from_secs(30);
 
 /// How many times a sync queues a transiently failed file again before it stays failed
 const MAX_SYNC_REQUEUES: u32 = 3;
+
+/// Database file ids as the provider's ids
+fn remote_ids(ids: &[i64]) -> Vec<RemoteId> {
+    ids.iter().copied().map(RemoteId::from).collect()
+}
 
 /// Lock a std mutex, taking the data back if a panicking thread poisoned it. The maps
 /// behind these locks stay valid after a panic, and one panicked worker must not make
@@ -771,7 +776,7 @@ type Checking = (u64, Instant, &'static str);
 #[derive(Clone)]
 pub struct DownloadManager {
     /// Put.io API client
-    pub(crate) client: Arc<PutioApiClient>,
+    pub(crate) client: Arc<dyn Provider>,
     /// Database (optional for fallback mode)
     pub(crate) database: Option<Arc<Database>>,
     /// Download configuration (shared and mutable for hot reload)
@@ -931,11 +936,7 @@ impl DownloadManager {
     /// * `client` - Put.io API client
     /// * `database` - Database for tracking downloads
     /// * `config` - Download configuration
-    pub fn new(
-        client: Arc<PutioApiClient>,
-        database: Arc<Database>,
-        config: DownloadConfig,
-    ) -> Self {
+    pub fn new(client: Arc<dyn Provider>, database: Arc<Database>, config: DownloadConfig) -> Self {
         let overall_progress = Arc::new(RwLock::new(OverallProgress::new(0, 0)));
         let (bandwidth, gates) = gated_limiter(&config);
 
@@ -984,7 +985,7 @@ impl DownloadManager {
     ///
     /// * `client` - Put.io API client
     /// * `config` - Download configuration
-    pub fn new_without_database(client: Arc<PutioApiClient>, config: DownloadConfig) -> Self {
+    pub fn new_without_database(client: Arc<dyn Provider>, config: DownloadConfig) -> Self {
         let overall_progress = Arc::new(RwLock::new(OverallProgress::new(0, 0)));
 
         warn!("Download manager initialized without database - download tracking disabled");
@@ -1495,7 +1496,7 @@ impl DownloadManager {
         if ok.is_empty() {
             return result;
         }
-        match self.client.delete_files(ok.clone()).await {
+        match self.client.delete_files(remote_ids(&ok)).await {
             Ok(_) => {
                 info!(count = ok.len(), "Deleted held-back files from Put.io");
                 cleanup_deleted(&ok);
@@ -2716,7 +2717,11 @@ impl DownloadManager {
                 file.name, file.size, relative_path
             );
 
-            let download_url = self.client.get_download_url(file.id);
+            let download_url = self
+                .client
+                .download_link(file.id.into())
+                .await
+                .map_err(DownloadError::ClientError)?;
 
             // The transfer is looked up before the insert: a file of a held transfer is
             // queued paused, so no worker can claim it in between (feature 039, R9)
@@ -2873,12 +2878,9 @@ impl DownloadManager {
         }
         if choices.iter().any(|c| c.root_file_id.is_none()) {
             match self.client.list_transfers().await {
-                Ok(response) => {
-                    let roots: HashMap<i64, Option<i64>> = response
-                        .transfers
-                        .iter()
-                        .map(|t| (t.id, t.file_id))
-                        .collect();
+                Ok(transfers) => {
+                    let roots: HashMap<i64, Option<i64>> =
+                        transfers.iter().map(|t| (t.id, t.file_id)).collect();
                     for choice in choices.iter_mut().filter(|c| c.root_file_id.is_none()) {
                         match roots.get(&choice.transfer_id) {
                             Some(Some(root)) => {
@@ -2969,11 +2971,8 @@ impl DownloadManager {
                 .and_then(|c| c.root_file_id),
             None => None,
         };
-        let (name, root) = match self.client.get_transfer_info(transfer_id).await {
-            Ok(response) => (
-                Some(response.transfer.name),
-                response.transfer.file_id.or(stored_root),
-            ),
+        let (name, root) = match self.client.transfer(transfer_id.into()).await {
+            Ok(transfer) => (Some(transfer.name), transfer.file_id.or(stored_root)),
             Err(_) if stored_root.is_some() => (None, stored_root),
             Err(e) => return Err(DownloadError::ClientError(e)),
         };
@@ -3197,7 +3196,7 @@ impl DownloadManager {
             return 0;
         }
         let ids: Vec<i64> = files.iter().map(|f| f.0).collect();
-        if let Err(e) = self.client.delete_files(ids).await {
+        if let Err(e) = self.client.delete_files(remote_ids(&ids)).await {
             warn!(count = files.len(), error = %error_chain(&e), "Failed to delete blocked files from Put.io");
             return 0;
         }
@@ -3300,10 +3299,9 @@ impl DownloadManager {
         }
         let folder = self
             .client
-            .get_file_details(folder_id)
+            .file(folder_id.into())
             .await
-            .map_err(DownloadError::ClientError)?
-            .file;
+            .map_err(DownloadError::ClientError)?;
         if folder.file_type != "FOLDER" {
             return Err(DownloadError::InvalidInput(format!(
                 "{} is a file, not a folder",
@@ -3614,9 +3612,8 @@ impl DownloadManager {
         let file_id = queue_item.file_id;
 
         // Verify file still exists on Put.io and get current info
-        match self.client.get_file_details(file_id).await {
-            Ok(file_response) => {
-                let file_info = file_response.file;
+        match self.client.file(file_id.into()).await {
+            Ok(file_info) => {
                 debug!(
                     file_id,
                     name = %file_info.name,
@@ -3624,13 +3621,22 @@ impl DownloadManager {
                     "File verified on Put.io"
                 );
 
+                // Like a failed look at the file: keep the row and try again later
+                let download_url = match self.client.download_link(file_id.into()).await {
+                    Ok(link) => link,
+                    Err(e) => {
+                        self.unclaim(&[file_id]).await;
+                        return Err(DownloadError::ClientError(e));
+                    }
+                };
+
                 // Download the file using the stored relative path
                 let download_file = DownloadFile {
                     file_id,
                     filename: file_info.name.clone(),
                     relative_path: queue_item.relative_path.clone(),
                     file_size: file_info.size as u64,
-                    download_url: self.client.get_download_url(file_id),
+                    download_url,
                     crc32: file_info.crc32.clone(),
                     save_as: queue_item.save_as.clone(),
                     fixed_path: queue_item.fixed_path,
@@ -3681,7 +3687,7 @@ impl DownloadManager {
                                     name = %file_info.name,
                                     "Deleting file from Put.io"
                                 );
-                                match self.client.delete_files(vec![file_id]).await {
+                                match self.client.delete_files(vec![file_id.into()]).await {
                                     Ok(_) => {
                                         debug!(
                                             file_id,
@@ -3991,8 +3997,7 @@ impl DownloadManager {
 
     async fn transfers_by_file(&self) -> HashMap<i64, Transfer> {
         match self.client.list_transfers().await {
-            Ok(response) => response
-                .transfers
+            Ok(transfers) => transfers
                 .into_iter()
                 .filter_map(|t| Some((t.file_id?, t)))
                 .collect(),
@@ -4015,10 +4020,9 @@ impl DownloadManager {
 
         let root = self
             .client
-            .get_file_details(root_id)
+            .file(root_id.into())
             .await
-            .map_err(DownloadError::ClientError)?
-            .file;
+            .map_err(DownloadError::ClientError)?;
         let parent_path = self.folder_path(root.parent_id).await?;
         let root_name = Some(sanitize_filename(&root.name));
         if root.file_type == "FOLDER" {
@@ -4039,10 +4043,9 @@ impl DownloadManager {
         while current != 0 && names.len() < MAX_DEPTH {
             let folder = self
                 .client
-                .get_file_details(current)
+                .file(current.into())
                 .await
-                .map_err(DownloadError::ClientError)?
-                .file;
+                .map_err(DownloadError::ClientError)?;
             names.push(sanitize_filename(&folder.name));
             current = folder.parent_id.unwrap_or(0);
         }
@@ -4071,7 +4074,7 @@ impl DownloadManager {
                 };
                 debug!("Fetching files from folder: {}", id);
                 let client = &self.client;
-                in_flight.push(async move { (id, client.list_files(id).await) });
+                in_flight.push(async move { (id, client.list_files(id.into()).await) });
             }
             // An error drops the listings still in flight
             let Some((id, response)) = in_flight.next().await else {
@@ -4297,14 +4300,14 @@ impl DownloadManager {
             return Ok(snapshot);
         }
         match self.client.list_transfers().await {
-            Ok(response) => {
+            Ok(transfers) => {
                 let snapshot = {
                     let mut cache = locked(&self.transfers_cache);
                     cache
                         .insert(CachedTransfers {
                             attempted: Instant::now(),
                             fetched_at: SystemTime::now(),
-                            transfers: Arc::new(response.transfers),
+                            transfers: Arc::new(transfers),
                             stale: false,
                         })
                         .snapshot()

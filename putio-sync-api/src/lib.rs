@@ -41,7 +41,7 @@ pub mod signin;
 pub mod ui;
 
 use axum::Router;
-use putio_sync_client::PutioApiClient;
+use putio_sync_client::{Provider, PutioApiClient};
 use putio_sync_core::cleanup::EmptyFolderCleanup;
 use putio_sync_core::config::Config;
 use putio_sync_core::stall::StallTracker;
@@ -83,7 +83,7 @@ pub struct AppState {
     /// Path to config file for hot reload and persistence
     pub config_path: Option<Arc<std::path::PathBuf>>,
     /// Put.io API client
-    pub client: Arc<PutioApiClient>,
+    pub client: Arc<dyn Provider>,
     /// Database connection (optional)
     pub database: Option<Arc<Database>>,
     /// Download manager (uses internal RwLock for hot reload)

@@ -4,7 +4,7 @@
 
 use crate::error::{DownloadError, DownloadResult};
 use crate::manager::DownloadConfig;
-use putio_sync_client::PutioApiClient;
+use putio_sync_client::Provider;
 use putio_sync_core::rules::{sanitize_name, Decision, Effective};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -63,7 +63,7 @@ pub struct DryRunReport {
 
 /// Walk the whole account under `config` and report, stopping after `limit`
 pub async fn dry_run(
-    client: &PutioApiClient,
+    client: &dyn Provider,
     config: &DownloadConfig,
     limit: Duration,
 ) -> DownloadResult<DryRunReport> {
@@ -80,7 +80,7 @@ pub async fn dry_run(
             report.partial = true;
             break;
         }
-        let listing = match tokio::time::timeout(left, client.list_files(folder_id)).await {
+        let listing = match tokio::time::timeout(left, client.list_files(folder_id.into())).await {
             Ok(listing) => listing.map_err(DownloadError::ClientError)?,
             Err(_) => {
                 report.partial = true;

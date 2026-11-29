@@ -7,7 +7,7 @@ use crate::models::transfers::{
 };
 use crate::models::{ListResponse, SuccessResponse};
 use base64::Engine;
-use putio_sync_client::{PutioApiClient, ReaddError};
+use putio_sync_client::{require_putio, NewTransfer, Provider, PutioApiClient, ReaddError};
 use putio_sync_core::stall::StallTracker;
 use std::time::SystemTime;
 
@@ -33,15 +33,14 @@ fn with_stall(transfer: putio_sync_client::Transfer, tracker: &StallTracker) -> 
 ///
 /// List of active transfers
 pub async fn list_transfers(
-    client: &PutioApiClient,
+    client: &dyn Provider,
     tracker: &StallTracker,
 ) -> ApiResult<ListResponse<TransferResponse>> {
     // List transfers
-    let transfers_response = client.list_transfers().await?;
+    let transfers = client.list_transfers().await?;
 
     // Convert to response models
-    let transfer_responses: Vec<TransferResponse> = transfers_response
-        .transfers
+    let transfer_responses: Vec<TransferResponse> = transfers
         .into_iter()
         .map(|transfer| with_stall(transfer, tracker))
         .collect();
@@ -60,14 +59,14 @@ pub async fn list_transfers(
 ///
 /// Transfer information
 pub async fn add_transfer(
-    client: &PutioApiClient,
+    client: &dyn Provider,
     request: AddTransferRequest,
 ) -> ApiResult<TransferResponse> {
     // Add transfer based on what's provided
     let transfer = if let Some(url) = request.url {
         // Add via URL (magnet link or torrent URL)
         client
-            .add_transfer_url(&url, Some(request.parent_id), None)
+            .add_transfer(NewTransfer::link(&url, Some(request.parent_id.into())))
             .await?
     } else if let Some(file_data) = request.file_data {
         // Decode base64 file data
@@ -84,8 +83,8 @@ pub async fn add_transfer(
             ApiError::InternalError("Failed to store the uploaded file".to_string())
         })?;
 
-        // Upload the file
-        let result = client
+        // Upload the file; only Put.io takes one this way
+        let result = require_putio(client)?
             .add_transfer_file(&temp_file_path, Some(request.parent_id), None)
             .await;
 
@@ -114,14 +113,14 @@ pub async fn add_transfer(
 ///
 /// Transfer information
 pub async fn get_transfer(
-    client: &PutioApiClient,
+    client: &dyn Provider,
     tracker: &StallTracker,
     transfer_id: i64,
 ) -> ApiResult<TransferResponse> {
     // Get transfer
-    let transfer_response = client.get_transfer_info(transfer_id).await?;
+    let transfer = client.transfer(transfer_id.into()).await?;
 
-    Ok(with_stall(transfer_response.transfer, tracker))
+    Ok(with_stall(transfer, tracker))
 }
 
 /// Cancel a transfer and add its magnet again to the same folder (feature 007)
@@ -173,13 +172,17 @@ pub async fn readd_transfer(client: &PutioApiClient, transfer_id: i64) -> ApiRes
 ///
 /// Success response
 pub async fn cancel_transfers(
-    client: &PutioApiClient,
+    client: &dyn Provider,
     request: CancelTransfersRequest,
 ) -> ApiResult<SuccessResponse> {
     // Cancel transfers
-    client
-        .cancel_transfers(request.transfer_ids.clone())
-        .await?;
+    let ids = request
+        .transfer_ids
+        .iter()
+        .copied()
+        .map(Into::into)
+        .collect();
+    client.cancel_transfers(ids).await?;
 
     Ok(SuccessResponse {
         message: format!(
@@ -200,7 +203,7 @@ pub async fn cancel_transfers(
 ///
 /// Success response
 pub async fn remove_transfer(
-    client: &PutioApiClient,
+    client: &dyn Provider,
     transfer_id: i64,
 ) -> ApiResult<SuccessResponse> {
     // Use cancel_transfers with a single transfer ID
@@ -221,11 +224,12 @@ pub async fn remove_transfer(
 ///
 /// Success response with the count
 pub async fn remove_transfers(
-    client: &PutioApiClient,
+    client: &dyn Provider,
     transfer_ids: Vec<i64>,
 ) -> ApiResult<SuccessResponse> {
     let count = transfer_ids.len();
-    client.cancel_transfers(transfer_ids).await?;
+    let ids = transfer_ids.into_iter().map(Into::into).collect();
+    client.cancel_transfers(ids).await?;
     tracing::info!(count, "Removed transfers");
     Ok(SuccessResponse {
         message: format!("Removed {} transfer(s)", count),

@@ -165,14 +165,13 @@ async fn download_stats(State(state): State<AppState>) -> Result<Json<DownloadSt
 /// GET /stats/transfers
 async fn transfer_stats(State(state): State<AppState>) -> Result<Json<TransferStats>, ApiError> {
     // Fetch current transfers from Put.io
-    let transfers_response = state.client.list_transfers().await.map_err(|e| {
+    let transfers = state.client.list_transfers().await.map_err(|e| {
         error!("Failed to list transfers: {}", e);
         ApiError::InternalError(format!("Failed to list transfers: {}", e))
     })?;
 
     // Count transfers by status
-    let active_transfers = transfers_response
-        .transfers
+    let active_transfers = transfers
         .iter()
         .filter(|t| {
             matches!(
@@ -182,14 +181,12 @@ async fn transfer_stats(State(state): State<AppState>) -> Result<Json<TransferSt
         })
         .count() as u64;
 
-    let queued_transfers = transfers_response
-        .transfers
+    let queued_transfers = transfers
         .iter()
         .filter(|t| t.status == "WAITING" || t.status == "IN_QUEUE")
         .count() as u64;
 
-    let completed_today = transfers_response
-        .transfers
+    let completed_today = transfers
         .iter()
         .filter(|t| {
             if t.status != "COMPLETED" {

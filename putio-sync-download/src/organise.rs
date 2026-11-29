@@ -13,7 +13,7 @@ use crate::arrived::{ArrivedFile, ArrivedStep, StepResult};
 use crate::error::DownloadResult;
 use crate::manager::{hook_file, DownloadConfig, DownloadManager};
 use futures_util::future::BoxFuture;
-use putio_sync_client::PutioApiClient;
+use putio_sync_client::{require_putio, ClientResult, Provider, PutioApiClient};
 use putio_sync_core::config::SyncMode;
 use putio_sync_core::organise::{
     join_folder, normalize_folder, plan_target, OrganiseApply, OrganiseConfig, OrganiseKind,
@@ -81,7 +81,7 @@ impl Failure {
 
 /// Plans, makes and undoes moves on Put.io
 pub struct Organiser {
-    client: Arc<PutioApiClient>,
+    client: Arc<dyn Provider>,
     db: Arc<Database>,
     /// The sync's rules (a target must stay in stream mode) and plugins
     manager: Weak<DownloadManager>,
@@ -92,7 +92,7 @@ pub struct Organiser {
 
 impl Organiser {
     pub fn new(
-        client: Arc<PutioApiClient>,
+        client: Arc<dyn Provider>,
         db: Arc<Database>,
         manager: &Arc<DownloadManager>,
         config: OrganiseConfig,
@@ -104,6 +104,11 @@ impl Organiser {
             config: RwLock::new(config),
             busy: Mutex::new(()),
         }
+    }
+
+    /// Moving, renaming and making folders are Put.io's own
+    fn putio(&self) -> ClientResult<&PutioApiClient> {
+        require_putio(&self.client)
     }
 
     /// The settings in force
@@ -322,6 +327,7 @@ impl Organiser {
         config: Option<&DownloadConfig>,
         folders: &mut HashMap<String, i64>,
     ) -> Result<(String, i64), Failure> {
+        let putio = self.putio().map_err(|e| Failure::Refused(e.to_string()))?;
         // A file moved out of stream mode would be downloaded by the next sync
         match config {
             Some(c) if c.effective(&m.to_folder).mode.value == SyncMode::Stream => {}
@@ -333,8 +339,8 @@ impl Organiser {
             }
             None => return Err(Failure::Transient("the sync is not running".to_string())),
         }
-        let file = match self.client.get_file_details(m.file_id).await {
-            Ok(details) => details.file,
+        let file = match self.client.file(m.file_id.into()).await {
+            Ok(file) => file,
             Err(e) if e.is_not_found() => {
                 return Err(Failure::Refused("no longer on Put.io".to_string()))
             }
@@ -348,15 +354,15 @@ impl Organiser {
         self.check_free(to_parent, &m.to_name, m.file_id).await?;
         let renamed = file.name != m.to_name;
         if renamed {
-            self.client
+            putio
                 .rename_file(m.file_id, &m.to_name)
                 .await
                 .map_err(|e| Failure::Transient(format!("rename: {e}")))?;
         }
         if from_parent != to_parent {
-            if let Err(e) = self.client.move_files(&[m.file_id], to_parent).await {
+            if let Err(e) = putio.move_files(&[m.file_id], to_parent).await {
                 if renamed {
-                    if let Err(back) = self.client.rename_file(m.file_id, &file.name).await {
+                    if let Err(back) = putio.rename_file(m.file_id, &file.name).await {
                         warn!(file_id = m.file_id, error = %back, "Could not take a rename back");
                     }
                 }
@@ -392,11 +398,12 @@ impl Organiser {
     }
 
     async fn unmake_move(&self, m: &OrganiseMove) -> Result<(), String> {
+        let putio = self.putio().map_err(|e| e.to_string())?;
         let Some(parent) = m.from_parent_id else {
             return Err("where the file was is not known".to_string());
         };
         if parent != 0 {
-            match self.client.get_file_details(parent).await {
+            match self.client.file(parent.into()).await {
                 Ok(_) => {}
                 Err(e) if e.is_not_found() => {
                     return Err(format!(
@@ -407,8 +414,8 @@ impl Organiser {
                 Err(e) => return Err(e.to_string()),
             }
         }
-        let file = match self.client.get_file_details(m.file_id).await {
-            Ok(details) => details.file,
+        let file = match self.client.file(m.file_id.into()).await {
+            Ok(file) => file,
             Err(e) if e.is_not_found() => return Err("no longer on Put.io".to_string()),
             Err(e) => return Err(e.to_string()),
         };
@@ -417,16 +424,16 @@ impl Organiser {
             .map_err(|f| f.message().to_string())?;
         let moved = file.parent_id.unwrap_or(0) != parent;
         if moved {
-            self.client
+            putio
                 .move_files(&[m.file_id], parent)
                 .await
                 .map_err(|e| format!("move: {e}"))?;
         }
         if file.name != m.from_name {
-            if let Err(e) = self.client.rename_file(m.file_id, &m.from_name).await {
+            if let Err(e) = putio.rename_file(m.file_id, &m.from_name).await {
                 if moved {
                     let to = file.parent_id.unwrap_or(0);
-                    if let Err(back) = self.client.move_files(&[m.file_id], to).await {
+                    if let Err(back) = putio.move_files(&[m.file_id], to).await {
                         warn!(file_id = m.file_id, error = %back, "Could not take a move back");
                     }
                 }
@@ -442,6 +449,7 @@ impl Organiser {
         path: &str,
         cache: &mut HashMap<String, i64>,
     ) -> Result<i64, Failure> {
+        let putio = self.putio().map_err(|e| Failure::Refused(e.to_string()))?;
         let mut parent = 0;
         let mut so_far = String::new();
         for part in path.split('/').filter(|p| !p.is_empty()) {
@@ -452,7 +460,7 @@ impl Organiser {
             }
             let listing = self
                 .client
-                .list_files(parent)
+                .list_files(parent.into())
                 .await
                 .map_err(|e| Failure::Transient(format!("list \"{so_far}\": {e}")))?;
             parent = match listing.files.iter().find(|f| f.name == part) {
@@ -464,7 +472,7 @@ impl Organiser {
                 }
                 None => {
                     debug!(folder = %so_far, "Making folder on Put.io");
-                    self.client
+                    putio
                         .create_folder(part, parent)
                         .await
                         .map_err(|e| Failure::Transient(format!("make \"{so_far}\": {e}")))?
@@ -480,7 +488,7 @@ impl Organiser {
     async fn check_free(&self, parent: i64, name: &str, file_id: i64) -> Result<(), Failure> {
         let listing = self
             .client
-            .list_files(parent)
+            .list_files(parent.into())
             .await
             .map_err(|e| Failure::Transient(e.to_string()))?;
         if listing

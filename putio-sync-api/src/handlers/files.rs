@@ -3,7 +3,7 @@
 use crate::error::ApiResult;
 use crate::models::files::{DeleteFilesRequest, FileResponse, ListFilesRequest};
 use crate::models::{ListResponse, SuccessResponse};
-use putio_sync_client::PutioApiClient;
+use putio_sync_client::{require_putio, Provider};
 
 /// List files from Put.io
 ///
@@ -16,19 +16,20 @@ use putio_sync_client::PutioApiClient;
 ///
 /// List of files matching the request criteria
 pub async fn list_files(
-    client: &PutioApiClient,
+    client: &dyn Provider,
     request: ListFilesRequest,
 ) -> ApiResult<ListResponse<FileResponse>> {
     // Determine which parent ID to use
     let parent_id = if let Some(path) = &request.path {
         // Resolve path to ID
-        client.resolve_path(path).await?
+        // Looking a path up is Put.io's own
+        require_putio(client)?.resolve_path(path).await?
     } else {
         request.parent_id
     };
 
     // List files
-    let files_response = client.list_files(parent_id).await?;
+    let files_response = client.list_files(parent_id.into()).await?;
 
     // Convert to response models
     let file_responses: Vec<FileResponse> = files_response
@@ -50,11 +51,11 @@ pub async fn list_files(
 /// # Returns
 ///
 /// File information
-pub async fn get_file(client: &PutioApiClient, file_id: i64) -> ApiResult<FileResponse> {
+pub async fn get_file(client: &dyn Provider, file_id: i64) -> ApiResult<FileResponse> {
     // Get file
-    let file_response = client.get_file_details(file_id).await?;
+    let file = client.file(file_id.into()).await?;
 
-    Ok(FileResponse::from(file_response.file))
+    Ok(FileResponse::from(file))
 }
 
 /// Delete files from Put.io
@@ -68,11 +69,12 @@ pub async fn get_file(client: &PutioApiClient, file_id: i64) -> ApiResult<FileRe
 ///
 /// Success response
 pub async fn delete_files(
-    client: &PutioApiClient,
+    client: &dyn Provider,
     request: DeleteFilesRequest,
 ) -> ApiResult<SuccessResponse> {
     // Delete files
-    client.delete_files(request.file_ids.clone()).await?;
+    let ids = request.file_ids.iter().copied().map(Into::into).collect();
+    client.delete_files(ids).await?;
 
     Ok(SuccessResponse {
         message: format!("Successfully deleted {} file(s)", request.file_ids.len()),

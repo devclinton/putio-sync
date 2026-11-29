@@ -3,7 +3,8 @@
 
 use std::time::Duration;
 
-use putio_sync_client::{FileWalk, PutioApiClient};
+use putio_sync_client::walk::walk_tree;
+use putio_sync_client::{FileWalk, Provider};
 use serde::Serialize;
 use tokio::time::Instant;
 
@@ -104,16 +105,14 @@ pub fn tree_files(tree: &FileWalk) -> Vec<ReleaseFile> {
 /// Put.io, else `known` (the local history rows). `None` when neither gives a file.
 /// Tracker and private flag are the caller's, from what it recorded.
 pub async fn traits_for(
-    client: &PutioApiClient,
+    client: &dyn Provider,
     file_id: Option<i64>,
     known: Vec<ReleaseFile>,
     policy: &Policy,
 ) -> Option<Traits> {
     let mut files = Vec::new();
     if let Some(file_id) = file_id {
-        let tree = client
-            .walk_tree(file_id, 4, Instant::now() + WALK_BUDGET)
-            .await;
+        let tree = walk_tree(client, file_id, 4, Instant::now() + WALK_BUDGET).await;
         if tree.complete && tree.errors.is_empty() {
             files = tree_files(&tree);
         }

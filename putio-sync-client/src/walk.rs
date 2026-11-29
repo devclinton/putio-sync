@@ -5,6 +5,7 @@
 
 use crate::client::PutioApiClient;
 use crate::models::FileEntry;
+use crate::provider::Provider;
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use serde::Serialize;
 use std::collections::VecDeque;
@@ -81,90 +82,108 @@ impl PutioApiClient {
     ///
     /// Stops listing new folders at `deadline`; the result then has `complete: false`.
     pub async fn walk_files(&self, concurrency: usize, deadline: Instant) -> FileWalk {
-        let start = VecDeque::from([(0, String::new())]);
-        self.walk_from(start, FileWalk::default(), concurrency, deadline)
-            .await
+        walk_files(self, concurrency, deadline).await
     }
 
     /// List `root_id` and, when it is a folder, everything under it (feature 042's check
     /// on Put.io). Paths start at the root's name: `/Show.S01E03/Show.S01E03.mkv`.
     pub async fn walk_tree(&self, root_id: i64, concurrency: usize, deadline: Instant) -> FileWalk {
-        let mut walk = FileWalk::default();
-        let details = tokio::time::timeout_at(deadline, self.get_file_details(root_id)).await;
-        let root = match details {
-            Ok(Ok(details)) => details.file,
-            Ok(Err(e)) => {
-                walk.errors.push(WalkError {
-                    folder_id: root_id,
-                    path: String::new(),
-                    error: e.to_string(),
-                });
-                return walk;
-            }
-            Err(_) => return walk,
-        };
-        let parent_id = root.parent_id.unwrap_or(0);
-        let root = walked(root, parent_id, "");
-        let start = if root.is_folder {
-            VecDeque::from([(root.id, root.path.clone())])
-        } else {
-            VecDeque::new()
-        };
-        walk.files.push(root);
-        self.walk_from(start, walk, concurrency, deadline).await
+        walk_tree(self, root_id, concurrency, deadline).await
     }
+}
 
-    async fn walk_from(
-        &self,
-        mut pending: VecDeque<(i64, String)>,
-        mut walk: FileWalk,
-        concurrency: usize,
-        deadline: Instant,
-    ) -> FileWalk {
-        let concurrency = concurrency.max(1);
-        let mut in_flight = FuturesUnordered::new();
-        let mut timed_out = false;
+/// [`PutioApiClient::walk_files`] for any provider
+pub async fn walk_files(
+    provider: &dyn Provider,
+    concurrency: usize,
+    deadline: Instant,
+) -> FileWalk {
+    let start = VecDeque::from([(0, String::new())]);
+    walk_from(provider, start, FileWalk::default(), concurrency, deadline).await
+}
 
-        loop {
-            while in_flight.len() < concurrency && !timed_out {
-                let Some((id, path)) = pending.pop_front() else {
-                    break;
-                };
-                in_flight.push(async move { (id, path, self.list_files(id).await) });
-            }
-            if in_flight.is_empty() {
-                break;
-            }
-            let next = tokio::time::timeout_at(deadline, in_flight.next()).await;
-            let Ok(Some((id, path, listing))) = next else {
-                // Deadline reached: abandon whatever is still listing
-                timed_out = true;
+/// [`PutioApiClient::walk_tree`] for any provider
+pub async fn walk_tree(
+    provider: &dyn Provider,
+    root_id: i64,
+    concurrency: usize,
+    deadline: Instant,
+) -> FileWalk {
+    let mut walk = FileWalk::default();
+    let details = tokio::time::timeout_at(deadline, provider.file(root_id.into())).await;
+    let root = match details {
+        Ok(Ok(file)) => file,
+        Ok(Err(e)) => {
+            walk.errors.push(WalkError {
+                folder_id: root_id,
+                path: String::new(),
+                error: e.to_string(),
+            });
+            return walk;
+        }
+        Err(_) => return walk,
+    };
+    let parent_id = root.parent_id.unwrap_or(0);
+    let root = walked(root, parent_id, "");
+    let start = if root.is_folder {
+        VecDeque::from([(root.id, root.path.clone())])
+    } else {
+        VecDeque::new()
+    };
+    walk.files.push(root);
+    walk_from(provider, start, walk, concurrency, deadline).await
+}
+
+async fn walk_from(
+    provider: &dyn Provider,
+    mut pending: VecDeque<(i64, String)>,
+    mut walk: FileWalk,
+    concurrency: usize,
+    deadline: Instant,
+) -> FileWalk {
+    let concurrency = concurrency.max(1);
+    let mut in_flight = FuturesUnordered::new();
+    let mut timed_out = false;
+
+    loop {
+        while in_flight.len() < concurrency && !timed_out {
+            let Some((id, path)) = pending.pop_front() else {
                 break;
             };
-            match listing {
-                Ok(listing) => {
-                    walk.folders_listed += 1;
-                    for entry in listing.files {
-                        let file = walked(entry, id, &path);
-                        if file.is_folder {
-                            pending.push_back((file.id, file.path.clone()));
-                        }
-                        walk.files.push(file);
+            in_flight.push(async move { (id, path, provider.list_files(id.into()).await) });
+        }
+        if in_flight.is_empty() {
+            break;
+        }
+        let next = tokio::time::timeout_at(deadline, in_flight.next()).await;
+        let Ok(Some((id, path, listing))) = next else {
+            // Deadline reached: abandon whatever is still listing
+            timed_out = true;
+            break;
+        };
+        match listing {
+            Ok(listing) => {
+                walk.folders_listed += 1;
+                for entry in listing.files {
+                    let file = walked(entry, id, &path);
+                    if file.is_folder {
+                        pending.push_back((file.id, file.path.clone()));
                     }
-                }
-                Err(e) => {
-                    warn!(folder_id = id, path = %path, error = %e, "Doctor walk: failed to list folder");
-                    walk.errors.push(WalkError {
-                        folder_id: id,
-                        path,
-                        error: e.to_string(),
-                    });
+                    walk.files.push(file);
                 }
             }
+            Err(e) => {
+                warn!(folder_id = id, path = %path, error = %e, "Doctor walk: failed to list folder");
+                walk.errors.push(WalkError {
+                    folder_id: id,
+                    path,
+                    error: e.to_string(),
+                });
+            }
         }
-        walk.complete = !timed_out && pending.is_empty();
-        walk
     }
+    walk.complete = !timed_out && pending.is_empty();
+    walk
 }
 
 #[cfg(test)]

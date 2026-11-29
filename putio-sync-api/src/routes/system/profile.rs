@@ -29,7 +29,7 @@ pub fn router() -> Router<AppState> {
 /// The top-level Put.io folders, or the ones saved with the profile when Put.io can't be
 /// reached
 async fn folders(state: &AppState, saved: Option<&ProfileConfig>) -> Vec<String> {
-    match state.client.list_files(0).await {
+    match state.client.list_files(0.into()).await {
         Ok(listing) => listing
             .files
             .into_iter()

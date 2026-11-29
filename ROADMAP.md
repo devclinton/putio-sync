@@ -499,6 +499,11 @@ subtitle lookup, folders on providers without them) are turned off for it
 and said so. To settle in the spec: one provider per install or several at
 once, and what the project is called when it is not only Put.io.
 
+Step 1 is built: the interface (`Provider` in `putio-sync-client`), with
+Put.io behind it and no change in behaviour. The survey, the capability
+matrix, the later steps and the decisions still open are in
+[specs/069-cloud-providers](specs/069-cloud-providers/spec.md).
+
 ### 070 Pick files inside a transfer (done)
 
 Choose which files of one transfer to download, without writing a folder

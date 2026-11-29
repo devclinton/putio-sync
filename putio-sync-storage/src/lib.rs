@@ -12,7 +12,7 @@
 pub mod plan;
 
 use plan::{Candidate, Inputs};
-use putio_sync_client::{ClientError, PutioApiClient};
+use putio_sync_client::{ClientError, Provider};
 use putio_sync_core::config::{Config, StorageConfig};
 use putio_sync_core::events::{self, Payload};
 use putio_sync_core::forecast::{self, Forecast};
@@ -186,7 +186,7 @@ struct StoredPlan {
 
 /// Put.io storage use and free-up runs; one run at a time
 pub struct StorageService {
-    client: Arc<PutioApiClient>,
+    client: Arc<dyn Provider>,
     db: Option<Arc<Database>>,
     config: RwLock<StorageConfig>,
     running: tokio::sync::Mutex<()>,
@@ -220,7 +220,7 @@ fn local_size(path: &str) -> Option<u64> {
 impl StorageService {
     /// A service using `client` and `db`, with `[storage]` from `config`
     pub fn from_config(
-        client: Arc<PutioApiClient>,
+        client: Arc<dyn Provider>,
         db: Option<Arc<Database>>,
         config: &Config,
     ) -> Self {
@@ -270,7 +270,7 @@ impl StorageService {
     /// when free space first drops below `warn_free_percent`, and again only after a
     /// reading above it, which sends `storage.recovered`.
     pub async fn refresh(&self) -> Result<(i64, i64), StorageError> {
-        let disk = self.client.get_account_info().await?.disk;
+        let disk = self.client.account().await?.disk;
         metrics::set_storage(disk.size, disk.used);
         let warn = self.config().warn_free_percent;
         let free = free_of(disk.size, disk.used);
@@ -366,7 +366,7 @@ impl StorageService {
     /// Storage use and the largest top-level items; sets the gauges
     pub async fn summary(&self) -> Result<Summary, StorageError> {
         let (size, used) = self.refresh().await?;
-        let mut top = self.client.list_files(0).await?.files;
+        let mut top = self.client.list_files(0.into()).await?.files;
         top.sort_by(|a, b| b.size.cmp(&a.size).then(a.id.cmp(&b.id)));
         top.truncate(TOP_ITEMS);
         let config = self.config();
@@ -406,7 +406,7 @@ impl StorageService {
 
     /// Ids of unfinished transfers' save folders and files, never the root
     async fn unfinished(&self) -> Result<HashSet<i64>, StorageError> {
-        let transfers = self.client.list_transfers().await?.transfers;
+        let transfers = self.client.list_transfers().await?;
         Ok(transfers
             .iter()
             .filter(|t| !FINISHED_TRANSFER_STATUSES.contains(&t.status.as_str()))
@@ -466,10 +466,12 @@ impl StorageService {
         let (files, total, complete) = if needed == 0 {
             (Vec::new(), 0, true)
         } else {
-            let walk = self
-                .client
-                .walk_files(WALK_CONCURRENCY, Instant::now() + WALK_DEADLINE)
-                .await;
+            let walk = putio_sync_client::walk::walk_files(
+                &self.client,
+                WALK_CONCURRENCY,
+                Instant::now() + WALK_DEADLINE,
+            )
+            .await;
             let unfinished = self.unfinished().await?;
             let completed = self.completed(db).await?;
             let queued = self.queued(db).await?;
@@ -691,7 +693,7 @@ impl StorageService {
         for batch in ready.chunks(DELETE_BATCH) {
             match self
                 .client
-                .delete_files(batch.iter().map(|c| c.id).collect())
+                .delete_files(batch.iter().map(|c| c.id.into()).collect())
                 .await
             {
                 Ok(()) => {
@@ -792,8 +794,8 @@ impl StorageService {
         completed: &HashMap<i64, Vec<(i64, String)>>,
         queued: &HashSet<i64>,
     ) -> Result<(), String> {
-        let file = match self.client.get_file_details(c.id).await {
-            Ok(details) => details.file,
+        let file = match self.client.file(c.id.into()).await {
+            Ok(file) => file,
             Err(e) if e.is_not_found() => return Err("no longer on Put.io".into()),
             Err(e) => return Err(format!("could not check it on Put.io: {e}")),
         };

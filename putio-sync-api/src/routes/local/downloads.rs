@@ -79,20 +79,23 @@ async fn start_download(
     Json(request): Json<StartDownloadRequest>,
 ) -> Result<Json<StartDownloadResponse>, ApiError> {
     // Validate file exists on Put.io
-    let file_details = state
+    let file_info = state
         .client
-        .get_file_details(request.file_id)
+        .file(request.file_id.into())
         .await
         .map_err(ApiError::Client)?;
-
-    let file_info = file_details.file;
+    let download_url = state
+        .client
+        .download_link(file_info.id.into())
+        .await
+        .map_err(ApiError::Client)?;
 
     // Prepare download file
     let download_file = putio_sync_download::DownloadFile {
         file_id: file_info.id,
         filename: request.filename.unwrap_or(file_info.name.clone()),
         file_size: file_info.size as u64,
-        download_url: state.client.get_download_url(file_info.id),
+        download_url,
         relative_path: request.relative_path.unwrap_or_default(),
         crc32: file_info.crc32.clone(),
         save_as: None,

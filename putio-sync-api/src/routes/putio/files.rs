@@ -17,6 +17,7 @@ use axum::{
     routing::{delete, get, post},
     Json, Router,
 };
+use putio_sync_client::require_putio;
 
 // Re-export AppState from parent
 pub use crate::AppState;
@@ -66,8 +67,8 @@ async fn search(
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let q = query.text()?;
-    let found = state
-        .client
+    // Search is Put.io's own
+    let found = require_putio(&state.client)?
         .search_files(q, SEARCH_LIMIT)
         .await
         .map_err(|e| {
@@ -178,7 +179,7 @@ async fn get_download_url(
     Path(file_id): Path<i64>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     // Return the Put.io download URL (from the shared client, so it follows its base URL)
-    let url = state.client.get_download_url(file_id);
+    let url = state.client.download_link(file_id.into()).await?;
     Ok(Json(serde_json::json!({
         "download_url": url,
         "file_id": file_id
