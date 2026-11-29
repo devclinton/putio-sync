@@ -1,4 +1,4 @@
-//! What today's tables do with an id that is not a number (feature 069, step 2). No code
+//! What SQLite does with an id that is not a number (feature 069, step 2). No code
 //! stores one yet; these are the facts the design for provider-neutral ids rests on
 //! (`specs/069-cloud-providers/plan.md`). If one of them stops holding, so does the plan.
 
@@ -75,9 +75,17 @@ async fn a_text_id_made_of_digits_would_turn_into_a_number() {
 async fn a_table_keyed_on_the_row_id_refuses_a_text_id() {
     let (_dir, db) = db().await;
     // `file_id INTEGER PRIMARY KEY` is SQLite's row id: such a table has to be rebuilt
-    // (or given a second key column) before it can hold a text id
-    let insert = "INSERT INTO pipeline_deferred_deletes (file_id, item_key, created_at) \
-                  VALUES (?, 'k', 0)";
+    // (or given a second key column) before it can hold a text id. The eight tables
+    // declared so are rebuilt since (`id_key_migration.rs`), so the fact is shown on a
+    // table declared as they were.
+    sqlx::query(
+        "CREATE TABLE as_before (file_id INTEGER PRIMARY KEY, item_key TEXT NOT NULL, \
+         created_at INTEGER NOT NULL)",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+    let insert = "INSERT INTO as_before (file_id, item_key, created_at) VALUES (?, 'k', 0)";
     let text = sqlx::query(insert)
         .bind("rd:ABCDEF123")
         .execute(db.pool())

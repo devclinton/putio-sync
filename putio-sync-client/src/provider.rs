@@ -19,34 +19,198 @@ use std::sync::Arc;
 
 /// The id a provider gives a file, folder or transfer
 ///
-/// A number today, because Put.io's ids are numbers and the database stores them as such.
-/// Callers pass it on without looking inside, so a provider with text ids changes this
-/// type and not every signature.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct RemoteId(i64);
+/// Put.io's ids are numbers, and a Put.io id is always the number: in memory, in the
+/// database and in JSON, so nothing a Put.io install stores or sends changes. A provider
+/// whose ids are not numbers gets a text id that starts with the provider's short name
+/// and a colon (`rd:ABC123`). The prefix keeps a text id from ever looking like a number
+/// (SQLite would store `"0123"` as `123`) and keeps two providers' ids apart.
+///
+/// Callers pass an id on without looking inside. Code that needs Put.io's number asks
+/// with [`RemoteId::putio`] and gets an error, not a wrong number, for a text id.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct RemoteId(Repr);
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+enum Repr {
+    Num(i64),
+    Text(Arc<str>),
+}
+
+/// A text that is not an id: neither a number nor `provider:id`
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvalidRemoteId(String);
+
+impl fmt::Display for InvalidRemoteId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:?} is not an id", self.0)
+    }
+}
+
+impl std::error::Error for InvalidRemoteId {}
+
+/// Whether `prefix` can start a text id: a provider's short name, lower-case letters
+/// and digits starting with a letter
+fn is_prefix(prefix: &str) -> bool {
+    let mut chars = prefix.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+}
 
 impl RemoteId {
-    /// The number behind the id, for the database and for Put.io's own calls
-    pub fn as_i64(self) -> i64 {
-        self.0
+    /// The id `id` of the provider whose short name is `provider`, as `provider:id`.
+    /// Fails for a name that is not lower-case letters and digits, or an empty `id`.
+    pub fn text(provider: &str, id: &str) -> Result<Self, InvalidRemoteId> {
+        if !is_prefix(provider) || id.is_empty() {
+            return Err(InvalidRemoteId(format!("{provider}:{id}")));
+        }
+        Ok(Self(Repr::Text(format!("{provider}:{id}").into())))
+    }
+
+    /// The number, when the id is one (always, for Put.io)
+    pub fn number(&self) -> Option<i64> {
+        match &self.0 {
+            Repr::Num(n) => Some(*n),
+            Repr::Text(_) => None,
+        }
+    }
+
+    /// The whole text of a text id, prefix included
+    pub fn as_text(&self) -> Option<&str> {
+        match &self.0 {
+            Repr::Num(_) => None,
+            Repr::Text(text) => Some(text),
+        }
+    }
+
+    /// A text id's provider and the provider's own id: `("rd", "ABC123")`
+    pub fn provider_id(&self) -> Option<(&str, &str)> {
+        self.as_text().and_then(|text| text.split_once(':'))
+    }
+
+    /// Put.io's number for this id, or an error for another provider's id
+    pub fn putio(&self) -> ClientResult<i64> {
+        self.number()
+            .ok_or_else(|| ClientError::InternalError(format!("{self} is not a Put.io id")))
     }
 }
 
 impl From<i64> for RemoteId {
     fn from(id: i64) -> Self {
-        Self(id)
+        Self(Repr::Num(id))
     }
 }
 
-impl From<RemoteId> for i64 {
-    fn from(id: RemoteId) -> Self {
-        id.0
+/// Digits (with an optional minus) are a number id; `provider:id` is a text id; nothing
+/// else is an id. The form a path parameter, a CLI argument and a stored text take.
+impl std::str::FromStr for RemoteId {
+    type Err = InvalidRemoteId;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        if let Ok(number) = s.parse::<i64>() {
+            return Ok(number.into());
+        }
+        match s.split_once(':') {
+            Some((provider, id)) => Self::text(provider, id),
+            None => Err(InvalidRemoteId(s.to_string())),
+        }
     }
 }
 
 impl fmt::Display for RemoteId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
+        match &self.0 {
+            Repr::Num(n) => n.fmt(f),
+            Repr::Text(text) => f.write_str(text),
+        }
+    }
+}
+
+/// A number id is a JSON number, as Put.io's ids have always been; a text id is a JSON
+/// string
+impl serde::Serialize for RemoteId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match &self.0 {
+            Repr::Num(n) => serializer.serialize_i64(*n),
+            Repr::Text(text) => serializer.serialize_str(text),
+        }
+    }
+}
+
+/// Reads a JSON number, or a string in the form [`RemoteId::from_str`] takes
+impl<'de> serde::Deserialize<'de> for RemoteId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl serde::de::Visitor<'_> for Visitor {
+            type Value = RemoteId;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a number or a provider:id string")
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<RemoteId, E> {
+                Ok(v.into())
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<RemoteId, E> {
+                i64::try_from(v).map(RemoteId::from).map_err(E::custom)
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<RemoteId, E> {
+                v.parse().map_err(E::custom)
+            }
+        }
+        deserializer.deserialize_any(Visitor)
+    }
+}
+
+/// How an id is stored in SQLite: a number as an INTEGER, exactly as before, and a text
+/// id as TEXT. Read back by the type of the stored value. The id columns are declared
+/// `INTEGER` (or `INT` where they are a key), which keeps both as they are bound;
+/// `putio-sync-db/tests/remote_id_storage.rs` pins that.
+#[cfg(feature = "sqlite")]
+mod sqlite {
+    use super::{RemoteId, Repr};
+    use sqlx::encode::IsNull;
+    use sqlx::error::BoxDynError;
+    use sqlx::sqlite::{Sqlite, SqliteTypeInfo, SqliteValueRef};
+    use sqlx::{Decode, Encode, Type, TypeInfo, ValueRef};
+
+    impl Type<Sqlite> for RemoteId {
+        fn type_info() -> SqliteTypeInfo {
+            <i64 as Type<Sqlite>>::type_info()
+        }
+
+        fn compatible(ty: &SqliteTypeInfo) -> bool {
+            <i64 as Type<Sqlite>>::compatible(ty) || <str as Type<Sqlite>>::compatible(ty)
+        }
+    }
+
+    impl<'q> Encode<'q, Sqlite> for RemoteId {
+        fn encode_by_ref(
+            &self,
+            buf: &mut <Sqlite as sqlx::Database>::ArgumentBuffer,
+        ) -> Result<IsNull, BoxDynError> {
+            match &self.0 {
+                Repr::Num(n) => <i64 as Encode<'q, Sqlite>>::encode_by_ref(n, buf),
+                Repr::Text(text) => <String as Encode<'q, Sqlite>>::encode(text.to_string(), buf),
+            }
+        }
+    }
+
+    impl<'r> Decode<'r, Sqlite> for RemoteId {
+        fn decode(value: SqliteValueRef<'r>) -> Result<Self, BoxDynError> {
+            if value.type_info().name() == "TEXT" {
+                let text = <&str as Decode<'r, Sqlite>>::decode(value)?;
+                // A stored text is an id only in the prefixed form; a text of digits
+                // would be a number SQLite failed to store as one, which no id column
+                // allows
+                return match text.split_once(':') {
+                    Some((provider, id)) => Ok(RemoteId::text(provider, id)?),
+                    None => Err(Box::new(super::InvalidRemoteId(text.to_string()))),
+                };
+            }
+            Ok(<i64 as Decode<'r, Sqlite>>::decode(value)?.into())
+        }
     }
 }
 
@@ -214,8 +378,9 @@ pub async fn link_to_keep(provider: &dyn Provider, id: RemoteId) -> ClientResult
     }
 }
 
-fn numbers(ids: Vec<RemoteId>) -> Vec<i64> {
-    ids.into_iter().map(RemoteId::as_i64).collect()
+/// Put.io's numbers for `ids`; an error if one is another provider's
+fn numbers(ids: &[RemoteId]) -> ClientResult<Vec<i64>> {
+    ids.iter().map(RemoteId::putio).collect()
 }
 
 impl Provider for PutioApiClient {
@@ -233,7 +398,7 @@ impl Provider for PutioApiClient {
 
     fn add_transfer<'a>(&'a self, new: NewTransfer<'a>) -> BoxFuture<'a, ClientResult<Transfer>> {
         Box::pin(async move {
-            let parent = new.parent.map(RemoteId::as_i64);
+            let parent = new.parent.as_ref().map(RemoteId::putio).transpose()?;
             match new.source {
                 TransferSource::Link(url) => {
                     self.add_transfer_url(url, parent, new.callback_url).await
@@ -250,24 +415,24 @@ impl Provider for PutioApiClient {
     }
 
     fn transfer(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<Transfer>> {
-        Box::pin(async move { Ok(self.get_transfer_info(id.as_i64()).await?.transfer) })
+        Box::pin(async move { Ok(self.get_transfer_info(id.putio()?).await?.transfer) })
     }
 
     fn cancel_transfers(&self, ids: Vec<RemoteId>) -> BoxFuture<'_, ClientResult<()>> {
-        Box::pin(PutioApiClient::cancel_transfers(self, numbers(ids)))
+        Box::pin(async move { PutioApiClient::cancel_transfers(self, numbers(&ids)?).await })
     }
 
     fn list_files(&self, parent: RemoteId) -> BoxFuture<'_, ClientResult<FilesListResponse>> {
-        Box::pin(PutioApiClient::list_files(self, parent.as_i64()))
+        Box::pin(async move { PutioApiClient::list_files(self, parent.putio()?).await })
     }
 
     fn file(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<FileEntry>> {
-        Box::pin(async move { Ok(self.get_file_details(id.as_i64()).await?.file) })
+        Box::pin(async move { Ok(self.get_file_details(id.putio()?).await?.file) })
     }
 
     fn download_link(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<String>> {
-        let link = self.get_download_url(id.as_i64());
-        Box::pin(async move { Ok(link) })
+        let link = id.putio().map(|id| self.get_download_url(id));
+        Box::pin(async move { link })
     }
 
     fn download_request(&self, link: &str) -> ClientResult<reqwest::RequestBuilder> {
@@ -279,7 +444,7 @@ impl Provider for PutioApiClient {
     }
 
     fn delete_files(&self, ids: Vec<RemoteId>) -> BoxFuture<'_, ClientResult<()>> {
-        Box::pin(PutioApiClient::delete_files(self, numbers(ids)))
+        Box::pin(async move { PutioApiClient::delete_files(self, numbers(&ids)?).await })
     }
 
     fn as_putio(&self) -> Option<&PutioApiClient> {
@@ -435,9 +600,101 @@ mod tests {
     #[test]
     fn an_id_goes_in_and_comes_out_the_same() {
         let id = RemoteId::from(42);
-        assert_eq!(id.as_i64(), 42);
-        assert_eq!(i64::from(id), 42);
+        assert_eq!(id.number(), Some(42));
+        assert_eq!(id.putio().unwrap(), 42);
         assert_eq!(id.to_string(), "42");
+    }
+
+    #[test]
+    fn a_text_id_carries_its_provider_and_is_never_a_number() {
+        let id = RemoteId::text("rd", "ABC123").unwrap();
+        assert_eq!(id.to_string(), "rd:ABC123");
+        assert_eq!(id.provider_id(), Some(("rd", "ABC123")));
+        assert_eq!(id.number(), None);
+        let error = id.putio().unwrap_err();
+        assert!(error.to_string().contains("rd:ABC123 is not a Put.io id"));
+        // Digits after a prefix stay text: `rd:0123` is not 123
+        let digits = RemoteId::text("rd", "0123").unwrap();
+        assert_eq!(digits.to_string(), "rd:0123");
+        assert_ne!(digits, RemoteId::from(123));
+        for (provider, id) in [
+            ("", "a"),
+            ("RD", "a"),
+            ("r d", "a"),
+            ("1rd", "a"),
+            ("rd", ""),
+        ] {
+            assert!(RemoteId::text(provider, id).is_err(), "{provider}:{id}");
+        }
+    }
+
+    #[test]
+    fn digits_parse_as_a_number_and_a_prefixed_text_as_text() {
+        assert_eq!("42".parse::<RemoteId>().unwrap(), RemoteId::from(42));
+        assert_eq!("-1".parse::<RemoteId>().unwrap(), RemoteId::from(-1));
+        assert_eq!(
+            "rd:ABC".parse::<RemoteId>().unwrap(),
+            RemoteId::text("rd", "ABC").unwrap()
+        );
+        // The provider's own id may hold a colon
+        let nested = "rd:a:b".parse::<RemoteId>().unwrap();
+        assert_eq!(nested.provider_id(), Some(("rd", "a:b")));
+        for bad in ["", "abc", ":x", "rd:", "12x", "99999999999999999999"] {
+            assert!(bad.parse::<RemoteId>().is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn json_keeps_a_number_a_number_and_a_text_a_string() {
+        let number = RemoteId::from(1_234_567_890_123);
+        assert_eq!(serde_json::to_string(&number).unwrap(), "1234567890123");
+        let text = RemoteId::text("rd", "ABC").unwrap();
+        assert_eq!(serde_json::to_string(&text).unwrap(), r#""rd:ABC""#);
+
+        let read = |json: &str| serde_json::from_str::<RemoteId>(json);
+        assert_eq!(read("1234567890123").unwrap(), number);
+        assert_eq!(read(r#""rd:ABC""#).unwrap(), text);
+        assert_eq!(read(r#""42""#).unwrap(), RemoteId::from(42));
+        for bad in [r#""abc""#, "1.5", "true", "null", "18446744073709551615"] {
+            assert!(read(bad).is_err(), "{bad}");
+        }
+        // In a struct, as the API writes it
+        #[derive(serde::Serialize)]
+        struct Row {
+            file_id: RemoteId,
+        }
+        assert_eq!(
+            serde_json::to_string(&Row { file_id: 7.into() }).unwrap(),
+            r#"{"file_id":7}"#
+        );
+    }
+
+    #[tokio::test]
+    async fn put_io_refuses_another_providers_id_without_a_request() {
+        // No server: a call that reached the network would fail differently
+        let putio = PutioApiClient::new("t".to_string());
+        let provider: &dyn Provider = &putio;
+        let id = || RemoteId::text("rd", "ABC").unwrap();
+        let not_putio = |e: ClientError| e.to_string().contains("is not a Put.io id");
+        assert!(not_putio(provider.file(id()).await.unwrap_err()));
+        assert!(not_putio(provider.transfer(id()).await.unwrap_err()));
+        assert!(not_putio(provider.list_files(id()).await.unwrap_err()));
+        assert!(not_putio(provider.download_link(id()).await.unwrap_err()));
+        assert!(not_putio(
+            provider
+                .delete_files(vec![1.into(), id()])
+                .await
+                .unwrap_err()
+        ));
+        assert!(not_putio(
+            provider.cancel_transfers(vec![id()]).await.unwrap_err()
+        ));
+        assert!(not_putio(
+            provider
+                .add_transfer(NewTransfer::link("magnet:?xt=urn:btih:abc", Some(id())))
+                .await
+                .unwrap_err()
+        ));
     }
 
     #[tokio::test]

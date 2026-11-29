@@ -296,3 +296,37 @@ async fn library_with_nothing_to_fix_exits_zero() {
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("Everything agrees."), "{text}");
 }
+
+/// `doctor --library --json` writes a Put.io id as a number (feature 069)
+#[tokio::test]
+async fn library_json_writes_a_put_io_id_as_a_number() {
+    let mut env = env().await;
+    env.server.reset();
+    env.server
+        .mock("GET", "/account/info")
+        .with_body(
+            r#"{"status":"OK","info":{"user_id":1,"username":"u","mail":"u@example.com",
+            "account_active":true,"disk":{"size":1000,"used":10,"avail":990}}}"#,
+        )
+        .create_async()
+        .await;
+    env.server
+        .mock("GET", "/files/list?parent_id=0")
+        .with_body(
+            r#"{"status":"OK","files":[{"id":1234567890123,"name":"movie.mkv","size":2048,
+            "file_type":"VIDEO","parent_id":0,"is_folder":false,"is_shared":false}],
+            "parent":{"id":0,"name":"root","size":0,"file_type":"FOLDER","parent_id":null,
+            "is_folder":true}}"#,
+        )
+        .create_async()
+        .await;
+
+    let mut out = Vec::new();
+    library_list(&env.doctor, true, &mut out).await.unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(json["rows"][0]["key"], "not_downloaded:1234567890123");
+    assert_eq!(
+        json["rows"][0]["file_id"],
+        serde_json::json!(1234567890123i64)
+    );
+}

@@ -2392,6 +2392,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sqlx",
  "tempfile",
  "thiserror 1.0.69",
  "tokio",
@@ -2462,6 +2463,7 @@ name = "putio-sync-db"
 version = "0.2.0"
 dependencies = [
  "chrono",
+ "putio-sync-client",
  "putio-sync-telemetry",
  "serde",
  "serde_json",

@@ -97,7 +97,8 @@ pub use models::{
 };
 pub use probe::AccountProbe;
 pub use provider::{
-    link_to_keep, require_putio, Capabilities, NewTransfer, Provider, RemoteId, TransferSource,
+    link_to_keep, require_putio, Capabilities, InvalidRemoteId, NewTransfer, Provider, RemoteId,
+    TransferSource,
 };
 pub use subtitles::{PutioSubtitle, SubtitleList};
 pub use transfers::{ReaddError, Readded};

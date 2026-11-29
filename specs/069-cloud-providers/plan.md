@@ -77,7 +77,7 @@ tries again later, whatever the reason. Real-Debrid's permanent reasons (error c
 retried for ever. And a waiting reason for "the provider is refusing links" (rate limit,
 too many active downloads) belongs with the provider, not here: Put.io never produces it.
 
-### Ids (designed, not built)
+### Ids (the type and the tables built; the models and repositories not)
 
 **Why not in this step.** About 450 places in 200 files type an id as `i64`: the
 `Provider` trait's own models (`FileEntry.id`, `parent_id`, `Transfer.id`, `file_id`),
@@ -131,16 +131,61 @@ against them.
   with the new code, and checks every row, every index and `PRAGMA foreign_key_check`;
   then opens it a second time, and then runs the old statements over it again.
 
-**Order of work**, each its own PR and each compiling with Put.io unchanged:
+**Order of work**, each compiling with Put.io unchanged:
 
-1. The JSON pin tests (no code change).
-2. `RemoteId` as number-or-text with its JSON and SQLite forms and tests; the trait's
-   models take it; the Put.io implementation turns it back into a number at its edge and
-   answers "not a Put.io id" for a text one.
-3. The eight rebuilds, with the migration test. Nothing writes text yet.
-4. `putio-sync-db` repositories and models take `RemoteId`.
+1. *Built.* The JSON pin tests (no code change).
+2. *Built.* `RemoteId` as number-or-text with its JSON and SQLite forms and tests; the
+   Put.io implementation turns it back into a number at its edge and answers "not a
+   Put.io id" for a text one, before any request is made.
+3. *Built.* The eight rebuilds, with the migration test. Nothing writes text yet.
+4. The trait's models (`FileEntry.id`, `parent_id`, `Transfer.id`, `file_id`,
+   `save_parent_id`) and the `putio-sync-db` repositories and models take `RemoteId`.
 5. The download crate (maps, events, queue), then the API and *arr service, then the
    doctor, pipeline and CLI.
+
+### Ids, as built (step 3)
+
+**`RemoteId`** (`putio-sync-client/src/provider.rs`). A number or a `provider:id` text;
+the two forms are private, so a text id cannot be made without a prefix. `From<i64>`,
+`RemoteId::text(provider, id)`, `FromStr` (digits are a number, `provider:id` a text,
+anything else an error), `number()`, `putio()` (the number or an error), `provider_id()`.
+It is no longer `Copy`, and `as_i64()` and `From<RemoteId> for i64` are gone: there is
+no call left that could panic on, or cut short, a text id. JSON: a number id is a JSON
+number, a text id a string; reading takes either. SQLite (cargo feature `sqlite`, so the
+client crate takes on `sqlx` only for the database crate): a number binds as an integer,
+a text id as text, and a value is read back by its stored type; a stored text that is
+not `provider:id` is an error.
+
+**The migration** (`Database::migrate_id_keys`, after the tables are created and before
+the indexes). For each of the eight tables whose stored SQL says `INTEGER PRIMARY KEY`:
+create `<table>_new` from the current statement, check that every old column has a place
+in it, copy every row in key order, check the row counts agree, drop, rename, and run
+the stored SQL of the table's own indexes and triggers again. All eight in one
+`BEGIN IMMEDIATE` transaction with a `foreign_key_check` before the commit; any error
+rolls all of it back and the database does not open. The key is declared
+`INT PRIMARY KEY NOT NULL`: `NOT NULL` because, unlike the row id, an ordinary primary
+key in SQLite would otherwise take a NULL.
+
+*What changes for a Put.io install:* the stored SQL of eight tables and one automatic
+index each. Every row, value, storage type, column name, index and trigger is the same;
+rows come back in key order as before, because the copy is in key order (new rows after
+the rebuild come back in the order they were written where a query has no `ORDER BY`;
+every listing query on these tables has one).
+
+*Downgrade.* The previous version opens a rebuilt database: its
+`CREATE TABLE IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` statements change nothing,
+and its writes (`ON CONFLICT(file_id)`, `INSERT OR IGNORE`) hit the same conflicts. The
+migration test runs those statements, as they are on `origin/main`, against the rebuilt
+database. It does not run the previous binary itself.
+
+**What is left on numbers, and why.** Everything that holds an id between the trait and
+the database: the trait's models, every `putio-sync-db` model and repository, the
+download manager's maps and events, the transfer watcher, the API's path parameters and
+JSON structs, the *arr service, the doctor and Library check, the pipeline, the CLI.
+None of it can meet a text id yet, because the only provider is Put.io and the only
+place a `RemoteId` is made is `i64::into()`. That is the 450-place change the plan
+splits off, and it is T026. Code behind `require_putio`/`as_putio` (DLNA, subtitles,
+file manager, organise, the Put.io-only CLI commands) can stay on numbers for good.
 
 ## Open decisions (the owner's; step 1 forecloses none)
 
@@ -191,6 +236,18 @@ against them.
   `putio-sync-db/tests/remote_id_storage.rs` (new), one more unit test in `provider.rs`.
   Changed: one assertion in `putio-sync-download/tests/provider_seam.rs`, whose provider
   does not say its links last, so its queue rows now hold no link.
+
+## Files (step 3, ids)
+
+- `putio-sync-client/src/provider.rs` (`RemoteId`, the Put.io edge), `lib.rs`,
+  `Cargo.toml` (feature `sqlite`)
+- `putio-sync-db/src/schema.rs` (the eight keys, `ID_KEYED_TABLES`), `lib.rs`
+  (`migrate_id_keys`, `rebuild_id_key`), `Cargo.toml` (the client as a dev-dependency)
+- Tests: `putio-sync-api/tests/id_json.rs` (new), `putio-sync-db/tests/id_key_migration.rs`
+  (new), one test added to `putio-sync-cli/tests/doctor.rs`, five unit tests in
+  `provider.rs`. Changed: `remote_id_storage.rs` (the row-id fact is shown on a table
+  declared as before, the real ones being rebuilt), and `as_i64()` calls in the test
+  providers of `provider_seam.rs` and `download_links.rs` and in one unit test.
 
 ## Risks
 
