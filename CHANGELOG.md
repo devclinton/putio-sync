@@ -56,6 +56,15 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Added
 
+- Library check (063): a new page, `#/library`, and a doctor check compare Put.io, the
+  download folder and what Radarr and Sonarr asked for, and list what disagrees: files on
+  Put.io that were never downloaded, downloads that are incomplete or fail their integrity
+  check, downloaded files that should have been deleted from Put.io, downloaded files
+  Put.io no longer has, and finished *arr downloads that were never imported. Each row has
+  one fix (download, queue again, delete from Put.io after asking, or a link to the app),
+  and rows can be fixed in bulk. Files in progress or left out by a rule are not listed.
+  Comparing changes nothing, and Put.io is listed only on Refresh or a doctor run.
+  `putio-sync doctor --library` prints the list.
 - Download hours (064): `[[download.windows]]` sets the hours downloads may run in, per
   weekday. Outside them the queue waits, running downloads pause, and each waiting row
   says when the hours reopen.

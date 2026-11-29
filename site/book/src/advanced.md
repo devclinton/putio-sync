@@ -166,6 +166,7 @@ daemon also runs it 2 minutes after it starts and then every `interval_minutes`.
 | | Leftover partial downloads | A `.downloading` file older than an hour that no download owns |
 | | Bandwidth limit | Shows the download limit in force, its source and the daemon's time; a pause from the Status page is a warning until it ends |
 | | Download verification | Verification is off, a download failed its check in the last 7 days, or the last verify run found mismatches still open (warning) |
+| | Library check | A file on Put.io was never downloaded, a download is incomplete or fails its check, or a downloaded file that should have been deleted is still on Put.io (warning). See the [Library check page](web-ui.md#library-check) |
 | This machine | Download folder | The folder is missing or not writable (problem) |
 | | Disk space | Under 10% free, or less than the queue needs (warning); under 2% (problem) |
 | | Database | SQLite's integrity check fails (problem) |

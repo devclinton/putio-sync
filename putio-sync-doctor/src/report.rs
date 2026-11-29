@@ -127,6 +127,7 @@ ids!(
         OrphanPartials => "orphan_partials",
         Bandwidth => "bandwidth",
         Verification => "verification",
+        Library => "library",
         DownloadDir => "download_dir",
         DiskSpace => "disk_space",
         Database => "database",
@@ -150,9 +151,8 @@ impl CheckId {
         match self {
             Auth | Storage | Transfers | EmptyFolders | Duplicates | OrphanedTorrents
             | StuckWatchFiles => Area::Putio,
-            DeadQueueRows | FailingDownloads | OrphanPartials | Bandwidth | Verification => {
-                Area::Sync
-            }
+            DeadQueueRows | FailingDownloads | OrphanPartials | Bandwidth | Verification
+            | Library => Area::Sync,
             DownloadDir | DiskSpace | Database | Config | Hooks | Plugins | LogLevel | SignIn
             | Crashes => Area::Local,
             Reachability | RateLimit | ClockSkew | Tailscale | Listen => Area::Connectivity,
@@ -174,6 +174,7 @@ impl CheckId {
             OrphanPartials => "Leftover partial downloads",
             Bandwidth => "Bandwidth limit",
             Verification => "Download verification",
+            Library => "Library check",
             DownloadDir => "Download folder",
             DiskSpace => "Disk space",
             Database => "Database",
@@ -618,7 +619,7 @@ mod tests {
                 format!("\"{}\"", fix.as_str())
             );
         }
-        assert_eq!(CheckId::ALL.len(), 26);
+        assert_eq!(CheckId::ALL.len(), 27);
         assert!("nope".parse::<FixId>().is_err());
     }
 

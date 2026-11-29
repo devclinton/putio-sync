@@ -497,6 +497,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/stats", create_stats_router())
         .nest("/history", create_history_router())
         .nest("/doctor", routes::system::doctor::router())
+        .nest("/library", routes::system::library::router())
         .nest("/hooks", routes::system::hooks::router())
         .nest("/events", routes::system::hooks::events_router())
         .nest("/plugins", routes::system::plugins::router())

@@ -3,6 +3,7 @@
 pub(crate) mod crashes;
 #[cfg(feature = "hooks")]
 pub(crate) mod hooks;
+pub(crate) mod library;
 pub(crate) mod local;
 pub(crate) mod net;
 #[cfg(feature = "plugins")]
@@ -59,6 +60,8 @@ pub(crate) struct Ctx {
     probe: OnceCell<(AccountProbe, DateTime<Utc>)>,
     transfers: OnceCell<Result<Vec<Transfer>, String>>,
     walk: OnceCell<FileWalk>,
+    /// Where the Library check leaves its snapshot (feature 063)
+    pub library: crate::LibraryCache,
 }
 
 impl Ctx {
@@ -87,6 +90,7 @@ impl Ctx {
             probe: OnceCell::new(),
             transfers: OnceCell::new(),
             walk: OnceCell::new(),
+            library: Default::default(),
         }
     }
 
@@ -140,7 +144,13 @@ async fn detect(ctx: &Ctx, id: CheckId) -> Finding {
     use CheckId::*;
     let needs_putio = matches!(
         id,
-        Storage | Transfers | EmptyFolders | Duplicates | OrphanedTorrents | DeadQueueRows
+        Storage
+            | Transfers
+            | EmptyFolders
+            | Duplicates
+            | OrphanedTorrents
+            | DeadQueueRows
+            | Library
     );
     if needs_putio {
         if let Some(skipped) = ctx.putio_unusable().await {
@@ -160,6 +170,7 @@ async fn detect(ctx: &Ctx, id: CheckId) -> Finding {
         OrphanPartials => sync::orphan_partials(ctx).await,
         Bandwidth => sync::bandwidth(ctx).await,
         Verification => verify::verification(ctx).await,
+        Library => library::library(ctx).await,
         DownloadDir => local::download_dir(ctx).await,
         DiskSpace => local::disk_space(ctx).await,
         Database => local::database(ctx).await,

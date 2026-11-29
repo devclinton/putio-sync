@@ -190,6 +190,12 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
         include_bytes!("../ui/pages/doctor.js"),
     ),
     (
+        "pages/library.js",
+        JS,
+        include_bytes!("../ui/pages/library.js"),
+    ),
+    ("library.js", JS, include_bytes!("../ui/library.js")),
+    (
         "pages/settings.js",
         JS,
         include_bytes!("../ui/pages/settings.js"),

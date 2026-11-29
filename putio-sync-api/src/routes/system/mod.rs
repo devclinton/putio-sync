@@ -1,7 +1,7 @@
 //! System routes
 //!
 //! Routes for the bandwidth limit, settings (with the configuration assistant), folder rules, statistics, history, the status summary, sign-in, the
-//! doctor, event hooks, Lua plugins, What's new, Tailscale, the listen addresses, the Logs page, the DLNA media server, the update checker, crash reports and usage stats
+//! doctor, the Library check, event hooks, Lua plugins, What's new, Tailscale, the listen addresses, the Logs page, the DLNA media server, the update checker, crash reports and usage stats
 
 pub mod assistant;
 pub mod auth;
@@ -10,6 +10,7 @@ pub mod crash;
 pub mod doctor;
 pub mod history;
 pub mod hooks;
+pub mod library;
 pub mod logs;
 pub mod media_server;
 pub mod network;

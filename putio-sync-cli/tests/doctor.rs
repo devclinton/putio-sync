@@ -5,7 +5,7 @@
 
 use assert_cmd::Command;
 use mockito::{Server, ServerGuard};
-use putio_sync_cli::commands::doctor::{apply_fix, exit_code, report, EXIT_FAILED};
+use putio_sync_cli::commands::doctor::{apply_fix, exit_code, library_list, report, EXIT_FAILED};
 use putio_sync_client::{PutioApiClient, RetryPolicy};
 use putio_sync_core::cleanup::EmptyFolderCleanup;
 use putio_sync_core::config::Config;
@@ -242,4 +242,57 @@ fn an_unreadable_config_exits_3() {
         .assert()
         .code(EXIT_FAILED)
         .stdout("");
+}
+
+#[tokio::test]
+async fn library_lists_what_disagrees_and_changes_nothing() {
+    let mut env = env().await;
+    // Replace the empty account `env` mocks
+    env.server.reset();
+    env.server
+        .mock("GET", "/account/info")
+        .with_body(
+            r#"{"status":"OK","info":{"user_id":1,"username":"u","mail":"u@example.com",
+            "account_active":true,"disk":{"size":1000,"used":10,"avail":990}}}"#,
+        )
+        .create_async()
+        .await;
+    env.server
+        .mock("GET", "/files/list?parent_id=0")
+        .with_body(
+            r#"{"status":"OK","files":[{"id":10,"name":"movie.mkv","size":2048,
+            "file_type":"VIDEO","parent_id":0,"is_folder":false,"is_shared":false}],
+            "parent":{"id":0,"name":"root","size":0,"file_type":"FOLDER","parent_id":null,
+            "is_folder":true}}"#,
+        )
+        .create_async()
+        .await;
+
+    let mut out = Vec::new();
+    let code = library_list(&env.doctor, false, &mut out).await.unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("On Put.io, not downloaded (1)"), "{text}");
+    assert!(text.contains("/movie.mkv"), "{text}");
+    assert!(text.contains("[fix: download]"), "{text}");
+    assert!(text.contains("Nothing was changed."), "{text}");
+    assert!(env.db.queue().get_all().await.unwrap().is_empty());
+
+    // JSON carries the same rows; the comparison is the one just made
+    let mut out = Vec::new();
+    let code = library_list(&env.doctor, true, &mut out).await.unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(code, 1);
+    assert_eq!(json["rows"][0]["key"], "not_downloaded:10");
+    assert_eq!(json["counts"]["not_downloaded"], 1);
+}
+
+#[tokio::test]
+async fn library_with_nothing_to_fix_exits_zero() {
+    let env = env().await;
+    let mut out = Vec::new();
+    let code = library_list(&env.doctor, false, &mut out).await.unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("Everything agrees."), "{text}");
 }

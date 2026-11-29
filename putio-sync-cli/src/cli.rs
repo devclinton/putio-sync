@@ -730,6 +730,14 @@ pub enum Commands {
         #[arg(long = "json", help = "Print JSON instead of text")]
         json: bool,
 
+        /// List what Put.io, the download folder and Radarr/Sonarr disagree on
+        #[arg(
+            long = "library",
+            conflicts_with = "fix",
+            help = "List the Library check's findings instead of the health report"
+        )]
+        library: bool,
+
         /// Fix to preview and apply, e.g. dead_queue_rows.remove
         #[arg(
             long = "fix",
@@ -1556,11 +1564,18 @@ mod tests {
             cli.command,
             Commands::Doctor {
                 json: true,
+                library: false,
                 fix: None,
                 dry_run: false,
                 yes: false
             }
         ));
+        let cli = Cli::try_parse_from(["putio-sync", "doctor", "--library"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::Doctor { library: true, .. }
+        ));
+        assert!(Cli::try_parse_from(["putio-sync", "doctor", "--library", "--fix", "x"]).is_err());
         let cli = Cli::try_parse_from([
             "putio-sync",
             "doctor",

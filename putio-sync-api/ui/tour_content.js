@@ -44,6 +44,10 @@ export const TOURS = {
     { target: ".page-head", title: "Doctor", text: "Doctor checks the things that most often go wrong: the connection, your Put.io account, syncing and this machine." },
     { target: ".toolbar", title: "Run the checks", text: "Run it whenever something seems off. Each failed check says what is wrong and how to fix it." },
   ],
+  library: [
+    { target: ".page-head", title: "Library check", text: "Library check compares Put.io, the download folder and Radarr/Sonarr, and lists the files they disagree about, each with one fix." },
+    { target: ".toolbar", title: "Refresh", text: "Refresh lists your Put.io files once and compares again. Nothing is changed until you choose a fix." },
+  ],
   logs: [
     { target: ".page-head", title: "Logs", text: "The messages putio-sync writes as it works. They are the detail behind the other pages." },
     { target: ".toolbar", title: "Narrow it down", text: "Filter by level, module or words to find one problem. Copy or download the lines you need when you ask for help." },

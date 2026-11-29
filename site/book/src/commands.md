@@ -169,6 +169,8 @@ putio-sync doctor [OPTIONS]
 
 Options:
   --json                    Print the report (or the fix result) as JSON on stdout
+  --library                 List what Put.io, the download folder and Radarr/Sonarr
+                            disagree on, instead of the report
   --fix <ID>                Preview and apply one fix, e.g. dead_queue_rows.remove
   --dry-run                 With --fix: show what it would act on; change nothing
   -y, --yes                 With --fix: skip the confirmation prompt
@@ -177,6 +179,11 @@ Options:
 It needs no running daemon and never creates a database. Logs go to stderr, so `--json`
 output is clean. Exit codes: 0 ok, 1 warning, 2 problem, 3 the doctor could not run. A
 fix that deletes asks first, and with `--json` it needs `--yes` or `--dry-run`.
+
+`--library` lists your Put.io files once and prints the
+[Library check](web-ui.md#library-check): each file with its size, the reason and the
+fix the web page offers. It changes nothing; the fixes are applied on the page. Exit
+codes: 0 nothing to fix, 1 something to fix, 3 the comparison could not be made.
 
 ### `plugins check`
 
