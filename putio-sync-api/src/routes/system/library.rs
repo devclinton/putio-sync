@@ -271,7 +271,8 @@ async fn requeue(state: &AppState, db: &Database, row: &Row, file_id: i64) -> Ap
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let save_as = (saved != putio_sync_core::rules::sanitize_name(&row.name)).then_some(saved);
-    let link = match state.client.download_link(file_id.into()).await {
+    let kept = putio_sync_client::link_to_keep(state.client.as_ref(), file_id.into());
+    let link = match kept.await {
         Ok(link) => link,
         Err(e) => return Applied::Failed(e.to_string()),
     };

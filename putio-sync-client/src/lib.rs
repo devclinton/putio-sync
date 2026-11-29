@@ -96,7 +96,9 @@ pub use models::{
     FilesListResponse, Transfer, TransferResponse, TransfersListResponse,
 };
 pub use probe::AccountProbe;
-pub use provider::{require_putio, Capabilities, NewTransfer, Provider, RemoteId, TransferSource};
+pub use provider::{
+    link_to_keep, require_putio, Capabilities, NewTransfer, Provider, RemoteId, TransferSource,
+};
 pub use subtitles::{PutioSubtitle, SubtitleList};
 pub use transfers::{ReaddError, Readded};
 pub use walk::{FileWalk, WalkError, WalkedFile};

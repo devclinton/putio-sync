@@ -204,11 +204,9 @@ async fn a_provider_that_is_not_putio_is_synced_downloaded_and_deleted_from() {
     let stats = manager.sync_downloads().await.unwrap();
     assert_eq!(stats.files_downloaded, 2, "both files are queued");
     let queued = db.queue().get_all().await.unwrap();
-    let links: Vec<&str> = queued.iter().map(|q| q.download_url.as_str()).collect();
-    assert!(
-        links.iter().all(|l| l.starts_with(&server.url())),
-        "the queue holds the provider's links: {links:?}"
-    );
+    // This provider does not say its links last, so none is kept with a row; the
+    // download asks for its own (step 2)
+    assert!(queued.iter().all(|q| q.download_url.is_empty()));
 
     while manager.process_queue().await.unwrap() {}
 

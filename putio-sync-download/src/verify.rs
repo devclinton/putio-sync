@@ -752,7 +752,9 @@ impl Run<'_> {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let save_as = (saved != sanitize_filename(&remote.name)).then_some(saved.as_str());
-        let link = match self.manager.client.download_link(row.file_id.into()).await {
+        let kept =
+            putio_sync_client::link_to_keep(self.manager.client.as_ref(), row.file_id.into());
+        let link = match kept.await {
             Ok(link) => link,
             Err(e) => {
                 warn!("Failed to queue {} to download again: {}", remote.name, e);

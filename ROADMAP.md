@@ -504,6 +504,12 @@ Put.io behind it and no change in behaviour. The survey, the capability
 matrix, the later steps and the decisions still open are in
 [specs/069-cloud-providers](specs/069-cloud-providers/spec.md).
 
+Step 2, in part: Real-Debrid is the first other provider, and its column of
+the matrix is checked against its API documentation. Download links are
+asked for when a download starts and on each retry where a provider's links
+expire. Ids that are not numbers are designed
+([plan](specs/069-cloud-providers/plan.md)) and not built.
+
 ### 070 Pick files inside a transfer (done)
 
 Choose which files of one transfer to download, without writing a folder
