@@ -96,6 +96,10 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   language; yes/no questions take `y`/`yes` and the language's own word. Translations are
   machine-made and a string without one shows in English. The lite builds carry them too;
   a build without the new `i18n` feature has English only.
+- Eight more languages in the web UI and the CLI: Bengali (`bn`), Filipino (`fil`), Hausa
+  (`ha`), Marathi (`mr`), Swahili (`sw`), Tamil (`ta`), Telugu (`te`) and Urdu (`ur`, shown
+  right to left). That makes 34 languages besides English. A Tagalog locale or `--lang tl`
+  gets Filipino. These eight catalogs are written by hand, not by the translation service.
 - `GET` and `PUT /api/v1/settings/ui` read and set `[ui] language`. The web UI's Language
   card calls its first option "Automatic" (was "Browser default"): the config's language,
   then the browser's, then English. A language picked in the card still wins in that browser.

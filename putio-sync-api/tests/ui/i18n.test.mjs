@@ -28,6 +28,9 @@ test("browser tags match a catalog by region, then by base language", () => {
   assert.equal(match("zh-Hant"), "zh-TW");
   assert.equal(match("zh-HK"), "zh-TW");
   assert.equal(match("no"), "nb");
+  assert.equal(match("fil-PH"), "fil");
+  assert.equal(match("tl"), "fil");
+  assert.equal(match("tl-PH"), "fil");
   assert.equal(match("en-GB"), "en");
   assert.equal(match("ga"), null);
   assert.equal(match(undefined), null);

@@ -535,8 +535,9 @@ ATRANSLATE_URL=http://<host>:8400 make i18n-translate   # fill the gaps, both se
 
 The CLI run copies a translation the web UI already has, leaves `"y|yes"` (the words that
 answer yes, lower-case, `|` between them) to be written by hand, and drops a translation
-whose `{0}` placeholders differ from its key. The service has no model for da, fi, he, ms,
-nb, pt-PT and sv; those catalogs are written by hand.
+whose `{0}` placeholders differ from its key. The service has no model for bn, da, fi, he, mr,
+ms, nb, pt-PT, sv and ur; those catalogs are written by hand, and so are fil, ha, sw, ta
+and te.
 
 ---
 

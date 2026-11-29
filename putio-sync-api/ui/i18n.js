@@ -4,8 +4,8 @@
 // language, so English costs this file alone. The choice is saved in this browser only.
 
 const KEY = "putio-sync.language";
-export const LANGUAGES = ["ar", "da", "de", "es", "fi", "fr", "he", "hi", "id", "it", "ja", "ko", "ms", "nb", "nl", "pl", "pt", "pt-PT", "ru", "sv", "th", "tr", "uk", "vi", "zh", "zh-TW"];
-const RTL = new Set(["ar", "he"]);
+export const LANGUAGES = ["ar", "bn", "da", "de", "es", "fi", "fil", "fr", "ha", "he", "hi", "id", "it", "ja", "ko", "mr", "ms", "nb", "nl", "pl", "pt", "pt-PT", "ru", "sv", "sw", "ta", "te", "th", "tr", "uk", "ur", "vi", "zh", "zh-TW"];
+const RTL = new Set(["ar", "he", "ur"]);
 
 let lang = "en";
 let translator = null;
@@ -23,7 +23,7 @@ export function match(tag) {
   if (/^zh-(tw|hk|mo|hant)/.test(t)) return "zh-TW";
   const exactCode = LANGUAGES.find((c) => c.toLowerCase() === t);
   if (exactCode) return exactCode;
-  const base = { iw: "he", no: "nb", nn: "nb", in: "id" }[t.split("-")[0]] || t.split("-")[0];
+  const base = { iw: "he", no: "nb", nn: "nb", in: "id", tl: "fil" }[t.split("-")[0]] || t.split("-")[0];
   return base === "en" || LANGUAGES.includes(base) ? base : null;
 }
 
