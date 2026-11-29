@@ -71,7 +71,7 @@ impl Fake {
         let files = self.files.lock().unwrap();
         files
             .iter()
-            .find(|f| f.id == id.as_i64())
+            .find(|f| Some(f.id) == id.number())
             .cloned()
             // What the Put.io client says for a 404, which callers look for
             .ok_or_else(|| ClientError::ApiError("Resource not found.".to_string()))
@@ -116,13 +116,13 @@ impl Provider for Fake {
                 .lock()
                 .unwrap()
                 .iter()
-                .filter(|f| f.parent_id == Some(parent.as_i64()))
+                .filter(|f| f.parent_id == parent.number())
                 .cloned()
                 .collect();
             Ok(FilesListResponse {
                 total: files.len() as i64,
                 files,
-                parent: entry(parent.as_i64(), "", 0, true),
+                parent: entry(parent.number().unwrap(), "", 0, true),
                 cursor: None,
             })
         })
@@ -150,7 +150,7 @@ impl Provider for Fake {
     fn delete_files(&self, ids: Vec<RemoteId>) -> BoxFuture<'_, ClientResult<()>> {
         self.called("delete_files");
         Box::pin(async move {
-            let ids: Vec<i64> = ids.into_iter().map(RemoteId::as_i64).collect();
+            let ids: Vec<i64> = ids.iter().filter_map(RemoteId::number).collect();
             self.files.lock().unwrap().retain(|f| !ids.contains(&f.id));
             self.deleted.lock().unwrap().extend(ids);
             Ok(())

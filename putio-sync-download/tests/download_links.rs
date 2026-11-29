@@ -234,7 +234,7 @@ impl Provider for Expiring {
         Box::pin(async move {
             let mut root = expiring_file();
             (root.id, root.is_folder) = (0, true);
-            let files = if parent.as_i64() == 0 {
+            let files = if parent.number() == Some(0) {
                 vec![expiring_file()]
             } else {
                 Vec::new()

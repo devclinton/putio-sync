@@ -33,11 +33,20 @@
 - [x] T021 `research.md`: the Real-Debrid column checked against its API documentation
 - [x] T022 Design for provider-neutral ids, with the SQLite facts it rests on pinned by
   `remote_id_storage.rs` (plan.md, "Ids")
-- [ ] T023 Tests pinning today's JSON for ids (API, events) before the type moves
-- [ ] T024 `RemoteId` as number-or-text, in the trait's models, with JSON and SQLite forms
-- [ ] T025 Rebuild the eight tables keyed on the row id; migration test from the previous
-  schema with rows in every table
-- [ ] T026 Database repositories, then download, API, *arr, doctor, pipeline on `RemoteId`
+- [x] T023 Tests pinning today's JSON for ids before the type moves:
+  `putio-sync-api/tests/id_json.rs` (queue, history, transfers, a transfer's files,
+  files, a path parameter) and one CLI test in `putio-sync-cli/tests/doctor.rs`. Events
+  are pinned by `events_doc.rs` against `schema.json`; the Radarr/Sonarr and qBittorrent
+  endpoints carry their own ids and hashes, not the provider's, and are pinned by
+  `arr_rpc.rs` and `qbit_api.rs`
+- [x] T024 `RemoteId` as number-or-text with its JSON and SQLite forms; the trait's
+  methods take it and Put.io answers "not a Put.io id" for a text one. The trait's
+  models (`FileEntry`, `Transfer`) still hold numbers: see T026
+- [x] T025 The eight tables keyed on the row id rebuilt (`Database::migrate_id_keys`);
+  `putio-sync-db/tests/id_key_migration.rs` from the previous schema
+- [ ] T026 Models and repositories on `RemoteId`: the trait's models, then
+  `putio-sync-db`, then download, API, *arr, doctor, pipeline, CLI (plan.md, "What is
+  left on numbers")
 - [ ] T016 Capability gating, with what is off said in the API, UI and CLI
 - [ ] T017 Choosing a provider: config, sign-in, setup, doctor
 - [ ] T018 The first other provider

@@ -634,6 +634,7 @@ impl Database {
         }
 
         self.migrate_pipeline_steps_checks().await?;
+        self.migrate_id_keys().await?;
 
         // Create performance indexes
         sqlx::query(schema::CREATE_INDEXES)
@@ -734,6 +735,81 @@ impl Database {
         Ok(())
     }
 
+    /// Feature 069: the eight tables keyed on a file or transfer id declared the key
+    /// `INTEGER PRIMARY KEY`, SQLite's row id, which refuses an id that is not a number.
+    /// Each such table is rebuilt with the key as `INT PRIMARY KEY NOT NULL`
+    /// ([`schema::ID_KEYED_TABLES`]): new table, copy every row, drop, rename, then its
+    /// indexes and triggers again from their stored SQL. All of it is one transaction, so
+    /// a failure leaves every table as it was. Every value stays the number it was and
+    /// no name changes, so an earlier version reads and writes the rebuilt tables.
+    /// Idempotent: a table whose stored SQL no longer says `INTEGER PRIMARY KEY` is left
+    /// alone.
+    async fn migrate_id_keys(&self) -> DbResult<()> {
+        let ctx = "Failed to rebuild the tables keyed on an id";
+        let mut todo = Vec::new();
+        for (table, key, create) in schema::ID_KEYED_TABLES {
+            let stored: Option<(String,)> =
+                sqlx::query_as("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?")
+                    .bind(table)
+                    .fetch_optional(&self.pool)
+                    .await
+                    .map_err(tracked(DbOp::Migrate, ctx))?;
+            if stored.is_some_and(|(sql,)| sql.contains("INTEGER PRIMARY KEY")) {
+                todo.push((table, key, create));
+            }
+        }
+        if todo.is_empty() {
+            return Ok(());
+        }
+
+        let mut conn = self
+            .pool
+            .acquire()
+            .await
+            .map_err(tracked(DbOp::Migrate, ctx))?;
+        // foreign_keys cannot change inside a transaction
+        sqlx::query("PRAGMA foreign_keys = OFF")
+            .execute(&mut *conn)
+            .await
+            .map_err(tracked(DbOp::Migrate, ctx))?;
+        let result: Result<(), sqlx::Error> = async {
+            sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await?;
+            let rebuilt: Result<(), sqlx::Error> = async {
+                for (table, key, create) in &todo {
+                    rebuild_id_key(&mut conn, table, key, create).await?;
+                }
+                let broken = sqlx::query("PRAGMA foreign_key_check")
+                    .fetch_all(&mut *conn)
+                    .await?;
+                if !broken.is_empty() {
+                    return Err(sqlx::Error::Protocol(
+                        "foreign_key_check failed after rebuilding the id-keyed tables".into(),
+                    ));
+                }
+                Ok(())
+            }
+            .await;
+            match rebuilt {
+                Ok(()) => sqlx::query("COMMIT").execute(&mut *conn).await.map(|_| ()),
+                Err(e) => {
+                    let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
+                    Err(e)
+                }
+            }
+        }
+        .await;
+        sqlx::query("PRAGMA foreign_keys = ON")
+            .execute(&mut *conn)
+            .await
+            .map_err(tracked(DbOp::Migrate, ctx))?;
+        result.map_err(tracked(DbOp::Migrate, ctx))?;
+        info!(
+            tables = todo.len(),
+            "Rebuilt the tables keyed on a file or transfer id so the key can hold a text id"
+        );
+        Ok(())
+    }
+
     /// Migrate: Add relative_path column to download_queue table if it doesn't exist
     async fn migrate_add_relative_path_column(&self) -> DbResult<()> {
         // Check if the column already exists
@@ -794,6 +870,73 @@ impl Database {
         self.pool.close().await;
         Ok(())
     }
+}
+
+/// Rebuild one table of [`schema::ID_KEYED_TABLES`] inside the caller's transaction
+async fn rebuild_id_key(
+    conn: &mut sqlx::SqliteConnection,
+    table: &str,
+    key: &str,
+    create: &str,
+) -> Result<(), sqlx::Error> {
+    let run = |sql: String| sqlx::query(sqlx::AssertSqlSafe(sql));
+    let new = format!("{table}_new");
+    let columns = |of: &str| {
+        sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(format!(
+            "SELECT name FROM pragma_table_info('{of}') ORDER BY cid"
+        )))
+    };
+    // The table's own indexes and triggers go with it; they are made again afterwards
+    let extras: Vec<String> = sqlx::query_scalar(
+        "SELECT sql FROM sqlite_master \
+         WHERE tbl_name = ? AND type IN ('index', 'trigger') AND sql IS NOT NULL ORDER BY rowid",
+    )
+    .bind(table)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    run(format!("DROP TABLE IF EXISTS {new}"))
+        .execute(&mut *conn)
+        .await?;
+    run(create.replacen(table, &new, 1))
+        .execute(&mut *conn)
+        .await?;
+    // Every column both tables have; the current schema has every column an earlier one
+    // had, and a row is refused rather than lost if that ever stops being so
+    let old_columns = columns(table).fetch_all(&mut *conn).await?;
+    let new_columns = columns(&new).fetch_all(&mut *conn).await?;
+    if let Some(missing) = old_columns.iter().find(|c| !new_columns.contains(c)) {
+        return Err(sqlx::Error::Protocol(format!(
+            "{table}.{missing} has no place in the rebuilt table"
+        )));
+    }
+    let cols = old_columns.join(", ");
+    // In key order, so rows come back in the order they did when the key was the row id
+    run(format!(
+        "INSERT INTO {new} ({cols}) SELECT {cols} FROM {table} ORDER BY {key}"
+    ))
+    .execute(&mut *conn)
+    .await?;
+    let count = |of: &str| {
+        sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {of}")))
+    };
+    let before = count(table).fetch_one(&mut *conn).await?;
+    let after = count(&new).fetch_one(&mut *conn).await?;
+    if before != after {
+        return Err(sqlx::Error::Protocol(format!(
+            "{table} has {before} rows and its rebuilt copy {after}"
+        )));
+    }
+    run(format!("DROP TABLE {table}"))
+        .execute(&mut *conn)
+        .await?;
+    run(format!("ALTER TABLE {new} RENAME TO {table}"))
+        .execute(&mut *conn)
+        .await?;
+    for sql in extras {
+        run(sql).execute(&mut *conn).await?;
+    }
+    Ok(())
 }
 
 /// Set 0600 on the database file and its `-wal` and `-shm` files (Unix only; best effort)

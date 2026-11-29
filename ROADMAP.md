@@ -507,8 +507,13 @@ matrix, the later steps and the decisions still open are in
 Step 2, in part: Real-Debrid is the first other provider, and its column of
 the matrix is checked against its API documentation. Download links are
 asked for when a download starts and on each retry where a provider's links
-expire. Ids that are not numbers are designed
-([plan](specs/069-cloud-providers/plan.md)) and not built.
+expire.
+
+Step 3, in part: an id can be a number (Put.io's, always) or a text that
+starts with its provider's name, and the eight tables keyed on an id are
+rebuilt so the key takes either. The models and the database code between
+the interface and those tables still hold numbers
+([plan](specs/069-cloud-providers/plan.md)).
 
 ### 070 Pick files inside a transfer (done)
 

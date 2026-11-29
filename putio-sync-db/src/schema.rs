@@ -85,11 +85,39 @@ CREATE TABLE IF NOT EXISTS processed_torrents (
 )
 "#;
 
+/// The tables keyed on a provider's file or transfer id, with the key column (feature
+/// 069). The key is declared `INT PRIMARY KEY NOT NULL`, not `INTEGER PRIMARY KEY`: the
+/// latter is SQLite's row id and takes only a number, the former is an ordinary unique
+/// column with the same name and the same numbers that also takes a text id. A table
+/// made by an earlier version is rebuilt by `Database::migrate_id_keys`.
+pub const ID_KEYED_TABLES: [(&str, &str, &str); 8] = [
+    ("download_sources", "file_id", CREATE_DOWNLOAD_SOURCES_TABLE),
+    (
+        "transfer_origins",
+        "transfer_id",
+        CREATE_TRANSFER_ORIGINS_TABLE,
+    ),
+    ("rule_decisions", "file_id", CREATE_RULE_DECISIONS_TABLE),
+    ("stream_files", "file_id", CREATE_STREAM_FILES_TABLE),
+    ("organise_moves", "file_id", CREATE_ORGANISE_MOVES_TABLE),
+    ("pipeline_holds", "transfer_id", CREATE_PIPELINE_HOLDS_TABLE),
+    (
+        "transfer_choices",
+        "transfer_id",
+        CREATE_TRANSFER_CHOICES_TABLE,
+    ),
+    (
+        "pipeline_deferred_deletes",
+        "file_id",
+        CREATE_PIPELINE_DEFERRED_DELETES_TABLE,
+    ),
+];
+
 /// SQL to create the download_sources table (feature 006): where each queued Put.io
 /// file came from. `tracker_host` is a host name only, never a tracker address.
 pub const CREATE_DOWNLOAD_SOURCES_TABLE: &str = r#"
 CREATE TABLE IF NOT EXISTS download_sources (
-    file_id INTEGER PRIMARY KEY,
+    file_id INT PRIMARY KEY NOT NULL,
     transfer_id INTEGER,
     source_type TEXT CHECK(source_type IN ('torrent', 'url', 'other')),
     tracker_host TEXT,
@@ -105,7 +133,7 @@ CREATE TABLE IF NOT EXISTS download_sources (
 /// created itself, from a watch folder or the web UI
 pub const CREATE_TRANSFER_ORIGINS_TABLE: &str = r#"
 CREATE TABLE IF NOT EXISTS transfer_origins (
-    transfer_id INTEGER PRIMARY KEY,
+    transfer_id INT PRIMARY KEY NOT NULL,
     origin TEXT NOT NULL CHECK(origin IN ('watch', 'manual')),
     watch_folder TEXT,
     recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -151,7 +179,7 @@ CREATE TABLE IF NOT EXISTS arr_item_files (
 /// decision per Put.io file not downloaded. `rule_path` NULL means the global settings.
 pub const CREATE_RULE_DECISIONS_TABLE: &str = r#"
 CREATE TABLE IF NOT EXISTS rule_decisions (
-    file_id INTEGER PRIMARY KEY,
+    file_id INT PRIMARY KEY NOT NULL,
     filename TEXT NOT NULL,
     folder_path TEXT NOT NULL,
     decision TEXT NOT NULL CHECK(decision IN ('blocked', 'skipped', 'deleted')),
@@ -165,7 +193,7 @@ CREATE TABLE IF NOT EXISTS rule_decisions (
 /// mode. `pending` holds the arrived steps still to run, space-separated, `""` when done.
 pub const CREATE_STREAM_FILES_TABLE: &str = r#"
 CREATE TABLE IF NOT EXISTS stream_files (
-    file_id INTEGER PRIMARY KEY,
+    file_id INT PRIMARY KEY NOT NULL,
     filename TEXT NOT NULL,
     folder_path TEXT NOT NULL,
     size INTEGER NOT NULL,
@@ -180,7 +208,7 @@ CREATE TABLE IF NOT EXISTS stream_files (
 /// Put.io, and where each file was before, for undo
 pub const CREATE_ORGANISE_MOVES_TABLE: &str = r#"
 CREATE TABLE IF NOT EXISTS organise_moves (
-    file_id INTEGER PRIMARY KEY,
+    file_id INT PRIMARY KEY NOT NULL,
     kind TEXT NOT NULL,
     from_folder TEXT NOT NULL,
     from_name TEXT NOT NULL,
@@ -199,7 +227,7 @@ CREATE TABLE IF NOT EXISTS organise_moves (
 /// Put.io. Their files are queued as `paused` when the sync finds them.
 pub const CREATE_PIPELINE_HOLDS_TABLE: &str = r#"
 CREATE TABLE IF NOT EXISTS pipeline_holds (
-    transfer_id INTEGER PRIMARY KEY,
+    transfer_id INT PRIMARY KEY NOT NULL,
     name TEXT NOT NULL,
     held_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 )
@@ -210,7 +238,7 @@ CREATE TABLE IF NOT EXISTS pipeline_holds (
 /// `pending` marks a transfer added to wait until its files are picked.
 pub const CREATE_TRANSFER_CHOICES_TABLE: &str = r#"
 CREATE TABLE IF NOT EXISTS transfer_choices (
-    transfer_id INTEGER PRIMARY KEY,
+    transfer_id INT PRIMARY KEY NOT NULL,
     root_file_id INTEGER,
     others TEXT NOT NULL DEFAULT 'download' CHECK(others IN ('download', 'skip')),
     pending INTEGER NOT NULL DEFAULT 0,
@@ -297,7 +325,7 @@ CREATE TABLE IF NOT EXISTS pipeline_steps (
 /// the delete nor skips the wait.
 pub const CREATE_PIPELINE_DEFERRED_DELETES_TABLE: &str = r#"
 CREATE TABLE IF NOT EXISTS pipeline_deferred_deletes (
-    file_id INTEGER PRIMARY KEY,
+    file_id INT PRIMARY KEY NOT NULL,
     item_key TEXT NOT NULL,
     created_at INTEGER NOT NULL
 )

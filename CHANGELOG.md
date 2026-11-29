@@ -21,6 +21,11 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   step 2). For such a provider no link is stored with a queued file, and each retry of a
   download asks for a new one. Put.io's links last, so its queue rows and retries are as
   they were.
+- Internal, with no change for Put.io: a file or transfer id can be a text as well as a
+  number (069, step 3), for providers whose ids are not numbers. Eight database tables
+  are rebuilt once, when this version first opens the database, so their key can hold
+  either; every row is kept, Put.io's ids stay numbers in the database and in the API,
+  and an earlier version still opens the database afterwards.
 - The README is one page (065): what putio-sync is, how to install it, a quick start and
   links. Everything else it held is in the [docs](https://devclinton.github.io/putio-sync/docs/),
   one page per topic, with the same headings; the README keeps an entry for each old

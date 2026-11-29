@@ -32,6 +32,13 @@ tracing = { workspace = true }
 futures-util = "0.3"
 chrono = "0.4"
 
+# How a provider id is stored (feature `sqlite`), for the database crate
+sqlx = { workspace = true, optional = true }
+
+[features]
+# `RemoteId` binds to and reads from SQLite
+sqlite = ["dep:sqlx"]
+
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
 mockito = "1.2"

@@ -34,6 +34,8 @@ tracing = { workspace = true }
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = "3.8"
+# `RemoteId` and how it is stored, for the storage tests (feature 069)
+putio-sync-client = { path = "../putio-sync-client", features = ["sqlite"] }
 
 [package.metadata.docs.rs]
 all-features = true
