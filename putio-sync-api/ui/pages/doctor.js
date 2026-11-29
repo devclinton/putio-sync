@@ -175,6 +175,7 @@ function check(k) {
             more > 0 ? h("p", { class: "muted", text: `and ${more} more` }) : null,
           )
         : null,
+      k.id === "library" ? h("p", {}, h("a", { class: "btn btn-small", href: "#/library" }, "Open Library check")) : null,
       k.fixes.length
         ? h(
             "div",

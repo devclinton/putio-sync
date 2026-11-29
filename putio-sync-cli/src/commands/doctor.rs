@@ -9,6 +9,7 @@ use putio_sync_core::cleanup::EmptyFolderCleanup;
 use putio_sync_core::config::{AuthMethod, Config};
 use putio_sync_core::{i18n, t};
 use putio_sync_db::Database;
+use putio_sync_doctor::library::{Kind, Library, Row};
 use putio_sync_doctor::report::FixInfo;
 use putio_sync_doctor::{
     Area, CheckResult, Doctor, FixId, FixOutcome, FixPreview, FixRequest, Item, Report, Status,
@@ -25,6 +26,7 @@ const SHOWN_ITEMS: usize = 10;
 /// Run the command and return its exit code
 pub async fn execute_doctor(
     json: bool,
+    library: bool,
     fix: Option<String>,
     dry_run: bool,
     yes: bool,
@@ -42,6 +44,7 @@ pub async fn execute_doctor(
     };
     let mut out = io::stdout().lock();
     let result = match fix {
+        None if library => library_list(&doctor, json, &mut out).await,
         None => report(&doctor, json, &mut out).await,
         Some(id) => {
             let mut input = io::stdin().lock();
@@ -118,6 +121,98 @@ pub async fn report(doctor: &Doctor, json: bool, out: &mut impl Write) -> io::Re
         print_report(&report, out)?;
     }
     Ok(exit_code(report.overall))
+}
+
+/// Rows printed per kind by `--library` in text mode; `--json` has them all
+const SHOWN_ROWS: usize = 50;
+
+/// `doctor --library`: list Put.io once, compare, and print what disagrees (feature
+/// 063). It changes nothing. Exit code: 0 nothing to fix, 1 something to fix, 3 the
+/// comparison could not be made.
+pub async fn library_list(doctor: &Doctor, json: bool, out: &mut impl Write) -> io::Result<i32> {
+    let library = match doctor.refresh_library().await {
+        Ok(library) => library,
+        Err(e) => {
+            eprintln!("{}", t!("The Library check could not run: {0}", e));
+            return Ok(EXIT_FAILED);
+        }
+    };
+    if json {
+        serde_json::to_writer_pretty(&mut *out, &*library)?;
+        writeln!(out)?;
+    } else {
+        print_library(&library, out)?;
+    }
+    Ok(i32::from(library.counts.warnings() > 0))
+}
+
+fn kind_title(kind: Kind) -> String {
+    match kind {
+        Kind::NotDownloaded => t!("On Put.io, not downloaded"),
+        Kind::Incomplete => t!("Incomplete on disk"),
+        Kind::FailedCheck => t!("Failing the integrity check"),
+        Kind::LeftOnPutio => t!("Downloaded, still on Put.io"),
+        Kind::GoneFromPutio => t!("Downloaded, gone from Put.io"),
+        Kind::ArrWaiting => t!("Waiting for Radarr or Sonarr"),
+    }
+}
+
+fn row_line(row: &Row) -> String {
+    let mut line = format!("  - {}", row.path);
+    if row.size > 0 {
+        line.push_str(&format!("  {}", crate::output::format_bytes(row.size)));
+    }
+    if let Some(reason) = row.reason {
+        line.push_str(&format!("  ({reason})"));
+    }
+    if let Some(fix) = row.fix {
+        line.push_str(&format!("  [fix: {}]", fix.as_str()));
+    }
+    line
+}
+
+fn print_library(library: &Library, out: &mut impl Write) -> io::Result<()> {
+    writeln!(
+        out,
+        "{}",
+        t!(
+            "Library check: {0} files on Put.io, {1} in sync, {2} in progress, {3} left out by rules.",
+            library.files,
+            library.in_sync,
+            library.in_progress,
+            library.excluded
+        )
+    )?;
+    if !library.complete {
+        writeln!(
+            out,
+            "{}",
+            t!("Put.io could not be listed in full, so files gone from Put.io are not shown.")
+        )?;
+    }
+    if library.counts.total() == 0 {
+        return writeln!(out, "{}", t!("Everything agrees."));
+    }
+    for kind in Kind::ALL {
+        let total = library.counts.get(kind);
+        if total == 0 {
+            continue;
+        }
+        writeln!(out, "\n{} ({total})", kind_title(kind))?;
+        let rows: Vec<&Row> = library.rows.iter().filter(|r| r.kind == kind).collect();
+        for row in rows.iter().take(SHOWN_ROWS) {
+            writeln!(out, "{}", row_line(row))?;
+        }
+        let more = total.saturating_sub(rows.len().min(SHOWN_ROWS) as u64);
+        if more > 0 {
+            writeln!(out, "{}", t!("{0}… and {1} more", "  ", more))?;
+        }
+    }
+    writeln!(
+        out,
+        "\n{}",
+        t!("Nothing was changed. Apply the fixes on the web UI's Library check page (#/library).")
+    )
 }
 
 fn mark(status: Status) -> &'static str {

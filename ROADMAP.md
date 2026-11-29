@@ -404,7 +404,7 @@ a source would add. Trakt, Letterboxd and IMDb watchlists are a later step:
 they name titles, not releases, so they need a release search that putio-sync
 does not have. To settle in the spec: whether that step is in scope at all.
 
-### 063 Library reconciliation
+### 063 Library reconciliation (done)
 
 One page, and a doctor check, that compare what is on Put.io, what is on
 disk and what Radarr/Sonarr hold, and list what disagrees:
@@ -419,6 +419,12 @@ Each row has one fix: download, queue again, delete from Put.io, or open in
 the *arr app. Fixes that delete ask first, and bulk actions follow 008. The
 data is in the history database, Local files (044) and the *arr integration
 already; nothing joins it yet. Read-only until a fix is chosen.
+
+Built as the Library check page, the `library` doctor check and `putio-sync
+doctor --library`. Delete from Put.io is offered for a downloaded file that
+delete after download should have removed; a file gone from Put.io has no
+fix. The *arr rows come from putio-sync's own items, with no call to the
+apps. Spec: `specs/063-library-reconciliation/`.
 
 ### 064 Download windows and a storage budget (done)
 

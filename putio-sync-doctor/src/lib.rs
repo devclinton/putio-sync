@@ -7,10 +7,12 @@
 
 mod checks;
 mod fixes;
+pub mod library;
 pub mod report;
 mod schedule;
 
 pub use fixes::{FixError, MAX_FIX_ITEMS};
+pub use library::Library;
 pub use report::{
     Area, CheckId, CheckResult, Counts, FixId, FixOutcome, FixPreview, FixRequest, Item, Report,
     Status,
@@ -31,6 +33,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Instant;
+
+/// The last Library check snapshot (feature 063), shared with each run's checks
+pub(crate) type LibraryCache = Arc<RwLock<Option<Arc<Library>>>>;
 use tracing::info;
 
 /// Runs the checks and fixes, and keeps the latest report
@@ -42,6 +47,9 @@ pub struct Doctor {
     config: RwLock<Config>,
     config_path: Option<PathBuf>,
     latest: RwLock<Option<Report>>,
+    library: LibraryCache,
+    /// Single-flight guard for [`Doctor::refresh_library`]
+    library_refresh: tokio::sync::Mutex<()>,
     /// Single-flight guard for [`Doctor::run`]
     running: tokio::sync::Mutex<()>,
     /// Finished runs, so a waiter can tell a run finished while it waited
@@ -75,6 +83,8 @@ impl Doctor {
             config: RwLock::new(config),
             config_path: None,
             latest: RwLock::new(None),
+            library: Default::default(),
+            library_refresh: tokio::sync::Mutex::new(()),
             running: tokio::sync::Mutex::new(()),
             runs: AtomicU64::new(0),
             metrics: false,
@@ -150,10 +160,6 @@ impl Doctor {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        #[cfg_attr(
-            not(any(feature = "tailscale", feature = "hooks", feature = "plugins")),
-            allow(unused_mut)
-        )]
         let mut ctx = Ctx::new(
             config,
             self.config_path.clone(),
@@ -162,6 +168,7 @@ impl Doctor {
             self.cleanup.clone(),
             self.stalls.clone(),
         );
+        ctx.library = self.library.clone();
         #[cfg(feature = "tailscale")]
         {
             ctx.tailscale = self.tailscale.clone();
@@ -269,6 +276,53 @@ impl Doctor {
         } else {
             Payload::LocalDiskRecovered(disk)
         });
+    }
+
+    /// The last Library check snapshot (feature 063): from a doctor run or a refresh.
+    /// Reading it calls nothing.
+    pub fn library(&self) -> Option<Arc<Library>> {
+        self.library
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// List Put.io and compare again. One refresh runs at a time; a call made while one
+    /// runs, or within [`library::MIN_REFRESH`] of the last, returns the snapshot there is.
+    /// Changes nothing but the snapshot.
+    pub async fn refresh_library(&self) -> Result<Arc<Library>, String> {
+        let before = self.library().map(|l| l.taken_at);
+        let _guard = self.library_refresh.lock().await;
+        if let Some(current) = self.library() {
+            let age = Utc::now() - current.taken_at;
+            let fresh = age.to_std().is_ok_and(|age| age < library::MIN_REFRESH);
+            if fresh || Some(current.taken_at) != before {
+                return Ok(current);
+            }
+        }
+        let ctx = self.ctx();
+        let (probe, _) = ctx.probe().await;
+        if let Err(e) = &probe.result {
+            return Err(format!("Put.io could not be used: {e}"));
+        }
+        let walk = ctx.walk().await;
+        let mut snapshot = library::build(&ctx, walk).await?;
+        // The sign-in probe
+        snapshot.putio_calls += 1;
+        let snapshot = Arc::new(snapshot);
+        self.set_library(Some(snapshot.clone()));
+        Ok(snapshot)
+    }
+
+    /// Drop rows a fix dealt with from the snapshot, so the page need not list Put.io again
+    pub fn library_forget(&self, keys: &std::collections::HashSet<String>) {
+        if let Some(current) = self.library() {
+            self.set_library(Some(Arc::new(current.without(keys))));
+        }
+    }
+
+    fn set_library(&self, library: Option<Arc<Library>>) {
+        *self.library.write().unwrap_or_else(|e| e.into_inner()) = library;
     }
 
     /// Detect again and list what `fix` would act on. Changes nothing.

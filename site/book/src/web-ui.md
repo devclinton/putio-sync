@@ -128,6 +128,45 @@ URL or its passkey. Put.io doesn't report DHT peers, so there is no DHT breakdow
 private torrents don't use DHT anyway. The page reads `GET /stats/summary` (token
 required), which takes the same filters as query parameters.
 
+### Library check
+
+`#/library` puts Put.io, the download folder and what Radarr and Sonarr asked for side by
+side and lists what disagrees. Each row has one fix:
+
+| Section | What it lists | Fix |
+|---|---|---|
+| On Put.io, not downloaded | A file on Put.io with no download here | **Download** |
+| Incomplete on disk | A download that failed or stopped, or a file that is not the size Put.io has | **Queue again** |
+| Failing the integrity check | A file that doesn't match Put.io's checksum ([verification](configuration.md#download-verification)) | **Queue again** |
+| Downloaded, still on Put.io | Delete after download is on, the file is here in full, and Put.io still has it | **Delete from Put.io** (asks first) |
+| Downloaded, gone from Put.io | Delete after download is off and Put.io no longer has the file | none: it can't be downloaded again |
+| Waiting for Radarr or Sonarr | Finished over a day ago and still in the download folder, so not imported | a link to the app's queue |
+
+Tick rows and use the section's button to fix several at once (200 at most per click).
+
+What is not listed, on purpose: files that are queued, downloading, paused, held by the
+release check, with Radarr or Sonarr, or newer than two sync intervals (they count as
+"in progress"); and files a folder rule, a filter, stream mode or a file choice leaves out
+(they count as "left out by rules"). A file you moved or renamed after its download is not
+reported either.
+
+The page shows the last comparison and its age, and opening it calls nothing. **Refresh**
+lists your Put.io files again: one request per folder, four at a time, which takes a few
+minutes on a large account. A doctor run makes the same comparison from the listing it
+already has, so the page is usually filled in without a refresh. The comparison is kept in
+memory: after a restart the page is empty until the first doctor run or refresh. Comparing
+changes nothing; only a fix you pick does. Before a fix acts, each row is checked again,
+and a Put.io delete happens only when the download is recorded as completed and the local
+file is there with the same size.
+
+The last two sections are notes, not warnings. A Put.io file you deleted yourself shows as
+"gone from Put.io" while its local copy stays. Radarr and Sonarr keep an item while it
+seeds or when "Remove completed" is off, so "waiting" may only mean that. putio-sync does
+not ask the apps; it goes by its own record of what it downloaded for them.
+
+`putio-sync doctor --library` prints the same list. The routes are `GET /library`,
+`POST /library/refresh` and `POST /library/fix`.
+
 ### Token (required)
 
 > **Breaking change.** The API no longer has an open mode. Without a token every request
@@ -447,6 +486,9 @@ addresses, for a plugin server or an indexer on the same machine.
 | `POST /doctor/run` | Run every check now and answer with the report (a run already going is joined, not repeated) |
 | `POST /doctor/fixes/{fix}/preview` | Check again and list the items the fix would act on; changes nothing |
 | `POST /doctor/fixes/{fix}/apply` | `{"items": ["key", ...], "confirm": true}` → `{"done", "skipped", "failed", "check"}`. Only items that still qualify are touched. 400 without `confirm` for a fix that deletes, 404 for an unknown fix, 409 while an empty-folder cleanup runs |
+| `GET /library` | The last Library check comparison: `{"snapshot": {...}}`, or `{"snapshot": null}` before the first. Calls nothing |
+| `POST /library/refresh` | List Put.io and compare again; changes nothing. Within a minute of the last, or during one, it answers with the comparison there is. 503 when Put.io can't be used |
+| `POST /library/fix` | `{"fix": "download" \| "requeue" \| "delete_putio", "items": ["key", ...], "confirm": true}` → `{"done", "skipped", "failed", "snapshot"}`. Acts only on rows of the last comparison that offer that fix, after checking each again. 400 for an unknown fix, no items, over 200 items, or `delete_putio` without `confirm`; 409 before the first comparison |
 | `GET /arr` | The Settings card: the download client (enabled, username, connection values, download folder) and the applications with their categories and path check. Never the password or API keys |
 | `GET /arr/status` | The Status card: `{"enabled", "clients_seen", "items"}` |
 | `PUT /arr/client` | `{"enabled", "username", "password"}`; an empty password keeps the current one. Applies without a restart; 400 when turned on with no password |

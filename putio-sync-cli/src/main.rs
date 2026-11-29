@@ -557,11 +557,13 @@ async fn run() {
         }
         Commands::Doctor {
             json,
+            library,
             fix,
             dry_run,
             yes,
         } => {
-            let code = commands::execute_doctor(json, fix, dry_run, yes, args.config).await;
+            let code =
+                commands::execute_doctor(json, library, fix, dry_run, yes, args.config).await;
             let _ = std::io::stdout().flush();
             std::process::exit(code);
         }

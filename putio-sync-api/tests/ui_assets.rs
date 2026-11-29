@@ -106,6 +106,7 @@ async fn every_referenced_asset_resolves() {
         "history",
         "stats",
         "doctor",
+        "library",
         "settings",
         "login",
     ] {
