@@ -50,6 +50,13 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 - Hot reload (part 4): under `daemon`, a new `[auth] token` (from `putio-sync login`, a save or
   a hand edit) applies from the next Put.io request, with no restart. `[auth]` is no longer
   listed under **Restart to apply**.
+- Snap Store description: the translated summary is now one short paragraph in each of the seven
+  most-spoken languages after English (Chinese, Hindi, Spanish, Arabic, French, Bengali,
+  Portuguese), which keeps the description under the store's 4,096-character limit. The English
+  feature list adds download verification, bandwidth schedules, the setup wizard, the fake-release
+  check, storage warnings, the low-disk hold, subtitles, the qBittorrent Web API and the 35 web UI
+  languages, and getting started now uses the setup code from `snap logs` instead of
+  `snap set api-token`.
 - Usage stats receiver Worker: the 4 KB limit now counts bytes and stops reading early (411 without
   `Content-Length`), each field keeps at most 200 distinct values a day, `/summary` is off unless
   `PUBLIC_SUMMARY=1`, and the README covers limits and rate limiting.

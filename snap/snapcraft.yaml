@@ -14,95 +14,57 @@ description: |
 
   Features:
 
-  * Background daemon with a web UI (port 15432) that works on desktop and
-    phone, in light or dark mode
-  * Status, download queue, Put.io file browser, transfers, history and stats
-    pages
-  * Concurrent, resumable downloads with per-folder rules: video, audio or ebook
-    presets, blocked file types, skip or delete after download
+  * Background daemon with a web UI (port 15432) in 35 languages that works on
+    desktop and phone, in light or dark mode, with a setup wizard
+  * Status, download queue, Put.io file browser, transfers, history, stats and
+    logs pages
+  * Parallel, resumable downloads, each checked against Put.io's checksum, with
+    bandwidth schedules by time of day
+  * Per-folder rules: video, audio or ebook presets, blocked file types, skip or
+    delete from Put.io after download
   * Add magnet links and .torrent files from the web UI, or drop them into a
     watch folder
-  * Radarr and Sonarr can use putio-sync as a download client
+  * Radarr and Sonarr can use putio-sync as a download client, and fake
+    releases (an .exe posing as a movie) are rejected first; autobrr,
+    cross-seed and phone apps can use its qBittorrent Web API
   * Doctor page that finds stalled or failed transfers, duplicates, leftover
     .torrent files and a full Put.io account, with one-click fixes
-  * Empty-folder cleanup and stalled-transfer detection
+  * Put.io storage warnings, empty-folder cleanup, and a hold on new downloads
+    when the local disk runs low
+  * Subtitles from OpenSubtitles
   * Prometheus metrics (port 9742) with a ready-made Grafana dashboard
 
   Getting started:
 
-    sudo putio-sync login
-    sudo snap set putio-sync api-token="$(openssl rand -hex 24)"
     sudo snap start --enable putio-sync.daemon
+    sudo snap logs -n 50 putio-sync.daemon
 
-  Note: values set with snap set can be read by any local user through snap get.
-  On a shared machine, use the setup code from the daemon log (or sudo putio-sync
-  setup) instead of setting an api-token this way.
-
-  Then open http://<host>:15432/ and sign in with the api-token. Settings live
-  in /var/snap/putio-sync/common/config.toml, and downloads go to
+  The log shows a one-time setup code. Open http://<host>:15432/, enter the
+  code, and the setup wizard connects Put.io and picks what to download.
+  Settings live in /var/snap/putio-sync/common/config.toml, and downloads go to
   /var/snap/putio-sync/common/downloads unless you change target_directory. To
   download to /media or /mnt, run:
 
     sudo snap connect putio-sync:removable-media
 
+  Guides for each platform and for Radarr and Sonarr are on the website.
   putio-sync is not affiliated with Put.io.
 
   In other languages
 
-  Español:
+  中文: putio-sync 将您的 Put.io 文件下载到 NAS、服务器或电脑，并保持同步。它支持断点续传，提供 35 种语言的网页界面，还可作为 Radarr 和 Sonarr 的下载客户端。与 Put.io 无关联。
 
-  putio-sync descarga sus archivos Put.io en un NAS, servidor o escritorio y los mantiene sincronizados.
+  हिन्दी: putio-sync आपकी Put.io फ़ाइलें NAS, सर्वर या डेस्कटॉप पर डाउनलोड करता है और उन्हें सिंक रखता है। यह रुके हुए डाउनलोड वहीं से फिर शुरू करता है, 35 भाषाओं में वेब इंटरफ़ेस देता है और Radarr व Sonarr के लिए डाउनलोड क्लाइंट का काम करता है। Put.io से संबद्ध नहीं है।
 
-  * Descarga automáticamente sus transferencias terminadas, y las descargas interrumpidas se reanudan donde se detuvieron.
-  * Una interfaz web en el puerto 15432, disponible en 27 idiomas.
-  * Puede agregar enlaces magnet y archivos torrent en el navegador, o copiarlos en una carpeta supervisada.
-  * Funciona como un cliente de descarga para Radarr y Sonarr.
+  Español: putio-sync descarga sus archivos de Put.io a un NAS, un servidor o un equipo de escritorio y los mantiene sincronizados. Reanuda las descargas interrumpidas, tiene una interfaz web en 35 idiomas y funciona como cliente de descarga para Radarr y Sonarr. No está afiliado a Put.io.
 
-  No está afiliado a Put.io.
+  العربية: يقوم putio-sync بتنزيل ملفاتك من Put.io إلى جهاز NAS أو خادم أو حاسوب مكتبي ويبقيها متزامنة. يستأنف التنزيلات المتوقفة، ويوفر واجهة ويب بـ 35 لغة، ويعمل كعميل تنزيل لـ Radarr وSonarr. غير تابع لـ Put.io.
 
-  中文:
+  Français : putio-sync télécharge vos fichiers Put.io sur un NAS, un serveur ou un ordinateur de bureau et les garde synchronisés. Il reprend les téléchargements interrompus, propose une interface web en 35 langues et sert de client de téléchargement pour Radarr et Sonarr. Non affilié à Put.io.
 
-  putio-sync将您的Put.io文件下载到NAS、服务器或桌面，并保持同步。
+  বাংলা: putio-sync আপনার Put.io ফাইলগুলো NAS, সার্ভার বা ডেস্কটপে ডাউনলোড করে এবং সেগুলো সিঙ্কে রাখে। থেমে যাওয়া ডাউনলোড যেখানে থেমেছিল সেখান থেকে আবার শুরু করে, ৩৫টি ভাষায় ওয়েব ইন্টারফেস দেয় এবং Radarr ও Sonarr-এর ডাউনলোড ক্লায়েন্ট হিসেবে কাজ করে। Put.io-এর সাথে সম্পর্কিত নয়।
 
-  * 它会自动下载您完成的传输，中断的下载会在它们停止的地方恢复。
-  * 端口15432上的网页界面，有27种语言版本。
-  * 您可以在浏览器中添加磁力链接和种子文件，或将它们复制到受监控的文件夹中。
-  * 它作为Radarr和Sonarr的下载客户端工作。
-
-  与Put.io无关。
-
-  हिन्दी:
-
-  putio-sync आपकी Put.io फ़ाइलों को NAS, सर्वर या डेस्कटॉप पर डाउनलोड करता है और उन्हें सिंक में रखता है।
-
-  * यह स्वचालित रूप से आपके समाप्त स्थानान्तरण को डाउनलोड करता है, और बाधित डाउनलोड फिर से शुरू होता है जहां वे रुक गए थे।
-  * पोर्ट 15432 पर एक वेब इंटरफ़ेस, 27 भाषाओं में उपलब्ध है।
-  * आप ब्राउज़र में चुंबक लिंक और टोरेंट फ़ाइलों को जोड़ सकते हैं, या उन्हें मॉनिटर किए गए फ़ोल्डर में कॉपी कर सकते हैं।
-  * यह Radarr और Sonarr के लिए एक डाउनलोड क्लाइंट के रूप में काम करता है।
-
-  Put.io से संबद्ध नहीं है।
-
-  Français:
-
-  putio-sync télécharge vos fichiers Put.io sur un NAS, un serveur ou un bureau et les synchronise.
-
-  * Il télécharge automatiquement vos transferts terminés, et les téléchargements interrompus reprennent là où ils se sont arrêtés.
-  * Une interface web sur le port 15432, disponible en 27 langues.
-  * Vous pouvez ajouter des liens magnet et des fichiers torrent dans le navigateur, ou les copier dans un dossier surveillé.
-  * Il fonctionne comme un client de téléchargement pour Radarr et Sonarr.
-
-  Non affilié à Put.io.
-
-  العربية:
-
-  يقوم putio-sync بتنزيل ملفات Put.io الخاصة بك إلى NAS أو خادم أو سطح مكتب ويبقيها متزامنة.
-
-  * يقوم تلقائيا بتنزيل عمليات النقل النهائية، وتستأنف التنزيلات المتقطعة حيث توقفت.
-  * واجهة ويب على المنفذ 15432، متوفرة ب 27 لغة.
-  * يمكنك إضافة روابط مغناطيسية وملفات تورنت في المتصفح، أو نسخها إلى مجلد مراقب.
-  * إنه يعمل كعميل تنزيل ل Radarr و Sonarr.
-
-  غير تابع ل Put.io.
+  Português: putio-sync baixa seus arquivos do Put.io para um NAS, servidor ou computador e os mantém sincronizados. Ele retoma downloads interrompidos, tem uma interface web em 35 idiomas e funciona como cliente de download para Radarr e Sonarr. Não é afiliado ao Put.io.
 
 website: https://devclinton.github.io/putio-sync/
 license: MIT
