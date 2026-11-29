@@ -312,7 +312,7 @@ Before creating a release, complete this checklist:
 
 ### Documentation
 - [ ] CHANGELOG.md is updated
-- [ ] README.md reflects current features
+- [ ] README.md and the docs (`site/book/src`) reflect current features
 - [ ] INSTALLATION.md has correct version numbers
 - [ ] MAINTAINING.md is up to date
 

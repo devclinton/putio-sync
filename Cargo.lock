@@ -2416,6 +2416,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "syn 2.0.119",
  "sys-locale",
  "tempfile",
  "thiserror 1.0.69",

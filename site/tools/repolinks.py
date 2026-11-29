@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """mdBook preprocessor for the putio-sync docs (feature 054).
 
-The chapters are {{#include}}s of README.md sections and of whole Markdown files,
-so their links are written for GitHub. This rewrites them for the book:
+Most chapters are files of their own in site/book/src (feature 065 moved the README's
+sections there); a few are {{#include}}s of repository files (INSTALLATION.md, the
+README's overview). Either way their links are written to work on GitHub, relative to
+the file they are in. This rewrites them for the book:
 
-- `#anchor` in a README section points at the chapter holding that heading
+- a link to another chapter stays a chapter link
 - `README.md#x`, `INSTALLATION.md#x`, ... point at the chapter for that file or heading
+- `#anchor` in the README's overview points at the chapter holding that heading
 - `site/...` (screenshots) points at the site root
-- any other relative path points at the file on GitHub
+- any other path in the repository points at the file on GitHub
 
 It also ends every chapter with the not-affiliated line (FR-005). When the
 book's language isn't English, chapter text comes from the site/i18n catalog
@@ -70,24 +73,29 @@ def main():
     context, book = json.load(sys.stdin)
     lang = context["config"]["book"].get("language") or "en"
     catalog = docs_i18n.load(lang) if lang != "en" else {}
-    up = "../" if lang == "en" else "../../"   # from a page to the site root
+    root_up = "../" if lang == "en" else "../../"   # from the book's root to the site root
     items = book.get("items", book.get("sections", []))
     chs = [c for c in chapters(items) if c.get("path")]
 
     whole = {}      # INSTALLATION.md -> installation.md
-    owner = {}      # README heading slug -> chapter path
+    owner = {}      # heading slug -> chapter path, for links into the old long README
     for c in chs:
         src, anchor = source_of(c["path"])
         c["_src"] = src
         if src and not anchor:
             whole[src] = c["path"]
-        if src == "README.md":
-            for line, fenced in outside_fences(c["content"]):
-                if fenced:
-                    continue
-                m = HEADING.match(line)
-                for s in [slug(m.group(1))] if m else HTML_ID.findall(line):
-                    owner.setdefault(s, c["path"])
+    # The README's own section first, then the chapters that were README sections; the
+    # guides last, so a guide's "Docker" heading doesn't take README.md#docker
+    readme_like = [c for c in chs if c["_src"] == "README.md"]
+    readme_like += [c for c in chs if c["_src"] is None and "/" not in c["path"]]
+    readme_like += [c for c in chs if c["_src"] is None and "/" in c["path"]]
+    for c in readme_like:
+        for line, fenced in outside_fences(c["content"]):
+            if fenced:
+                continue
+            m = HEADING.match(line)
+            for s in [slug(m.group(1))] if m else HTML_ID.findall(line):
+                owner.setdefault(s, c["path"])
 
     def rewrite(target, chapter):
         if re.match(r"^[a-z]+:", target):
@@ -101,21 +109,33 @@ def main():
                 print(f"repolinks: {chapter['path']}: no heading for #{frag}", file=sys.stderr)
                 return target
             return target if dest == chapter["path"] else f"{dest}#{frag}"
-        path = os.path.normpath(path.removeprefix("./"))
+        here = os.path.dirname(chapter["path"])
+        if chapter["_src"] is None:
+            # A chapter file: its links are relative to where it is in the repository
+            path = os.path.normpath(os.path.join("site/book/src", here, path))
+        else:
+            path = os.path.normpath(path.removeprefix("./"))
         hash_frag = f"#{frag}" if frag else ""
+
+        def page(dest):
+            # mdBook turns the .md into .html
+            return os.path.relpath(dest, here or ".") + hash_frag
+
         if path == "README.md":
             dest = owner.get(frag) if frag else "introduction.md"
             if dest is None:
                 print(f"repolinks: {chapter['path']}: no README heading #{frag}", file=sys.stderr)
                 dest = "introduction.md"
-            return dest + hash_frag
+            return page(dest)
         if path in whole:
-            return whole[path] + hash_frag
+            return page(whole[path])
         if path.startswith("site/book/src/"):
-            # Another chapter of this book; mdBook turns the .md into .html
-            return path[len("site/book/src/"):] + hash_frag
+            return page(path[len("site/book/src/"):])
         if path.startswith("site/"):
-            return up + path[len("site/"):]
+            return "../" * (here.count("/") + 1 if here else 0) + root_up + path[len("site/"):]
+        if path.startswith(".."):
+            print(f"repolinks: {chapter['path']}: {target} leaves the repository", file=sys.stderr)
+            return target
         kind = "tree" if os.path.isdir(os.path.join(ROOT, path)) else "blob"
         return f"{REPO}/{kind}/main/{path}{hash_frag}"
 

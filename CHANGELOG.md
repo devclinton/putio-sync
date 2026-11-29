@@ -14,6 +14,14 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Changed
 
+- The README is one page (065): what putio-sync is, how to install it, a quick start and
+  links. Everything else it held is in the [docs](https://devclinton.github.io/putio-sync/docs/),
+  one page per topic, with the same headings; the README keeps an entry for each old
+  section, so links into it still land on something that points to the new page. The docs
+  gain a [config reference](https://devclinton.github.io/putio-sync/docs/config-reference.html)
+  generated from the code: every setting with its type, default, environment variable and
+  whether a change applies live or needs a restart. The tests fail when that page is out
+  of date (`make config-reference` rewrites it).
 - The Plex, Jellyfin and Emby plugins refresh an item once, when its `pipeline.finished`
   arrives, when they run under the daemon (057). So the server scans after subtitles and
   translations are saved, not after each file. `wait_for_pipeline = false` in the plugin's

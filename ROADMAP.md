@@ -439,7 +439,7 @@ rules for when downloads may run and how full things may get:
 Every rule applies live (hot reload) and shows on the Active page as the
 reason a download is waiting.
 
-### 065 Short README and a generated config reference
+### 065 Short README and a generated config reference (done)
 
 The README is over 2,600 lines and mixes install steps, every config key,
 the metrics and API tables and internals. Cut it to about a page: what

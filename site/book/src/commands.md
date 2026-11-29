@@ -1,1 +1,313 @@
-{{#include ../../../README.md:commands}}
+## Commands
+
+### `login`
+
+Authenticate with Put.io using OAuth.
+
+```bash
+putio-sync login
+```
+
+Opens your browser for authentication and saves the token to your config file.
+
+### `files list`
+
+List files and folders on Put.io. (The old top-level `list`, `delete` and `create` still
+work but are hidden and deprecated: use `files list`, `files delete` and `transfers add`.)
+
+```bash
+putio-sync files list [OPTIONS] [PATH]
+
+Arguments:
+  [PATH]                    Remote folder path or ID [default: root]
+
+Options:
+  -i, --id <ID>             List a folder by ID instead of path
+  -r, --recursive           List files recursively
+  -l, --long                Long format (size, date, etc.)
+  -f, --filter <PATTERN>    Filter by name pattern, as in folder rules
+  -t, --type <TYPE>         file, folder, video, audio, image, archive
+      --min-size <SIZE>     Minimum size (e.g., 100MB)
+      --max-size <SIZE>     Maximum size
+      --sort <FIELD>        name, size, date
+      --reverse             Reverse sort order
+  -o, --output <FORMAT>     table, json, csv, tree [default: table]
+      --output-file <FILE>  Write the output to a file
+```
+
+### `download`
+
+Download files from Put.io with support for workers, filtering, and resuming.
+
+```bash
+putio-sync download [OPTIONS] [FILES]...
+
+Arguments:
+  [FILES]...                Specific file IDs to download
+
+Options:
+  -a, --all                 Download all files
+  -f, --filter <PATTERN>    Filter by name pattern, as in folder rules (e.g., "*.mkv,*.mp4")
+  -d, --dir <PATH>          Download directory [default: from config]
+  -w, --workers <N>         Number of concurrent workers [default: from config]
+  --buffer-size <SIZE>      Buffer size for streaming (e.g., 16MB) [default: from config]
+  --no-resume               Start partial downloads over instead of resuming them
+  --on-existing <CHOICE>    A file already on disk: resume, overwrite, keep-both [default: from config]
+  --skip-existing           Same as --on-existing resume
+  --delete-after            Delete from Put.io after download
+  --sort <ORDER>            Sort order: by-date, by-name, by-extension, by-size
+  --reverse                 Reverse sort order
+  --progress <STYLE>        Progress style: per-file, overall, individual, rotating, none
+  --daemon                  Run in daemon mode (periodic sync)
+  --interval <SECONDS>      Daemon check interval [default: 300]
+```
+
+Examples:
+
+```bash
+# Download all files with 4 workers
+putio-sync download --all --workers 4
+
+# Download only video files
+putio-sync download --all --filter "*.mkv,*.mp4"
+
+# Download and delete from Put.io
+putio-sync download --all --delete-after
+
+# Download with custom buffer size for streaming
+putio-sync download --all --buffer-size 32MB
+
+# Run in daemon mode, checking every 5 minutes
+putio-sync download --all --daemon --interval 300
+```
+
+### `files delete`
+
+Delete files from Put.io.
+
+```bash
+putio-sync files delete [OPTIONS] [FILES]...
+
+Arguments:
+  [FILES]...                Specific file IDs to delete
+
+Options:
+  -a, --all                 Delete all files
+  -f, --filter <PATTERN>    Filter files with glob pattern
+  -r, --recursive           Delete folders recursively
+  --before <DATE>           Delete files before date (e.g., "2026-01")
+  --dry-run                 Show what would be deleted without deleting
+  -y, --yes                 Skip confirmation prompt
+```
+
+Examples:
+
+```bash
+# Delete specific files
+putio-sync files delete 123456 789012
+
+# Delete files matching pattern (with confirmation)
+putio-sync files delete --filter "*.txt"
+
+# Delete all files before a date
+putio-sync files delete --all --before "2024-01-01" --yes
+
+# Dry run to see what would be deleted
+putio-sync files delete --all --filter "*.log" --dry-run
+```
+
+### `files clean-empty`
+
+Remove empty folders from your Put.io account. See
+[Put.io Empty-Folder Cleanup](advanced.md#putio-empty-folder-cleanup) for what counts as empty and
+what is never removed.
+
+```bash
+putio-sync files clean-empty [OPTIONS]
+
+Options:
+  --dry-run                 List the folders that would be removed; delete nothing
+  -y, --yes                 Skip the confirmation prompt
+```
+
+It prints each folder (id, path, age) and a summary line, and asks before deleting unless
+`--yes`. It talks to Put.io directly, so the daemon need not be running. The exit code is
+non-zero when the run fails or any delete fails.
+
+### `files free-space`
+
+Free Put.io space by deleting the oldest files already downloaded, until
+`[storage] target_free_percent` is free. See [Put.io Storage](advanced.md#putio-storage) for which
+files are safe to delete.
+
+```bash
+putio-sync files free-space [OPTIONS]
+
+Options:
+  --dry-run                 List the files that would be deleted; delete nothing
+  -y, --yes                 Skip the confirmation prompt
+```
+
+It prints each file (size, id, date added, Put.io path and local copy) and the totals,
+then asks before deleting unless `--yes`. It needs the download database (see
+[Database Location](sync-and-watch.md#database-location)). The exit code is non-zero when any delete fails.
+
+### `languages`
+
+List the languages the CLI can show, and the one in use. See [Language](configuration.md#language).
+
+```bash
+putio-sync languages [--json]
+```
+
+### `doctor`
+
+Run the health checks and print a report. See [Doctor](#doctor) for what is checked.
+
+```bash
+putio-sync doctor [OPTIONS]
+
+Options:
+  --json                    Print the report (or the fix result) as JSON on stdout
+  --fix <ID>                Preview and apply one fix, e.g. dead_queue_rows.remove
+  --dry-run                 With --fix: show what it would act on; change nothing
+  -y, --yes                 With --fix: skip the confirmation prompt
+```
+
+It needs no running daemon and never creates a database. Logs go to stderr, so `--json`
+output is clean. Exit codes: 0 ok, 1 warning, 2 problem, 3 the doctor could not run. A
+fix that deletes asks first, and with `--json` it needs `--yes` or `--dry-run`.
+
+### `plugins check`
+
+Check a plugin folder the way **Reload plugins** does. See
+[Checking a plugin](../../../PLUGINS.md#checking-a-plugin).
+
+```bash
+putio-sync plugins check FOLDER [--json]
+```
+
+It needs no config or token. Exit codes: 0 no problems, 1 problems, 2 not a folder.
+
+### `usage-stats`
+
+Show or switch the opt-in usage stats. `show` prints the status and the exact JSON that would be
+sent; `enable` and `disable` change `[usage_stats] enabled`. The "What leaves your machine"
+section lists every field.
+
+```bash
+putio-sync usage-stats show|enable|disable
+```
+
+### `crash-report`
+
+List, show and open the crash reports kept next to the config file. The "What leaves
+your machine" section says what a report holds and when anything is sent.
+
+```bash
+putio-sync crash-report list [--json]
+putio-sync crash-report show ID
+putio-sync crash-report open ID [--no-browser]
+```
+
+They need no config load or token. `open` prints the prefilled GitHub issue link and a link
+that searches existing issues, and opens the issue link in your browser unless `--no-browser`.
+Exit codes: 0 done, 1 no such report.
+
+### `transfers add`
+
+Add torrents to Put.io from files or magnet links.
+
+```bash
+putio-sync transfers add [OPTIONS] [SOURCES]...
+
+Arguments:
+  [SOURCES]...              Torrent files or magnet links to add
+
+Options:
+  -w, --watch <PATHS>...    Watch directories for .torrent and .magnet files
+  --parent-id <ID>          Parent folder ID for downloads [default: 0]
+  -d, --daemon              Run in daemon mode (continuous watching)
+  --interval <SECONDS>      Watch check interval [default: 60]
+```
+
+Examples:
+
+```bash
+# Add torrent from magnet link
+putio-sync transfers add "magnet:?xt=urn:btih:..."
+
+# Add torrent from file
+putio-sync transfers add movie.torrent
+
+# Add magnet from .magnet file
+putio-sync transfers add movie.magnet
+
+# Add multiple torrents and magnet files
+putio-sync transfers add file1.torrent file2.magnet file3.torrent
+
+# Watch directory for torrents and magnet files
+putio-sync transfers add --watch ~/Downloads/torrents
+
+# Watch multiple directories in daemon mode
+putio-sync transfers add --watch ~/Downloads --watch /media/torrents --daemon
+```
+
+### `stat`
+
+View download statistics.
+
+```bash
+putio-sync stat [OPTIONS]
+
+Options:
+  --by-extension            Show breakdown by file extension
+  --since <DATE>            Show stats since date (e.g., "2025-01-01")
+  --until <DATE>            Show stats until date
+  -o, --output <FORMAT>     Output format: table, json [default: table]
+```
+
+Examples:
+
+```bash
+# View overall statistics
+putio-sync stat
+
+# View statistics by file extension
+putio-sync stat --by-extension
+
+# View statistics for a date range
+putio-sync stat --since "2025-01-01" --until "2025-12-31"
+```
+
+### `history`
+
+View download and delete history.
+
+```bash
+putio-sync history [OPTIONS]
+
+Options:
+  --action <ACTION>         Filter by action: downloaded, deleted
+  --since <DATE>            Show history since date
+  --until <DATE>            Show history until date
+  -n, --limit <N>           Limit number of results [default: 50]
+  --offset <N>              Offset for pagination [default: 0]
+  -o, --output <FORMAT>     Output format: table, json, csv [default: table]
+```
+
+Examples:
+
+```bash
+# View recent history
+putio-sync history
+
+# View only downloads
+putio-sync history --action downloaded
+
+# View history for a specific date range
+putio-sync history --since "2025-01-01" --limit 100
+
+# Export history to CSV
+putio-sync history --output csv > history.csv
+```
