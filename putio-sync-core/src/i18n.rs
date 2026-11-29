@@ -49,17 +49,21 @@ pub const EN: Lang = lang("en", "English");
 pub const LANGS: &[Lang] = &[
     EN,
     rtl("ar", "العربية"),
+    lang("bn", "বাংলা"),
     lang("da", "Dansk"),
     lang("de", "Deutsch"),
     lang("es", "Español"),
     lang("fi", "Suomi"),
+    lang("fil", "Filipino"),
     lang("fr", "Français"),
+    lang("ha", "Hausa"),
     rtl("he", "עברית"),
     lang("hi", "हिन्दी"),
     lang("id", "Bahasa Indonesia"),
     lang("it", "Italiano"),
     lang("ja", "日本語"),
     lang("ko", "한국어"),
+    lang("mr", "मराठी"),
     lang("ms", "Bahasa Melayu"),
     lang("nb", "Norsk bokmål"),
     lang("nl", "Nederlands"),
@@ -68,9 +72,13 @@ pub const LANGS: &[Lang] = &[
     lang("pt-PT", "Português (Portugal)"),
     lang("ru", "Русский"),
     lang("sv", "Svenska"),
+    lang("sw", "Kiswahili"),
+    lang("ta", "தமிழ்"),
+    lang("te", "తెలుగు"),
     lang("th", "ไทย"),
     lang("tr", "Türkçe"),
     lang("uk", "Українська"),
+    rtl("ur", "اردو"),
     lang("vi", "Tiếng Việt"),
     lang("zh", "中文"),
     lang("zh-TW", "繁體中文"),
@@ -90,6 +98,7 @@ pub enum Found {
 impl Lang {
     /// Match a code or a locale name: case-insensitive, `_` as `-`, without `.encoding` and
     /// `@modifier`. The exact code first (`pt_PT` → `pt-PT`), then its base (`pt_BR` → `pt`).
+    /// Tagalog (`tl`, `tl_PH`) is Filipino (`fil`).
     pub fn find(input: &str) -> Found {
         let cut = input.find(['.', '@']).unwrap_or(input.len());
         let wanted = input[..cut].trim().to_lowercase().replace('_', "-");
@@ -97,7 +106,10 @@ impl Lang {
             return Found::None;
         }
         let by_code = |code: &str| LANGS.iter().find(|l| l.code.to_lowercase() == code);
-        let base = wanted.split('-').next().unwrap_or(&wanted);
+        let base = match wanted.split('-').next().unwrap_or(&wanted) {
+            "tl" => "fil",
+            base => base,
+        };
         match by_code(&wanted).or_else(|| by_code(base)) {
             Some(lang) => Found::Lang(*lang),
             None => Found::Unknown,
@@ -559,6 +571,10 @@ mod tests {
         assert_eq!(code("zh-tw"), Some("zh-TW"));
         assert_eq!(code("pt-BR"), Some("pt"));
         assert_eq!(code("zh_HK"), Some("zh"));
+        assert_eq!(code("fil_PH.UTF-8"), Some("fil"));
+        for tagalog in ["tl", "TL", "tl_PH", "tl_PH.UTF-8", "tl-PH"] {
+            assert_eq!(code(tagalog), Some("fil"), "{tagalog:?}");
+        }
         assert_eq!(code("en_US.UTF-8"), Some("en"));
         for none in ["C", "POSIX", "C.UTF-8", "", "  "] {
             assert_eq!(Lang::find(none), Found::None, "{none:?}");
@@ -584,7 +600,7 @@ mod tests {
         let ours: Vec<&str> = LANGS.iter().map(|l| l.code).collect();
         assert_eq!(ours, web);
         let rtl: Vec<&str> = LANGS.iter().filter(|l| l.rtl).map(|l| l.code).collect();
-        assert_eq!(rtl, ["ar", "he"]);
+        assert_eq!(rtl, ["ar", "he", "ur"]);
     }
 
     #[test]

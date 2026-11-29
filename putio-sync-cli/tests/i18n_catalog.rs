@@ -212,7 +212,7 @@ fn catalogs_match_the_source() {
         "en.json is not in the catalog format"
     );
 
-    assert_eq!(codes().len(), 26);
+    assert_eq!(codes().len(), 34);
     for code in codes() {
         let catalog = read(code).unwrap_or_else(|| panic!("i18n/{code}.json"));
         for (key, value) in &catalog {

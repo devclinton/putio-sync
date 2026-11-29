@@ -50,13 +50,13 @@ fn languages_json_has_the_documented_shape() {
     );
     #[cfg(feature = "i18n")]
     {
-        assert_eq!(languages.len(), 27);
+        assert_eq!(languages.len(), 35);
         let rtl: Vec<&str> = languages
             .iter()
             .filter(|l| l["rtl"] == true)
             .map(|l| l["code"].as_str().unwrap())
             .collect();
-        assert_eq!(rtl, ["ar", "he"]);
+        assert_eq!(rtl, ["ar", "he", "ur"]);
     }
     #[cfg(not(feature = "i18n"))]
     assert_eq!(languages.len(), 1);

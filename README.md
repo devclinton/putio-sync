@@ -23,7 +23,7 @@ putio-sync is an independent project and is not affiliated with Put.io.
 - **Hands-off downloads.** New transfers land on your disk on their own, with parallel,
   resumable downloads, checksum verification and bandwidth schedules.
 - **A web UI for everything.** Setup wizard, status, queue, Put.io browser, transfers,
-  history, stats, logs and settings, on desktop or phone, light or dark, in 27 languages.
+  history, stats, logs and settings, on desktop or phone, light or dark, in 35 languages.
 - **Radarr and Sonarr.** It speaks the Transmission protocol, so the *arr apps send
   releases to Put.io and get them back on local disk, with fake releases rejected first.
 - **Watch folders.** Drop `.torrent` and `.magnet` files into a folder and they go to Put.io.
@@ -539,7 +539,7 @@ putio-sync history --output csv > history.csv
 ## Language
 
 The CLI's help, command output, prompts, table headers and doctor report come in the web
-UI's 26 languages as well as English. The language is the first of these that names one
+UI's 34 languages as well as English. The language is the first of these that names one
 putio-sync has:
 
 1. `--lang <code>`, anywhere on the command line: `putio-sync --lang de status`
