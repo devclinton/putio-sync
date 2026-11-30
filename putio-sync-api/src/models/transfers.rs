@@ -1,5 +1,6 @@
 //! Transfer-related request and response models
 
+use putio_sync_client::RemoteId;
 use putio_sync_core::stall::Stall;
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -15,7 +16,7 @@ pub struct AddTransferRequest {
     pub file_data: Option<String>,
     /// Parent folder ID (default: 0 for root)
     #[serde(default)]
-    pub parent_id: i64,
+    pub parent_id: RemoteId,
     /// Which of its files to download (feature 070), for a `.torrent` whose file list
     /// the preview gave
     #[serde(default)]
@@ -66,7 +67,7 @@ pub struct ChoiceView {
 /// One file of a transfer in the file picker
 #[derive(Debug, Serialize)]
 pub struct TransferFileResponse {
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// Path under the item the transfer made on Put.io
     pub path: String,
     pub size: i64,
@@ -82,7 +83,7 @@ pub struct TransferFileResponse {
 /// `GET /putio/transfers/{id}/files`
 #[derive(Debug, Serialize)]
 pub struct TransferFilesResponse {
-    pub transfer_id: i64,
+    pub transfer_id: RemoteId,
     pub name: String,
     /// Put.io has made the transfer's files, so they can be listed
     pub ready: bool,
@@ -124,14 +125,14 @@ pub struct PreviewResponse {
 #[derive(Debug, Deserialize)]
 pub struct CancelTransfersRequest {
     /// Transfer IDs to cancel
-    pub transfer_ids: Vec<i64>,
+    pub transfer_ids: Vec<RemoteId>,
 }
 
 /// Transfer information response
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct TransferResponse {
     /// Transfer ID
-    pub id: i64,
+    pub id: RemoteId,
     /// Transfer name
     pub name: String,
     /// Transfer status
@@ -246,7 +247,7 @@ pub struct ClearRequest {
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct ClearedTransfer {
     /// Transfer ID
-    pub id: i64,
+    pub id: RemoteId,
     /// Transfer name
     pub name: String,
     /// Put.io status when listed
@@ -378,7 +379,7 @@ mod tests {
     #[test]
     fn test_transfer_response_serialization() {
         let response = TransferResponse {
-            id: 123,
+            id: 123.into(),
             name: "test.torrent".to_string(),
             status: "DOWNLOADING".to_string(),
             size: 1024000,

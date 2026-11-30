@@ -99,9 +99,9 @@ impl PutioApiClient {
             for file in response.files {
                 if file.is_folder {
                     // Recursively delete subfolder
-                    self.delete_folder_recursive(file.id).await?;
+                    self.delete_folder_recursive(file.id.putio()?).await?;
                 } else {
-                    all_ids.push(file.id);
+                    all_ids.push(file.id.putio()?);
                 }
             }
 

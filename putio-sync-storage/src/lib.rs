@@ -12,6 +12,7 @@
 pub mod plan;
 
 use plan::{Candidate, Inputs};
+use putio_sync_client::RemoteId;
 use putio_sync_client::{ClientError, Provider};
 use putio_sync_core::config::{Config, StorageConfig};
 use putio_sync_core::events::{self, Payload};
@@ -77,7 +78,7 @@ pub enum StorageError {
 /// A top-level item of the account
 #[derive(Debug, Clone, Serialize)]
 pub struct TopItem {
-    pub id: i64,
+    pub id: RemoteId,
     pub name: String,
     pub size: i64,
     pub is_folder: bool,
@@ -127,7 +128,7 @@ pub struct Plan {
 /// A file a run left alone, and why
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Skipped {
-    pub id: i64,
+    pub id: RemoteId,
     pub path: String,
     pub reason: String,
 }
@@ -135,7 +136,7 @@ pub struct Skipped {
 /// A file Put.io refused to delete
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Failed {
-    pub id: i64,
+    pub id: RemoteId,
     pub path: String,
     pub error: String,
 }
@@ -405,29 +406,29 @@ impl StorageService {
     }
 
     /// Ids of unfinished transfers' save folders and files, never the root
-    async fn unfinished(&self) -> Result<HashSet<i64>, StorageError> {
+    async fn unfinished(&self) -> Result<HashSet<RemoteId>, StorageError> {
         let transfers = self.client.list_transfers().await?;
         Ok(transfers
             .iter()
             .filter(|t| !FINISHED_TRANSFER_STATUSES.contains(&t.status.as_str()))
-            .flat_map(|t| [Some(t.save_parent_id), t.file_id])
+            .flat_map(|t| [Some(t.save_parent_id.clone()), t.file_id.clone()])
             .flatten()
-            .filter(|&id| id != 0)
+            .filter(|id| *id != 0)
             .collect())
     }
 
     async fn completed(
         &self,
         db: &Database,
-    ) -> Result<HashMap<i64, Vec<(i64, String)>>, StorageError> {
-        let mut map: HashMap<i64, Vec<(i64, String)>> = HashMap::new();
+    ) -> Result<HashMap<RemoteId, Vec<(i64, String)>>, StorageError> {
+        let mut map: HashMap<RemoteId, Vec<(i64, String)>> = HashMap::new();
         for (id, size, path) in db.downloads().completed().await? {
             map.entry(id).or_default().push((size, path));
         }
         Ok(map)
     }
 
-    async fn queued(&self, db: &Database) -> Result<HashSet<i64>, StorageError> {
+    async fn queued(&self, db: &Database) -> Result<HashSet<RemoteId>, StorageError> {
         Ok(db
             .queue()
             .claimed()
@@ -581,16 +582,16 @@ impl StorageService {
         let result = if plan.files.is_empty() {
             None
         } else {
-            let ids: Vec<i64> = plan.files.iter().map(|f| f.id).collect();
+            let ids: Vec<RemoteId> = plan.files.iter().map(|f| f.id.clone()).collect();
             self.keep(&plan);
             Some(
                 self.free_locked(Trigger::Schedule, BUDGET_TRIGGER, &plan.id, &ids)
                     .await?,
             )
         };
-        let deleted: Vec<i64> = result
+        let deleted: Vec<RemoteId> = result
             .iter()
-            .flat_map(|r| r.deleted.iter().map(|c| c.id))
+            .flat_map(|r| r.deleted.iter().map(|c| c.id.clone()))
             .collect();
         if deleted.is_empty() {
             info!(
@@ -604,7 +605,7 @@ impl StorageService {
         } else {
             events::emit(Payload::CleanupDeleted(events::CleanupDeleted {
                 count: deleted.len() as u64,
-                file_ids: deleted,
+                file_ids: deleted.into_iter().collect(),
                 reason: BUDGET_REASON.into(),
             }));
         }
@@ -616,7 +617,7 @@ impl StorageService {
         &self,
         trigger: Trigger,
         plan_id: &str,
-        file_ids: &[i64],
+        file_ids: &[RemoteId],
     ) -> Result<FreeResult, StorageError> {
         let _guard = self
             .running
@@ -632,7 +633,7 @@ impl StorageService {
         trigger: Trigger,
         label: &str,
         plan_id: &str,
-        file_ids: &[i64],
+        file_ids: &[RemoteId],
     ) -> Result<FreeResult, StorageError> {
         if file_ids.is_empty() {
             return Err(StorageError::NothingChosen);
@@ -656,12 +657,12 @@ impl StorageService {
             "Put.io free-up started"
         );
 
-        let chosen: HashSet<i64> = file_ids.iter().copied().collect();
+        let chosen: HashSet<RemoteId> = file_ids.iter().cloned().collect();
         let mut skipped: Vec<Skipped> = file_ids
             .iter()
             .filter(|id| !plan.files.iter().any(|f| f.id == **id))
-            .map(|&id| Skipped {
-                id,
+            .map(|id| Skipped {
+                id: id.clone(),
                 path: String::new(),
                 reason: "not in the preview".into(),
             })
@@ -678,7 +679,7 @@ impl StorageService {
             match self.recheck(&c, &unfinished, &completed, &queued).await {
                 Ok(()) => ready.push(c),
                 Err(reason) => {
-                    info!(file_id = c.id, path = %c.path, %reason, "Put.io free-up skipped a file");
+                    info!(file_id = c.id.log(), path = %c.path, %reason, "Put.io free-up skipped a file");
                     skipped.push(Skipped {
                         id: c.id,
                         path: c.path,
@@ -693,13 +694,13 @@ impl StorageService {
         for batch in ready.chunks(DELETE_BATCH) {
             match self
                 .client
-                .delete_files(batch.iter().map(|c| c.id.into()).collect())
+                .delete_files(batch.iter().map(|c| c.id.clone()).collect())
                 .await
             {
                 Ok(()) => {
                     for c in batch {
                         info!(
-                            file_id = c.id,
+                            file_id = c.id.log(),
                             path = %c.path,
                             size = c.size,
                             local_path = %c.local_path,
@@ -709,7 +710,7 @@ impl StorageService {
                         if let Err(e) = db
                             .history()
                             .insert(
-                                c.id,
+                                c.id.clone(),
                                 file_name(&c.path),
                                 c.size,
                                 HistoryAction::Deleted,
@@ -718,7 +719,7 @@ impl StorageService {
                             )
                             .await
                         {
-                            warn!(file_id = c.id, error = %e, "Could not add the deleted file to History");
+                            warn!(file_id = c.id.log(), error = %e, "Could not add the deleted file to History");
                         }
                     }
                     deleted.extend_from_slice(batch);
@@ -726,7 +727,7 @@ impl StorageService {
                 Err(e) => {
                     warn!(files = batch.len(), error = %e, "Put.io refused a free-up delete");
                     failed.extend(batch.iter().map(|c| Failed {
-                        id: c.id,
+                        id: c.id.clone(),
                         path: c.path.clone(),
                         error: e.to_string(),
                     }));
@@ -748,7 +749,7 @@ impl StorageService {
             let files: Vec<NewRunFile> = deleted
                 .iter()
                 .map(|c| NewRunFile {
-                    file_id: c.id,
+                    file_id: c.id.clone(),
                     path: c.path.clone(),
                     size: c.size,
                     created_at: c.created_at.clone(),
@@ -790,11 +791,11 @@ impl StorageService {
     async fn recheck(
         &self,
         c: &Candidate,
-        unfinished: &HashSet<i64>,
-        completed: &HashMap<i64, Vec<(i64, String)>>,
-        queued: &HashSet<i64>,
+        unfinished: &HashSet<RemoteId>,
+        completed: &HashMap<RemoteId, Vec<(i64, String)>>,
+        queued: &HashSet<RemoteId>,
     ) -> Result<(), String> {
-        let file = match self.client.file(c.id.into()).await {
+        let file = match self.client.file(c.id.clone()).await {
             Ok(file) => file,
             Err(e) if e.is_not_found() => return Err("no longer on Put.io".into()),
             Err(e) => return Err(format!("could not check it on Put.io: {e}")),
@@ -858,7 +859,7 @@ impl StorageService {
             );
             return Ok(None);
         }
-        let ids: Vec<i64> = plan.files.iter().map(|f| f.id).collect();
+        let ids: Vec<RemoteId> = plan.files.iter().map(|f| f.id.clone()).collect();
         self.free_locked(
             Trigger::Schedule,
             Trigger::Schedule.as_str(),

@@ -6,6 +6,7 @@
 //! asks [`Pipeline::releasable_deletes`], deletes those files through the download manager
 //! and tells [`Pipeline::mark_deleted`].
 
+use putio_sync_client::RemoteId;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use putio_sync_download::{DeferFuture, RemoteDeleteGate};
@@ -40,7 +41,7 @@ fn waits(relative_path: &str) -> bool {
 impl RemoteDeleteGate for Pipeline {
     fn defer<'a>(
         &'a self,
-        file_id: i64,
+        file_id: RemoteId,
         relative_path: &'a str,
         filename: &'a str,
     ) -> DeferFuture<'a> {
@@ -55,7 +56,14 @@ impl RemoteDeleteGate for Pipeline {
             if category.is_some_and(|c| cfg.excludes(c)) {
                 return None;
             }
-            let source = self.inner.db.sources().get(file_id).await.ok().flatten();
+            let source = self
+                .inner
+                .db
+                .sources()
+                .get(file_id.clone())
+                .await
+                .ok()
+                .flatten();
             let key = match source.and_then(|s| s.transfer_id) {
                 Some(id) => format!("transfer:{id}"),
                 None if !relative_path.is_empty() => format!("folder:{relative_path}"),
@@ -72,7 +80,7 @@ impl RemoteDeleteGate for Pipeline {
 impl Pipeline {
     /// The deferred deletes that may go now: their item ended or is past the Subtitles
     /// stage, subtitles were switched off since, or the 24 hour failsafe passed
-    pub async fn releasable_deletes(&self) -> Vec<i64> {
+    pub async fn releasable_deletes(&self) -> Vec<RemoteId> {
         let rows = match self.inner.db.deferred_deletes().list().await {
             Ok(rows) => rows,
             Err(e) => {
@@ -98,10 +106,10 @@ impl Pipeline {
     }
 
     /// The files were deleted from Put.io: forget the held-back rows
-    pub async fn mark_deleted(&self, file_ids: &[i64]) {
+    pub async fn mark_deleted(&self, file_ids: &[RemoteId]) {
         for id in file_ids {
-            if let Err(e) = self.inner.db.deferred_deletes().delete(*id).await {
-                warn!(file_id = id, error = %e, "Could not forget a held-back delete");
+            if let Err(e) = self.inner.db.deferred_deletes().delete(id.clone()).await {
+                warn!(file_id = id.log(), error = %e, "Could not forget a held-back delete");
             }
         }
     }

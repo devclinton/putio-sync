@@ -23,6 +23,7 @@ use axum::{
     routing::{get, post, put},
     Json, Router,
 };
+use putio_sync_client::RemoteId;
 use putio_sync_core::config::{Config, ExistingFile, SyncMode};
 use putio_sync_core::rules::{
     self, normalize_extension, normalize_path, Decision, Effective, FolderRule, Preset,
@@ -577,7 +578,7 @@ pub struct GlobalPatterns {
 /// One file a preview would download
 #[derive(Debug, Serialize)]
 pub struct PreviewDownloadView {
-    pub file_id: i64,
+    pub file_id: RemoteId,
     pub name: String,
     pub path: String,
 }
@@ -585,7 +586,7 @@ pub struct PreviewDownloadView {
 /// One blocked, skipped or streamed file in a preview
 #[derive(Debug, Serialize)]
 pub struct PreviewItemView {
-    pub file_id: i64,
+    pub file_id: RemoteId,
     pub name: String,
     pub path: String,
     pub decision: &'static str,

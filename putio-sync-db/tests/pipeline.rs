@@ -16,7 +16,7 @@ async fn db() -> (tempfile::TempDir, Database) {
 
 fn source(transfer_id: Option<i64>) -> DownloadSource {
     DownloadSource {
-        transfer_id,
+        transfer_id: transfer_id.map(Into::into),
         source_type: None,
         tracker_host: None,
         is_private: false,
@@ -52,7 +52,7 @@ async fn holds_add_list_remove() {
     let list = holds.list().await.unwrap();
     assert_eq!(
         list.iter()
-            .map(|h| (h.transfer_id, h.name.as_str()))
+            .map(|h| (h.transfer_id.number().unwrap(), h.name.as_str()))
             .collect::<Vec<_>>(),
         vec![(7, "Show S01"), (8, "Film")]
     );
@@ -173,11 +173,18 @@ async fn pipeline_files_reports_queued_done_and_skipped_files() {
         .await
         .unwrap();
 
-    let mut files = db.pipeline_files(&[10], 24).await.unwrap();
-    files.sort_by_key(|f| f.file_id);
+    let mut files = db.pipeline_files(&[10.into()], 24).await.unwrap();
+    files.sort_by_key(|f| f.file_id.clone());
     let summary: Vec<_> = files
         .iter()
-        .map(|f| (f.file_id, f.transfer_id, f.state.clone(), f.size))
+        .map(|f| {
+            (
+                f.file_id.number().unwrap(),
+                f.transfer_id.as_ref().and_then(|t| t.number()),
+                f.state.clone(),
+                f.size,
+            )
+        })
         .collect();
     assert_eq!(
         summary,
@@ -208,7 +215,10 @@ async fn pipeline_files_reads_only_active_listed_or_recent_files() {
     db.sources().record(6, &source(Some(21))).await.unwrap();
 
     let ids = |files: Vec<putio_sync_db::pipeline::PipelineFile>| {
-        files.iter().map(|f| f.file_id).collect::<Vec<_>>()
+        files
+            .iter()
+            .filter_map(|f| f.file_id.number())
+            .collect::<Vec<_>>()
     };
     assert_eq!(ids(db.pipeline_files(&[], 24).await.unwrap()), vec![5]);
 
@@ -217,7 +227,10 @@ async fn pipeline_files_reads_only_active_listed_or_recent_files() {
         .await
         .unwrap();
     assert!(db.pipeline_files(&[], 24).await.unwrap().is_empty());
-    assert_eq!(ids(db.pipeline_files(&[20], 24).await.unwrap()), vec![5]);
+    assert_eq!(
+        ids(db.pipeline_files(&[20.into()], 24).await.unwrap()),
+        vec![5]
+    );
 }
 
 #[tokio::test]
@@ -242,16 +255,22 @@ async fn transfer_origins_prefer_the_arr_category() {
             hash: "abc",
             name: "Film",
             category: "radarr",
-            transfer_id: Some(2),
+            transfer_id: Some(2.into()),
             putio_status: "IN_QUEUE",
             total_size: 0,
         })
         .await
         .unwrap();
 
-    let origins = db.transfer_origins(&[1, 2, 3]).await.unwrap();
-    assert_eq!(origins.get(&1).map(String::as_str), Some("watch"));
-    assert_eq!(origins.get(&2).map(String::as_str), Some("arr:radarr"));
-    assert_eq!(origins.get(&3), None);
+    let origins = db
+        .transfer_origins(&[1.into(), 2.into(), 3.into()])
+        .await
+        .unwrap();
+    assert_eq!(origins.get(&(1).into()).map(String::as_str), Some("watch"));
+    assert_eq!(
+        origins.get(&(2).into()).map(String::as_str),
+        Some("arr:radarr")
+    );
+    assert_eq!(origins.get(&(3).into()), None);
     assert!(db.transfer_origins(&[]).await.unwrap().is_empty());
 }

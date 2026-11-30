@@ -3,6 +3,7 @@
 
 use super::error::{tracked, DbResult};
 use super::models::{DownloadSource, Origin, SourceType, TransferOrigin};
+use putio_sync_client::RemoteId;
 use putio_sync_telemetry::DbOp;
 use sqlx::{Row, SqlitePool};
 
@@ -18,7 +19,12 @@ impl<'a> SourcesRepository<'a> {
     }
 
     /// Record (or replace) where a queued file came from
-    pub async fn record(&self, file_id: i64, source: &DownloadSource) -> DbResult<()> {
+    pub async fn record(
+        &self,
+        file_id: impl Into<RemoteId>,
+        source: &DownloadSource,
+    ) -> DbResult<()> {
+        let file_id: RemoteId = file_id.into();
         sqlx::query(
             r#"
             INSERT INTO download_sources
@@ -35,8 +41,8 @@ impl<'a> SourcesRepository<'a> {
                 recorded_at = CURRENT_TIMESTAMP
             "#,
         )
-        .bind(file_id)
-        .bind(source.transfer_id)
+        .bind(&file_id)
+        .bind(&source.transfer_id)
         .bind(source.source_type.map(SourceType::as_str))
         .bind(source.tracker_host.as_deref())
         .bind(source.is_private)
@@ -50,7 +56,7 @@ impl<'a> SourcesRepository<'a> {
     }
 
     /// The transfer of every file that has one, by file id (feature 070)
-    pub async fn transfer_ids(&self) -> DbResult<std::collections::HashMap<i64, i64>> {
+    pub async fn transfer_ids(&self) -> DbResult<std::collections::HashMap<RemoteId, RemoteId>> {
         let rows = sqlx::query(
             "SELECT file_id, transfer_id FROM download_sources WHERE transfer_id IS NOT NULL",
         )
@@ -64,14 +70,15 @@ impl<'a> SourcesRepository<'a> {
     }
 
     /// The recorded source of a file, if any
-    pub async fn get(&self, file_id: i64) -> DbResult<Option<DownloadSource>> {
+    pub async fn get(&self, file_id: impl Into<RemoteId>) -> DbResult<Option<DownloadSource>> {
+        let file_id: RemoteId = file_id.into();
         let row = sqlx::query(
             r#"
             SELECT transfer_id, source_type, tracker_host, is_private, origin, watch_folder, putio_folder
             FROM download_sources WHERE file_id = ?
             "#,
         )
-        .bind(file_id)
+        .bind(&file_id)
         .fetch_optional(self.pool)
         .await
         .map_err(tracked(DbOp::Other, "Failed to get download source"))?;
@@ -95,9 +102,10 @@ impl<'a> SourcesRepository<'a> {
     /// Record that putio-sync created a transfer, from a watch folder or the web UI
     pub async fn record_transfer_origin(
         &self,
-        transfer_id: i64,
+        transfer_id: impl Into<RemoteId>,
         origin: &TransferOrigin,
     ) -> DbResult<()> {
+        let transfer_id: RemoteId = transfer_id.into();
         sqlx::query(
             r#"
             INSERT INTO transfer_origins (transfer_id, origin, watch_folder)
@@ -107,7 +115,7 @@ impl<'a> SourcesRepository<'a> {
                 watch_folder = excluded.watch_folder
             "#,
         )
-        .bind(transfer_id)
+        .bind(&transfer_id)
         .bind(origin.origin.as_str())
         .bind(origin.watch_folder.as_deref())
         .execute(self.pool)
@@ -117,10 +125,14 @@ impl<'a> SourcesRepository<'a> {
     }
 
     /// How putio-sync created a transfer, if it did
-    pub async fn transfer_origin(&self, transfer_id: i64) -> DbResult<Option<TransferOrigin>> {
+    pub async fn transfer_origin(
+        &self,
+        transfer_id: impl Into<RemoteId>,
+    ) -> DbResult<Option<TransferOrigin>> {
+        let transfer_id: RemoteId = transfer_id.into();
         let row =
             sqlx::query("SELECT origin, watch_folder FROM transfer_origins WHERE transfer_id = ?")
-                .bind(transfer_id)
+                .bind(&transfer_id)
                 .fetch_optional(self.pool)
                 .await
                 .map_err(tracked(DbOp::Other, "Failed to get transfer origin"))?;
@@ -151,7 +163,7 @@ mod tests {
 
     fn torrent() -> DownloadSource {
         DownloadSource {
-            transfer_id: Some(9),
+            transfer_id: Some(9.into()),
             source_type: Some(SourceType::Torrent),
             tracker_host: Some("tracker.example.org".into()),
             is_private: true,

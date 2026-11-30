@@ -1338,7 +1338,7 @@ pub enum QueueCommands {
             value_name = "FILES",
             help = "File IDs to pause (omit to turn on Pause local downloads)"
         )]
-        files: Vec<i64>,
+        files: Vec<putio_sync_client::RemoteId>,
     },
 
     /// Resume queue items
@@ -1349,7 +1349,7 @@ pub enum QueueCommands {
             value_name = "FILES",
             help = "File IDs to resume (omit to turn off Pause local downloads)"
         )]
-        files: Vec<i64>,
+        files: Vec<putio_sync_client::RemoteId>,
     },
 
     /// Remove items from queue
@@ -1357,7 +1357,7 @@ pub enum QueueCommands {
     Remove {
         /// File IDs to remove
         #[arg(value_name = "FILES", help = "File IDs to remove")]
-        files: Vec<i64>,
+        files: Vec<putio_sync_client::RemoteId>,
     },
 
     /// Clear completed items
@@ -1373,7 +1373,7 @@ pub enum QueueCommands {
     Priority {
         /// File ID to update
         #[arg(value_name = "FILE", help = "File ID to update")]
-        file_id: i64,
+        file_id: putio_sync_client::RemoteId,
 
         /// New priority
         #[arg(

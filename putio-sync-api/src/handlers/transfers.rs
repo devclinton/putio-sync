@@ -7,6 +7,7 @@ use crate::models::transfers::{
 };
 use crate::models::{ListResponse, SuccessResponse};
 use base64::Engine;
+use putio_sync_client::RemoteId;
 use putio_sync_client::{require_putio, NewTransfer, Provider, PutioApiClient, ReaddError};
 use putio_sync_core::stall::StallTracker;
 use std::time::SystemTime;
@@ -14,7 +15,7 @@ use std::time::SystemTime;
 /// A transfer for the API, with the tracker's stall verdict attached
 fn with_stall(transfer: putio_sync_client::Transfer, tracker: &StallTracker) -> TransferResponse {
     let stall = tracker
-        .get(transfer.id)
+        .get(transfer.id.clone())
         .map(|stall| StallInfo::new(&stall, SystemTime::now()));
     TransferResponse {
         stall,
@@ -66,7 +67,7 @@ pub async fn add_transfer(
     let transfer = if let Some(url) = request.url {
         // Add via URL (magnet link or torrent URL)
         client
-            .add_transfer(NewTransfer::link(&url, Some(request.parent_id.into())))
+            .add_transfer(NewTransfer::link(&url, Some(request.parent_id)))
             .await?
     } else if let Some(file_data) = request.file_data {
         // Decode base64 file data
@@ -85,7 +86,11 @@ pub async fn add_transfer(
 
         // Upload the file; only Put.io takes one this way
         let result = require_putio(client)?
-            .add_transfer_file(&temp_file_path, Some(request.parent_id), None)
+            .add_transfer_file(
+                &temp_file_path,
+                Some(super::putio_id(&request.parent_id)?),
+                None,
+            )
             .await;
 
         // Clean up temporary file
@@ -115,10 +120,11 @@ pub async fn add_transfer(
 pub async fn get_transfer(
     client: &dyn Provider,
     tracker: &StallTracker,
-    transfer_id: i64,
+    transfer_id: impl Into<RemoteId>,
 ) -> ApiResult<TransferResponse> {
+    let transfer_id: RemoteId = transfer_id.into();
     // Get transfer
-    let transfer = client.transfer(transfer_id.into()).await?;
+    let transfer = client.transfer(transfer_id).await?;
 
     Ok(with_stall(transfer, tracker))
 }
@@ -176,12 +182,7 @@ pub async fn cancel_transfers(
     request: CancelTransfersRequest,
 ) -> ApiResult<SuccessResponse> {
     // Cancel transfers
-    let ids = request
-        .transfer_ids
-        .iter()
-        .copied()
-        .map(Into::into)
-        .collect();
+    let ids = request.transfer_ids.to_vec();
     client.cancel_transfers(ids).await?;
 
     Ok(SuccessResponse {
@@ -204,8 +205,9 @@ pub async fn cancel_transfers(
 /// Success response
 pub async fn remove_transfer(
     client: &dyn Provider,
-    transfer_id: i64,
+    transfer_id: impl Into<RemoteId>,
 ) -> ApiResult<SuccessResponse> {
+    let transfer_id: RemoteId = transfer_id.into();
     // Use cancel_transfers with a single transfer ID
     let request = CancelTransfersRequest {
         transfer_ids: vec![transfer_id],
@@ -225,10 +227,10 @@ pub async fn remove_transfer(
 /// Success response with the count
 pub async fn remove_transfers(
     client: &dyn Provider,
-    transfer_ids: Vec<i64>,
+    transfer_ids: Vec<RemoteId>,
 ) -> ApiResult<SuccessResponse> {
     let count = transfer_ids.len();
-    let ids = transfer_ids.into_iter().map(Into::into).collect();
+    let ids = transfer_ids.into_iter().collect();
     client.cancel_transfers(ids).await?;
     tracing::info!(count, "Removed transfers");
     Ok(SuccessResponse {
@@ -300,7 +302,8 @@ pub async fn clear_transfers(
         .collect();
 
     if !request.dry_run && !matching.is_empty() {
-        let ids: Vec<i64> = matching.iter().map(|t| t.id).collect();
+        // Put.io's own listing: every id is a number
+        let ids: Vec<i64> = matching.iter().filter_map(|t| t.id.number()).collect();
         let cleaned = client.clean_transfers(ids.clone()).await?;
         let left: Vec<i64> = ids.into_iter().filter(|id| !cleaned.contains(id)).collect();
         let cancelled = left.len();
@@ -357,7 +360,7 @@ mod tests {
         let request = AddTransferRequest {
             url: Some("magnet:?xt=urn:btih:test".to_string()),
             file_data: None,
-            parent_id: 123,
+            parent_id: 123.into(),
             choice: None,
             choose_first: false,
         };
@@ -369,7 +372,7 @@ mod tests {
     #[test]
     fn test_cancel_transfers_request_construction() {
         let request = CancelTransfersRequest {
-            transfer_ids: vec![1, 2, 3],
+            transfer_ids: vec![1.into(), 2.into(), 3.into()],
         };
 
         assert_eq!(request.transfer_ids.len(), 3);

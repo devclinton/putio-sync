@@ -13,6 +13,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use putio_sync_client::RemoteId;
 use putio_sync_db::StorageRun;
 use putio_sync_storage::{FreeResult, Plan, StorageError, Summary, Trigger, RECENT_RUNS};
 use serde::Deserialize;
@@ -59,7 +60,7 @@ pub struct FreeRequest {
     /// The preview's id
     pub plan_id: String,
     /// Files of that preview to delete
-    pub file_ids: Vec<i64>,
+    pub file_ids: Vec<RemoteId>,
 }
 
 /// POST /putio/storage/free `{"plan_id": "...", "file_ids": [1, 2]}`

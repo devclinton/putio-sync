@@ -47,7 +47,11 @@ async fn add_takes_the_initial_status_and_keeps_an_existing_rows_status() {
 async fn pause_files_pauses_only_pending_or_downloading_rows() {
     let (_dir, db) = db().await;
     one_of_each(&db).await;
-    let mut changed = db.queue().pause_files(&[1, 2, 3, 4, 5, 99]).await.unwrap();
+    let mut changed = db
+        .queue()
+        .pause_files(&[1.into(), 2.into(), 3.into(), 4.into(), 5.into(), 99.into()])
+        .await
+        .unwrap();
     changed.sort();
     assert_eq!(changed, vec![1, 2]);
     for (id, want) in [
@@ -71,7 +75,11 @@ async fn resume_files_puts_paused_rows_back_in_queue_order() {
         .unwrap();
     let before = db.queue().get_all().await.unwrap();
 
-    let mut changed = db.queue().resume_files(&[1, 2, 3, 4]).await.unwrap();
+    let mut changed = db
+        .queue()
+        .resume_files(&[1.into(), 2.into(), 3.into(), 4.into()])
+        .await
+        .unwrap();
     changed.sort();
     assert_eq!(changed, vec![1, 3]);
     assert_eq!(status(&db, 1).await, "pending");
@@ -82,7 +90,7 @@ async fn resume_files_puts_paused_rows_back_in_queue_order() {
     let after = db.queue().get_all().await.unwrap();
     let order = |rows: &[putio_sync_db::models::QueueItem]| {
         rows.iter()
-            .map(|r| (r.id, r.file_id, r.priority))
+            .map(|r| (r.id, r.file_id.clone(), r.priority))
             .collect::<Vec<_>>()
     };
     assert_eq!(order(&before), order(&after));
@@ -93,7 +101,13 @@ async fn retry_files_puts_failed_rows_back_in_queue_order() {
     let (_dir, db) = db().await;
     one_of_each(&db).await;
     let before = db.queue().get_by_file_id(4).await.unwrap().unwrap();
-    assert_eq!(db.queue().retry_files(&[1, 3, 4]).await.unwrap(), vec![4]);
+    assert_eq!(
+        db.queue()
+            .retry_files(&[1.into(), 3.into(), 4.into()])
+            .await
+            .unwrap(),
+        vec![4]
+    );
     let after = db.queue().get_by_file_id(4).await.unwrap().unwrap();
     assert_eq!(after.status, "pending");
     assert_eq!((after.id, after.priority), (before.id, before.priority));
@@ -106,7 +120,10 @@ async fn unclaim_files_puts_only_downloading_rows_back_to_pending() {
     let (_dir, db) = db().await;
     one_of_each(&db).await;
     assert_eq!(
-        db.queue().unclaim_files(&[1, 2, 3, 4]).await.unwrap(),
+        db.queue()
+            .unclaim_files(&[1.into(), 2.into(), 3.into(), 4.into()])
+            .await
+            .unwrap(),
         vec![2]
     );
     assert_eq!(status(&db, 2).await, "pending");
@@ -129,7 +146,10 @@ async fn get_downloading_returns_only_downloading_rows() {
     let (_dir, db) = db().await;
     one_of_each(&db).await;
     let downloading = db.queue().get_downloading().await.unwrap();
-    let ids: Vec<i64> = downloading.iter().map(|r| r.file_id).collect();
+    let ids: Vec<i64> = downloading
+        .iter()
+        .filter_map(|r| r.file_id.number())
+        .collect();
     assert_eq!(ids, vec![2]);
 }
 
@@ -139,7 +159,7 @@ async fn statuses_lists_every_row_once() {
     one_of_each(&db).await;
     let mut statuses = db.queue().statuses().await.unwrap();
     statuses.sort();
-    let want: Vec<(i64, String)> = [
+    let want: Vec<(putio_sync_client::RemoteId, String)> = [
         (1, "pending"),
         (2, "downloading"),
         (3, "paused"),
@@ -147,7 +167,7 @@ async fn statuses_lists_every_row_once() {
         (5, "completed"),
     ]
     .into_iter()
-    .map(|(id, s)| (id, s.to_string()))
+    .map(|(id, s)| (id.into(), s.to_string()))
     .collect();
     assert_eq!(statuses, want);
 }

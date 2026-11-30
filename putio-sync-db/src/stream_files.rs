@@ -2,6 +2,7 @@
 //! needs. A row is added the first time a sync pass decides a file is streamed.
 
 use super::error::{tracked, DbResult};
+use putio_sync_client::RemoteId;
 use putio_sync_telemetry::DbOp;
 use sqlx::{Row, SqlitePool};
 use std::collections::HashSet;
@@ -9,7 +10,7 @@ use std::collections::HashSet;
 /// One streamed file
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamFile {
-    pub file_id: i64,
+    pub file_id: RemoteId,
     pub filename: String,
     pub folder_path: String,
     pub size: i64,
@@ -49,7 +50,7 @@ impl<'a> StreamFilesRepository<'a> {
     }
 
     /// Ids of every recorded file
-    pub async fn ids(&self) -> DbResult<HashSet<i64>> {
+    pub async fn ids(&self) -> DbResult<HashSet<RemoteId>> {
         let rows = sqlx::query("SELECT file_id FROM stream_files")
             .fetch_all(self.pool)
             .await
@@ -61,12 +62,13 @@ impl<'a> StreamFilesRepository<'a> {
     /// left as it is.
     pub async fn add(
         &self,
-        file_id: i64,
+        file_id: impl Into<RemoteId>,
         filename: &str,
         folder_path: &str,
         size: i64,
         steps: &[&str],
     ) -> DbResult<()> {
+        let file_id: RemoteId = file_id.into();
         sqlx::query(
             r#"
             INSERT INTO stream_files (file_id, filename, folder_path, size, pending)
@@ -74,7 +76,7 @@ impl<'a> StreamFilesRepository<'a> {
             ON CONFLICT(file_id) DO NOTHING
             "#,
         )
-        .bind(file_id)
+        .bind(&file_id)
         .bind(filename)
         .bind(folder_path)
         .bind(size)
@@ -117,14 +119,15 @@ impl<'a> StreamFilesRepository<'a> {
     }
 
     /// One recorded file
-    pub async fn get(&self, file_id: i64) -> DbResult<Option<StreamFile>> {
+    pub async fn get(&self, file_id: impl Into<RemoteId>) -> DbResult<Option<StreamFile>> {
+        let file_id: RemoteId = file_id.into();
         let row = sqlx::query(
             r#"
             SELECT file_id, filename, folder_path, size, pending, attempts, last_error
             FROM stream_files WHERE file_id = ?
             "#,
         )
-        .bind(file_id)
+        .bind(&file_id)
         .fetch_optional(self.pool)
         .await
         .map_err(tracked(DbOp::Other, "Failed to get stream file"))?;
@@ -132,8 +135,9 @@ impl<'a> StreamFilesRepository<'a> {
     }
 
     /// A step finished: drop it from the file's pending steps
-    pub async fn finish_step(&self, file_id: i64, step: &str) -> DbResult<()> {
-        let Some(file) = self.get(file_id).await? else {
+    pub async fn finish_step(&self, file_id: impl Into<RemoteId>, step: &str) -> DbResult<()> {
+        let file_id: RemoteId = file_id.into();
+        let Some(file) = self.get(file_id.clone()).await? else {
             return Ok(());
         };
         let rest: Vec<&str> = file
@@ -144,7 +148,7 @@ impl<'a> StreamFilesRepository<'a> {
             .collect();
         sqlx::query("UPDATE stream_files SET pending = ?, last_error = NULL WHERE file_id = ?")
             .bind(rest.join(" "))
-            .bind(file_id)
+            .bind(&file_id)
             .execute(self.pool)
             .await
             .map_err(tracked(DbOp::Other, "Failed to update stream file"))?;
@@ -152,12 +156,13 @@ impl<'a> StreamFilesRepository<'a> {
     }
 
     /// A step failed: keep it for the next pass and note why
-    pub async fn retry_step(&self, file_id: i64, error: &str) -> DbResult<()> {
+    pub async fn retry_step(&self, file_id: impl Into<RemoteId>, error: &str) -> DbResult<()> {
+        let file_id: RemoteId = file_id.into();
         sqlx::query(
             "UPDATE stream_files SET attempts = attempts + 1, last_error = ? WHERE file_id = ?",
         )
         .bind(error)
-        .bind(file_id)
+        .bind(&file_id)
         .execute(self.pool)
         .await
         .map_err(tracked(DbOp::Other, "Failed to update stream file"))?;
@@ -165,7 +170,7 @@ impl<'a> StreamFilesRepository<'a> {
     }
 
     /// Forget files no longer streamed (deleted on Put.io, moved out or downloaded now)
-    pub async fn remove(&self, file_ids: &[i64]) -> DbResult<u64> {
+    pub async fn remove(&self, file_ids: &[RemoteId]) -> DbResult<u64> {
         let mut removed = 0;
         for chunk in file_ids.chunks(500) {
             let marks = vec!["?"; chunk.len()].join(",");
@@ -227,7 +232,7 @@ mod tests {
         repo.finish_step(7, "tv").await.unwrap();
         assert!(repo.pending(10).await.unwrap().is_empty());
         // Still known, so it is not recorded again
-        assert!(repo.ids().await.unwrap().contains(&7));
+        assert!(repo.ids().await.unwrap().contains(&(7).into()));
     }
 
     #[tokio::test]
@@ -243,11 +248,14 @@ mod tests {
             .await
             .unwrap()
             .iter()
-            .map(|f| f.file_id)
+            .filter_map(|f| f.file_id.number())
             .collect();
         assert_eq!(ids, [1, 2, 3]);
         assert_eq!(repo.all(10).await.unwrap().len(), 6);
-        assert_eq!(repo.remove(&[1, 6, 99]).await.unwrap(), 2);
+        assert_eq!(
+            repo.remove(&[1.into(), 6.into(), 99.into()]).await.unwrap(),
+            2
+        );
         assert_eq!(repo.ids().await.unwrap().len(), 4);
         assert_eq!(repo.remove(&[]).await.unwrap(), 0);
     }

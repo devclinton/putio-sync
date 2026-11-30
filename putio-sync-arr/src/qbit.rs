@@ -371,7 +371,7 @@ mod tests {
                 hash: "c12fe1c06bba254a9dc9f519b335aa7c1367a88a".into(),
                 name: "Show.S01E01".into(),
                 category: "sonarr".into(),
-                transfer_id: Some(9),
+                transfer_id: Some(9.into()),
                 file_id: None,
                 output_name: None,
                 total_size: 1000,

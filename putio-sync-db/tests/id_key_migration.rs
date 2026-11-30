@@ -362,7 +362,7 @@ async fn a_previous_database_is_rebuilt_whole_once_and_still_serves_the_previous
     assert!(db.holds().is_held(BIG).await.unwrap());
     assert_eq!(
         db.choices().get(3).await.unwrap().unwrap().root_file_id,
-        Some(BIG + 1)
+        Some(Into::into(BIG + 1))
     );
     let version = schema_version(pool).await;
     db.close().await.unwrap();

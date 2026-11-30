@@ -14,6 +14,9 @@ putio-sync-telemetry = { path = "../putio-sync-telemetry" }
 # Database
 sqlx = { workspace = true }
 
+# `RemoteId`, the id a provider gives a file or transfer, and how it is stored (069)
+putio-sync-client = { path = "../putio-sync-client", features = ["sqlite"] }
+
 # Serialization
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -34,8 +37,6 @@ tracing = { workspace = true }
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = "3.8"
-# `RemoteId` and how it is stored, for the storage tests (feature 069)
-putio-sync-client = { path = "../putio-sync-client", features = ["sqlite"] }
 
 [package.metadata.docs.rs]
 all-features = true

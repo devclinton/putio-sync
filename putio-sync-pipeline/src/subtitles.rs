@@ -294,7 +294,7 @@ impl Pipeline {
         let retention = self.settings().retention_hours;
         let ids = locate::local_paths(&self.inner.db, &item.key, retention).await;
         if let Some((id, _)) = ids.iter().find(|(_, p)| p == path) {
-            return Some(*id);
+            return id.number();
         }
         self.inner
             .db
@@ -303,7 +303,7 @@ impl Pipeline {
             .await
             .ok()
             .flatten()
-            .map(|d| d.file_id)
+            .and_then(|d| d.file_id.number())
     }
 
     /// The transcription pass, one video at a time across the daemon (a NAS CPU is not asked

@@ -438,7 +438,7 @@ async fn flag_a_file_fake_then_undo() {
         .record(
             31,
             &DownloadSource {
-                transfer_id: Some(5),
+                transfer_id: Some(5.into()),
                 source_type: Some(SourceType::Torrent),
                 tracker_host: Some("tracker.example.org".to_string()),
                 is_private: true,
@@ -653,7 +653,7 @@ async fn arr_app(dry_run: bool) -> TestApp {
             hash: HASH,
             name: "Movie.2024",
             category: "radarr",
-            transfer_id: Some(5),
+            transfer_id: Some(5.into()),
             putio_status: "COMPLETED",
             total_size: 1000,
         })

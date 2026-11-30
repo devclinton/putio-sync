@@ -64,7 +64,7 @@ impl FromStr for Hook {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HookFile {
     /// Put.io file id
-    pub id: i64,
+    pub id: putio_sync_client::RemoteId,
     /// Put.io name
     pub name: String,
     /// Bytes

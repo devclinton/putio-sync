@@ -1,5 +1,6 @@
 //! File-related request and response models
 
+use putio_sync_client::RemoteId;
 use serde::{Deserialize, Serialize};
 
 /// `?q=` for the file searches, trimmed
@@ -30,7 +31,7 @@ impl SearchQuery {
 pub struct ListFilesRequest {
     /// Parent folder ID (default: 0 for root)
     #[serde(default)]
-    pub parent_id: i64,
+    pub parent_id: RemoteId,
     /// Path to list (alternative to parent_id)
     pub path: Option<String>,
     /// Filter pattern (glob)
@@ -44,14 +45,14 @@ pub struct ListFilesRequest {
 #[derive(Debug, Deserialize)]
 pub struct DeleteFilesRequest {
     /// File IDs to delete
-    pub file_ids: Vec<i64>,
+    pub file_ids: Vec<RemoteId>,
 }
 
 /// File information response
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct FileResponse {
     /// File ID
-    pub id: i64,
+    pub id: RemoteId,
     /// File name
     pub name: String,
     /// File size in bytes
@@ -65,7 +66,7 @@ pub struct FileResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_at: Option<String>,
     /// Parent folder ID
-    pub parent_id: Option<i64>,
+    pub parent_id: Option<RemoteId>,
 }
 
 impl From<putio_sync_client::FileEntry> for FileResponse {
@@ -114,13 +115,13 @@ mod tests {
     #[test]
     fn test_file_response_serialization() {
         let response = FileResponse {
-            id: 123,
+            id: 123.into(),
             name: "test.txt".to_string(),
             size: 1024,
             file_type: "file".to_string(),
             content_type: Some("text/plain".to_string()),
             created_at: Some("2024-01-01".to_string()),
-            parent_id: Some(0),
+            parent_id: Some(0.into()),
         };
 
         let json = serde_json::to_string(&response).unwrap();

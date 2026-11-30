@@ -26,7 +26,7 @@ fn has_hooks(folder: &Path) -> bool {
 
 fn file(name: &str, mb: u64, decision: &str) -> HookFile {
     HookFile {
-        id: 1,
+        id: 1.into(),
         name: name.to_string(),
         size: mb * 1024 * 1024,
         extension: name

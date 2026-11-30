@@ -10,6 +10,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
+use putio_sync_client::RemoteId;
 use putio_sync_db::models::HistoryAction;
 use serde::{Deserialize, Serialize};
 use tracing::error;
@@ -31,7 +32,7 @@ pub struct HistoryQuery {
 #[derive(Debug, Serialize)]
 pub struct HistoryEntry {
     pub id: i64,
-    pub file_id: i64,
+    pub file_id: RemoteId,
     pub filename: String,
     pub action: String,
     pub file_size: u64,
@@ -122,7 +123,7 @@ async fn get_history(
     })? as usize;
 
     // The pipeline items behind these files; History works without them
-    let ids: Vec<i64> = entries_db.iter().map(|e| e.file_id).collect();
+    let ids: Vec<RemoteId> = entries_db.iter().map(|e| e.file_id.clone()).collect();
     let keys = db.pipeline_item_keys(&ids).await.unwrap_or_else(|e| {
         error!("Failed to read pipeline items for history: {}", e);
         Default::default()

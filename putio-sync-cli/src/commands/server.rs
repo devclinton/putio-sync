@@ -488,7 +488,9 @@ fn spawn_download_daemon(
 
             // Transfers already handed to the download manager, so the 60 s loop does not start
             // the same download again; a failed one is removed and tried again next time
-            let started: Arc<std::sync::Mutex<std::collections::HashSet<i64>>> = Arc::default();
+            let started: Arc<
+                std::sync::Mutex<std::collections::HashSet<putio_sync_client::RemoteId>>,
+            > = Arc::default();
 
             // Run download daemon loop
             loop {
@@ -502,7 +504,7 @@ fn spawn_download_daemon(
                             .collect();
                         {
                             let mut started = started.lock().unwrap_or_else(|e| e.into_inner());
-                            started.retain(|id| completed.iter().any(|t| t.id == *id));
+                            started.retain(|id| completed.iter().any(|t| &t.id == id));
                             completed.retain(|t| !started.contains(&t.id));
                         }
 
@@ -511,16 +513,18 @@ fn spawn_download_daemon(
 
                             // Download each completed transfer
                             for transfer in completed {
-                                let file_id = match transfer.file_id {
-                                    Some(id) => id,
-                                    None => {
-                                        warn!(
-                                            "Transfer {} has no file_id, skipping",
-                                            transfer.name
-                                        );
-                                        continue;
-                                    }
-                                };
+                                // This loop asks Put.io itself, so only its ids count
+                                let file_id =
+                                    match transfer.file_id.as_ref().and_then(|id| id.number()) {
+                                        Some(id) => id,
+                                        None => {
+                                            warn!(
+                                                "Transfer {} has no file_id, skipping",
+                                                transfer.name
+                                            );
+                                            continue;
+                                        }
+                                    };
 
                                 info!(
                                     "Starting automatic download: {} (file_id: {})",
@@ -529,7 +533,7 @@ fn spawn_download_daemon(
                                 started
                                     .lock()
                                     .unwrap_or_else(|e| e.into_inner())
-                                    .insert(transfer.id);
+                                    .insert(transfer.id.clone());
 
                                 // Get file details from Put.io
                                 let file_details = match client.get_file_details(file_id).await {
@@ -548,7 +552,7 @@ fn spawn_download_daemon(
 
                                 // Create download file struct
                                 let download_file = DownloadFile {
-                                    file_id: file_info.id,
+                                    file_id: file_info.id.clone(),
                                     filename: file_info.name.clone(),
                                     file_size: file_info.size as u64,
                                     download_url: format!(
@@ -566,7 +570,7 @@ fn spawn_download_daemon(
                                 let download_manager_clone = download_manager.clone();
                                 let filename = download_file.filename.clone();
                                 let started = started.clone();
-                                let transfer_id = transfer.id;
+                                let transfer_id = transfer.id.clone();
 
                                 tokio::spawn(async move {
                                     let outcome = download_manager_clone

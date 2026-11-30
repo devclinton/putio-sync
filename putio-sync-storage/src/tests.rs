@@ -168,7 +168,7 @@ async fn full_world() -> World {
 }
 
 fn ids(files: &[Candidate]) -> Vec<i64> {
-    files.iter().map(|f| f.id).collect()
+    files.iter().filter_map(|f| f.id.number()).collect()
 }
 
 #[tokio::test]
@@ -186,7 +186,7 @@ async fn summary_lists_largest_first_and_flags_low() {
     assert_eq!(s.used_percent, 95.0);
     assert!(s.low);
     assert_eq!(
-        s.top.iter().map(|t| t.id).collect::<Vec<_>>(),
+        s.top.iter().map(|t| t.id.clone()).collect::<Vec<_>>(),
         vec![2, 3, 1]
     );
     assert_eq!(s.top[0].share_percent, 63.2);
@@ -254,7 +254,7 @@ async fn free_deletes_exactly_the_plan_files_and_records_the_run() {
     let delete = w.delete("3,4,5").await;
     let result = w
         .svc
-        .free(Trigger::Manual, &plan.id, &[3, 4, 5])
+        .free(Trigger::Manual, &plan.id, &[3.into(), 4.into(), 5.into()])
         .await
         .unwrap();
     delete.assert_async().await;
@@ -276,7 +276,7 @@ async fn free_deletes_exactly_the_plan_files_and_records_the_run() {
 
     // The plan is used up
     assert!(matches!(
-        w.svc.free(Trigger::Manual, &plan.id, &[3]).await,
+        w.svc.free(Trigger::Manual, &plan.id, &[3.into()]).await,
         Err(StorageError::PlanExpired)
     ));
 }
@@ -306,7 +306,11 @@ async fn free_skips_files_that_changed_since_the_preview() {
 
     let result = w
         .svc
-        .free(Trigger::Manual, &plan.id, &[1, 2, 3, 99])
+        .free(
+            Trigger::Manual,
+            &plan.id,
+            &[1.into(), 2.into(), 3.into(), 99.into()],
+        )
         .await
         .unwrap();
     delete.assert_async().await;
@@ -315,7 +319,7 @@ async fn free_skips_files_that_changed_since_the_preview() {
     let reasons: HashMap<i64, &str> = result
         .skipped
         .iter()
-        .map(|s| (s.id, s.reason.as_str()))
+        .map(|s| (s.id.number().unwrap(), s.reason.as_str()))
         .collect();
     assert_eq!(reasons[&99], "not in the preview");
     assert_eq!(reasons[&1], "no longer on Put.io");
@@ -360,14 +364,14 @@ async fn free_skips_newly_queued_and_transfer_files() {
 
     let result = w
         .svc
-        .free(Trigger::Manual, &plan.id, &[1, 2])
+        .free(Trigger::Manual, &plan.id, &[1.into(), 2.into()])
         .await
         .unwrap();
     delete.assert_async().await;
     let reasons: HashMap<i64, &str> = result
         .skipped
         .iter()
-        .map(|s| (s.id, s.reason.as_str()))
+        .map(|s| (s.id.number().unwrap(), s.reason.as_str()))
         .collect();
     assert_eq!(reasons[&1], "queued for download");
     assert_eq!(reasons[&2], "part of an unfinished transfer");
@@ -390,7 +394,7 @@ async fn a_failed_delete_batch_is_reported() {
         .await;
     let result = w
         .svc
-        .free(Trigger::Manual, &plan.id, &[1, 2, 3])
+        .free(Trigger::Manual, &plan.id, &[1.into(), 2.into(), 3.into()])
         .await
         .unwrap();
     assert!(result.deleted.is_empty());
@@ -402,7 +406,7 @@ async fn a_failed_delete_batch_is_reported() {
 async fn unknown_plans_and_concurrent_runs_are_refused() {
     let w = full_world().await;
     assert!(matches!(
-        w.svc.free(Trigger::Manual, "nope", &[1]).await,
+        w.svc.free(Trigger::Manual, "nope", &[1.into()]).await,
         Err(StorageError::PlanExpired)
     ));
     assert!(matches!(
@@ -599,7 +603,7 @@ async fn budget_preview_lists_oldest_downloaded_and_deletes_nothing() {
 
     // A budget preview can't be confirmed as a free-up
     assert!(matches!(
-        w.svc.free(Trigger::Manual, &plan.id, &[1]).await,
+        w.svc.free(Trigger::Manual, &plan.id, &[1.into()]).await,
         Err(StorageError::PlanExpired)
     ));
     assert!(matches!(

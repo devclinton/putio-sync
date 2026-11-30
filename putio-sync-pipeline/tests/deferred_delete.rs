@@ -45,17 +45,20 @@ async fn the_gate_defers_videos_only_and_only_when_subtitles_are_on() {
     let env = env_on().await;
     let p = &env.pipeline;
     assert_eq!(
-        p.defer(5, "tv/Show", "e01.mkv").await.as_deref(),
+        p.defer(5.into(), "tv/Show", "e01.mkv").await.as_deref(),
         Some("folder:tv/Show")
     );
-    assert_eq!(p.defer(5, "", "e01.mkv").await.as_deref(), Some("file:5"));
     assert_eq!(
-        p.defer(5, "tv/Show", "e01.en.srt").await.as_deref(),
+        p.defer(5.into(), "", "e01.mkv").await.as_deref(),
+        Some("file:5")
+    );
+    assert_eq!(
+        p.defer(5.into(), "tv/Show", "e01.en.srt").await.as_deref(),
         Some("folder:tv/Show")
     );
-    assert_eq!(p.defer(5, "tv/Show", "cover.jpg").await, None);
+    assert_eq!(p.defer(5.into(), "tv/Show", "cover.jpg").await, None);
     assert_eq!(
-        p.defer(5, "Radarr/Film", "film.mkv").await,
+        p.defer(5.into(), "Radarr/Film", "film.mkv").await,
         None,
         "an excluded category is not held"
     );
@@ -63,7 +66,7 @@ async fn the_gate_defers_videos_only_and_only_when_subtitles_are_on() {
     let mut config = env.config.clone();
     config.subtitles = SubtitlesConfig::default();
     p.configure(&config);
-    assert_eq!(p.defer(5, "tv/Show", "e01.mkv").await, None);
+    assert_eq!(p.defer(5.into(), "tv/Show", "e01.mkv").await, None);
 }
 
 #[tokio::test]
@@ -74,7 +77,7 @@ async fn a_transfer_file_waits_for_its_transfer_item() {
         .record(
             50,
             &putio_sync_db::models::DownloadSource {
-                transfer_id: Some(9),
+                transfer_id: Some(9.into()),
                 source_type: None,
                 tracker_host: None,
                 is_private: false,
@@ -87,7 +90,7 @@ async fn a_transfer_file_waits_for_its_transfer_item() {
         .unwrap();
     assert_eq!(
         env.pipeline
-            .defer(50, "tv/Show", "e01.mkv")
+            .defer(50.into(), "tv/Show", "e01.mkv")
             .await
             .as_deref(),
         Some("transfer:9")
@@ -126,7 +129,7 @@ async fn a_delete_is_not_released_before_the_stage_ends_and_is_after() {
         .unwrap();
     assert_eq!(env.pipeline.releasable_deletes().await, [11]);
 
-    env.pipeline.mark_deleted(&[11]).await;
+    env.pipeline.mark_deleted(&[11.into()]).await;
     assert!(env.db.deferred_deletes().list().await.unwrap().is_empty());
 }
 

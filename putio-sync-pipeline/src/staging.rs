@@ -2,6 +2,7 @@
 //! is built in a hidden `.putio-sync-staging` folder next to where it will live, then moved
 //! into place with one `rename(2)`, so Radarr and Sonarr never see it half done.
 
+use putio_sync_client::RemoteId;
 use std::path::{Path, PathBuf};
 
 use putio_sync_core::config::StagingMode;
@@ -164,7 +165,7 @@ impl Settings {
 }
 
 impl PathRedirect for Pipeline {
-    fn redirect<'a>(&'a self, file_id: i64, relative_path: &'a str) -> RedirectFuture<'a> {
+    fn redirect<'a>(&'a self, file_id: RemoteId, relative_path: &'a str) -> RedirectFuture<'a> {
         Box::pin(async move {
             if !self
                 .inner

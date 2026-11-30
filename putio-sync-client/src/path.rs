@@ -75,7 +75,7 @@ impl PutioApiClient {
 
             match found {
                 Some(folder) => {
-                    current_id = folder.id;
+                    current_id = folder.id.putio()?;
                     trace!("Found '{}' with ID {}", component, current_id);
                 }
                 None => {

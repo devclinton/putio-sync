@@ -11,7 +11,7 @@ use tracing::info;
 /// Transfer information for display
 #[derive(Debug, Serialize)]
 struct TransferDisplay {
-    id: i64,
+    id: putio_sync_client::RemoteId,
     name: String,
     status: String,
     size: Option<i64>,

@@ -10,7 +10,7 @@ fn problem(run_id: Option<i64>, source: &str, file_id: i64, result: &str) -> New
     NewProblem {
         run_id,
         source: source.into(),
-        file_id,
+        file_id: file_id.into(),
         name: format!("file{file_id}.mkv"),
         local_path: Some(format!("/downloads/file{file_id}.mkv")),
         result: result.into(),

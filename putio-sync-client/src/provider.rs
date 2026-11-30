@@ -87,6 +87,15 @@ impl RemoteId {
         self.as_text().and_then(|text| text.split_once(':'))
     }
 
+    /// The id as a log field: a number stays a number (so JSON logs keep `"file_id":7`),
+    /// a text id is a string
+    pub fn log(&self) -> Box<dyn tracing::field::Value + '_> {
+        match &self.0 {
+            Repr::Num(n) => Box::new(*n),
+            Repr::Text(text) => Box::new(&**text),
+        }
+    }
+
     /// Put.io's number for this id, or an error for another provider's id
     pub fn putio(&self) -> ClientResult<i64> {
         self.number()
@@ -97,6 +106,33 @@ impl RemoteId {
 impl From<i64> for RemoteId {
     fn from(id: i64) -> Self {
         Self(Repr::Num(id))
+    }
+}
+
+/// Put.io's root folder, `0`: what a struct that derives `Default` starts with
+impl Default for RemoteId {
+    fn default() -> Self {
+        Self(Repr::Num(0))
+    }
+}
+
+/// So a function can take an id by value or by reference: `impl Into<RemoteId>`
+impl From<&RemoteId> for RemoteId {
+    fn from(id: &RemoteId) -> Self {
+        id.clone()
+    }
+}
+
+/// A number id equals its number; a text id equals no number
+impl PartialEq<i64> for RemoteId {
+    fn eq(&self, other: &i64) -> bool {
+        self.number() == Some(*other)
+    }
+}
+
+impl PartialEq<RemoteId> for i64 {
+    fn eq(&self, other: &RemoteId) -> bool {
+        other == self
     }
 }
 
@@ -737,7 +773,10 @@ mod tests {
 
         let transfers = provider.list_transfers().await.unwrap();
         assert_eq!(transfers.len(), 1);
-        assert_eq!(provider.transfer(7.into()).await.unwrap().file_id, Some(3));
+        assert_eq!(
+            provider.transfer(7.into()).await.unwrap().file_id,
+            Some(3.into())
+        );
         assert_eq!(provider.file(3.into()).await.unwrap().name, "a.mkv");
         let added = provider
             .add_transfer(NewTransfer::link("magnet:?xt=urn:btih:abc", Some(9.into())))

@@ -56,7 +56,7 @@ async fn claim_next_pending_is_safe_under_concurrency() {
         all.extend(claimed);
     }
 
-    let unique: HashSet<_> = all.iter().copied().collect();
+    let unique: HashSet<_> = all.iter().cloned().collect();
     assert_eq!(all.len(), 10, "every item claimed exactly once: {all:?}");
     assert_eq!(unique.len(), 10);
 }

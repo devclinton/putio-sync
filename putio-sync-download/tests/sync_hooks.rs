@@ -247,7 +247,7 @@ fn download(
     save_as: Option<&str>,
 ) -> DownloadFile {
     DownloadFile {
-        file_id: 5,
+        file_id: 5.into(),
         filename: "Show.S01E02.1080p.mkv".to_string(),
         relative_path: "Put.io folder".to_string(),
         file_size: 4,

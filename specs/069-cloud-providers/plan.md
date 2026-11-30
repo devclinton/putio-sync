@@ -77,7 +77,7 @@ tries again later, whatever the reason. Real-Debrid's permanent reasons (error c
 retried for ever. And a waiting reason for "the provider is refusing links" (rate limit,
 too many active downloads) belongs with the provider, not here: Put.io never produces it.
 
-### Ids (the type and the tables built; the models and repositories not)
+### Ids (built: the type, the tables, then the models and repositories)
 
 **Why not in this step.** About 450 places in 200 files type an id as `i64`: the
 `Provider` trait's own models (`FileEntry.id`, `parent_id`, `Transfer.id`, `file_id`),
@@ -178,14 +178,57 @@ and its writes (`ON CONFLICT(file_id)`, `INSERT OR IGNORE`) hit the same conflic
 migration test runs those statements, as they are on `origin/main`, against the rebuilt
 database. It does not run the previous binary itself.
 
-**What is left on numbers, and why.** Everything that holds an id between the trait and
-the database: the trait's models, every `putio-sync-db` model and repository, the
-download manager's maps and events, the transfer watcher, the API's path parameters and
-JSON structs, the *arr service, the doctor and Library check, the pipeline, the CLI.
-None of it can meet a text id yet, because the only provider is Put.io and the only
-place a `RemoteId` is made is `i64::into()`. That is the 450-place change the plan
-splits off, and it is T026. Code behind `require_putio`/`as_putio` (DLNA, subtitles,
-file manager, organise, the Put.io-only CLI commands) can stay on numbers for good.
+**What was left on numbers after step 3.** Everything that holds an id between the
+trait and the database. That was T026, and is the next section.
+
+### Ids, the models and repositories (step 4, T026)
+
+Everything a provider with text ids passes through holds a `RemoteId`: the trait's
+models (`FileEntry.id` and `parent_id`, `Transfer.id`, `file_id` and `save_parent_id`),
+every `putio-sync-db` model and repository (no column, table or index changes), the
+events, the download manager (its maps of running downloads and stop signals, the tree
+walk, verify, the transfer watcher), storage, the pre-check, the plugin and hook
+payloads, the API (path parameters, query filters, request and response JSON), the
+*arr service's file and transfer ids, the Library check, the pipeline's item keys
+(`transfer:<id>`, `file:<id>`), deferred deletes and holds, and the CLI's
+`queue pause`, `resume`, `remove` and `priority`.
+
+*How.* A repository method takes `impl Into<RemoteId>`, so a caller with a number still
+passes a number; a list is `&[RemoteId]`. Every `IN (…)` list is bound, none is
+formatted into the SQL. An id in a log line is written with `RemoteId::log()`, which
+records a number as a number, so a JSON log keeps `"file_id":7`. Ordering is the
+type's: numbers in numeric order, before any text.
+
+*What a Put.io install sees:* nothing. JSON, events, hook and plugin payloads, log
+fields and the database hold the same numbers in the same places. Pinned by
+`putio-sync-api/tests/id_json.rs` and the CLI doctor test (both written in step 3 and
+not changed), and by three added here: `putio-sync-api/tests/id_text.rs` (a text id
+is a string in the queue's JSON, addresses a row in a path, and gets "is not a Put.io
+id" from a Put.io-only route), `putio-sync-core/tests/id_log.rs` (the log field), and
+a unit test in `putio-sync-pipeline/src/locate.rs` (the hook's `putio_id`).
+
+**What stays on numbers, for good, and where the edge is.** Each converts with
+`RemoteId::putio()` (an error) or `number()` (skip, or "cannot tell"); none panics or
+cuts a text id short.
+
+- `PutioApiClient`'s own methods and `cleanup.rs`: they are Put.io's API.
+- Config: `remote_parent_id`, `parent_folder_id`, the watch folders' `parent_id`.
+  Folders on Put.io; another provider's place for new transfers is step 6's.
+- The *arr service's category folders (it makes them on Put.io), organise's folder ids
+  and moves, the Mp4 step, the subtitle lookup (`MediaRequest.putio_file_id`).
+- DLNA, the file manager's upload watcher, the doctor's "is the file gone from Put.io"
+  check (a text id gives "cannot tell", not "gone").
+- The API's transfer retry, re-add and clear-finished, and the ids in their answers:
+  behind `require_putio`, with 400 "… is not a Put.io id" for a text id.
+- The CLI commands that call Put.io themselves: `list`, `download`, `delete`,
+  `queue add`, `transfers cancel` and `retry`.
+- Row ids (`download_queue.id`, pipeline steps and attempts, verify runs) and
+  Radarr's and Sonarr's own ids were never provider ids.
+
+**What a provider still needs before it can be written** (T016 to T018): the
+capability gates in front of the list above, so a feature says "not on this provider"
+before it reaches an edge; the choice of provider in config, sign-in and setup; where
+new transfers go on a provider without folders; and the provider itself.
 
 ## Open decisions (the owner's; step 1 forecloses none)
 
@@ -248,6 +291,19 @@ file manager, organise, the Put.io-only CLI commands) can stay on numbers for go
   `provider.rs`. Changed: `remote_id_storage.rs` (the row-id fact is shown on a table
   declared as before, the real ones being rebuilt), and `as_i64()` calls in the test
   providers of `provider_seam.rs` and `download_links.rs` and in one unit test.
+
+## Files (step 4, ids in the models)
+
+- `putio-sync-client`: `models.rs`, `provider.rs` (`RemoteId::log`, `Default`,
+  comparison with a number), `files.rs`, `transfers.rs`, `delete.rs`, `path.rs`
+- `putio-sync-db`: every repository and `models.rs`; `Cargo.toml` (the client is a
+  regular dependency)
+- `putio-sync-core` (events), `-download`, `-storage`, `-precheck`, `-plugins`,
+  `-hooks`, `-pipeline`, `-arr`, `-doctor`, `-file-manager`, `-dlna`, `-daemon`,
+  `-api`, `-cli`: id types, and the edges listed above
+- Tests added: `putio-sync-api/tests/id_text.rs`, `putio-sync-core/tests/id_log.rs`,
+  one unit test in `putio-sync-pipeline/src/locate.rs`. Existing tests changed only
+  where they build or compare an id (`7` to `7.into()`, or `.number()` on a result).
 
 ## Risks
 

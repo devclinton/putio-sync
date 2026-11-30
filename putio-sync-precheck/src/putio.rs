@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use putio_sync_client::walk::walk_tree;
-use putio_sync_client::{error_chain, Provider, Transfer};
+use putio_sync_client::{error_chain, Provider, RemoteId, Transfer};
 use putio_sync_telemetry::precheck as metrics;
 use putio_sync_telemetry::FallbackResult;
 use tokio::time::Instant;
@@ -58,17 +58,17 @@ impl Prechecker {
         hash: &str,
         name: &str,
         transfer: &Transfer,
-        file_id: i64,
+        file_id: &RemoteId,
         policy: &Policy,
         source: PrecheckSource,
     ) -> OnPutio {
         let deadline = Instant::now() + LIST_BUDGET;
-        let tree = walk_tree(client, file_id, LIST_CONCURRENCY, deadline).await;
+        let tree = walk_tree(client, file_id.clone(), LIST_CONCURRENCY, deadline).await;
         let Some(checked) = Prechecker::check_on_putio(hash, name, &tree, policy) else {
             warn!(
                 hash,
                 name,
-                transfer_id = transfer.id,
+                transfer_id = transfer.id.log(),
                 "Could not list the release's files on Put.io; checking again next pass"
             );
             return OnPutio::Retry;
@@ -76,7 +76,7 @@ impl Prechecker {
         let rejected = matches!(checked.verdict, Verdict::Reject(_));
         if rejected
             && !self.config().dry_run
-            && !clean_up(client, hash, name, transfer.id, file_id).await
+            && !clean_up(client, hash, name, &transfer.id, file_id).await
         {
             return OnPutio::Retry;
         }
@@ -100,32 +100,32 @@ pub async fn clean_up(
     client: &dyn Provider,
     hash: &str,
     name: &str,
-    transfer_id: i64,
-    file_id: i64,
+    transfer_id: &RemoteId,
+    file_id: &RemoteId,
 ) -> bool {
-    if let Err(e) = client.delete_files(vec![file_id.into()]).await {
+    if let Err(e) = client.delete_files(vec![file_id.clone()]).await {
         warn!(
             hash,
             name,
-            transfer_id,
+            transfer_id = transfer_id.log(),
             error = %error_chain(&e),
             "Failed to delete a rejected release on Put.io; retrying next pass"
         );
         return false;
     }
-    if let Err(e) = client.cancel_transfers(vec![transfer_id.into()]).await {
+    if let Err(e) = client.cancel_transfers(vec![transfer_id.clone()]).await {
         warn!(
             hash,
             name,
-            transfer_id,
+            transfer_id = transfer_id.log(),
             error = %error_chain(&e),
             "Failed to cancel a rejected transfer on Put.io"
         );
     }
     // Clearing the list afterwards is Put.io's own
-    if let Some(putio) = client.as_putio() {
-        if let Err(e) = putio.clean_transfers(vec![transfer_id]).await {
-            debug!(transfer_id, error = %error_chain(&e), "Failed to clear a rejected transfer");
+    if let (Some(putio), Some(number)) = (client.as_putio(), transfer_id.number()) {
+        if let Err(e) = putio.clean_transfers(vec![number]).await {
+            debug!(transfer_id = transfer_id.log(), error = %error_chain(&e), "Failed to clear a rejected transfer");
         }
     }
     true

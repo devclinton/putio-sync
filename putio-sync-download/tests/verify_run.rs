@@ -161,7 +161,7 @@ async fn good_corrupted_and_deleted_files() {
     let problems = s.db.verify().open_problems(10).await.unwrap();
     let mut results: Vec<_> = problems
         .iter()
-        .map(|p| (p.file_id, p.result.as_str(), p.queued))
+        .map(|p| (p.file_id.number().unwrap(), p.result.as_str(), p.queued))
         .collect();
     results.sort();
     assert_eq!(results, [(2, "mismatch", true), (3, "missing", false)]);

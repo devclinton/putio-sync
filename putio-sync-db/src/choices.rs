@@ -2,6 +2,7 @@
 //! with a wanted flag per file path under the transfer's root item
 
 use super::error::{tracked, DbResult};
+use putio_sync_client::RemoteId;
 use putio_sync_telemetry::DbOp;
 use sqlx::{Row, SqlitePool};
 use std::collections::HashMap;
@@ -10,10 +11,10 @@ use std::collections::HashMap;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Choice {
     /// Put.io transfer id
-    pub transfer_id: i64,
+    pub transfer_id: RemoteId,
     /// The file or folder the transfer made on Put.io, once known. Files are matched
     /// to the choice through it, so the choice outlives the transfer's list entry.
-    pub root_file_id: Option<i64>,
+    pub root_file_id: Option<RemoteId>,
     /// What happens to a file with no flag of its own (one that shows up later)
     pub others_wanted: bool,
     /// Nothing was chosen yet: the transfer waits for its files to be picked
@@ -56,8 +57,8 @@ impl<'a> ChoicesRepository<'a> {
                 chosen_at = CURRENT_TIMESTAMP
             "#,
         )
-        .bind(choice.transfer_id)
-        .bind(choice.root_file_id)
+        .bind(&choice.transfer_id)
+        .bind(&choice.root_file_id)
         .bind(if choice.others_wanted {
             "download"
         } else {
@@ -68,7 +69,7 @@ impl<'a> ChoicesRepository<'a> {
         .await
         .map_err(failed())?;
         sqlx::query("DELETE FROM transfer_choice_files WHERE transfer_id = ?")
-            .bind(choice.transfer_id)
+            .bind(&choice.transfer_id)
             .execute(&mut *tx)
             .await
             .map_err(failed())?;
@@ -76,7 +77,7 @@ impl<'a> ChoicesRepository<'a> {
             sqlx::query(
                 "INSERT INTO transfer_choice_files (transfer_id, path, wanted) VALUES (?, ?, ?)",
             )
-            .bind(choice.transfer_id)
+            .bind(&choice.transfer_id)
             .bind(path)
             .bind(*wanted)
             .execute(&mut *tx)
@@ -88,10 +89,16 @@ impl<'a> ChoicesRepository<'a> {
     }
 
     /// Record the root item of a transfer's choice, once Put.io has made it
-    pub async fn set_root(&self, transfer_id: i64, root_file_id: i64) -> DbResult<()> {
+    pub async fn set_root(
+        &self,
+        transfer_id: impl Into<RemoteId>,
+        root_file_id: impl Into<RemoteId>,
+    ) -> DbResult<()> {
+        let transfer_id: RemoteId = transfer_id.into();
+        let root_file_id: RemoteId = root_file_id.into();
         sqlx::query("UPDATE transfer_choices SET root_file_id = ? WHERE transfer_id = ?")
-            .bind(root_file_id)
-            .bind(transfer_id)
+            .bind(&root_file_id)
+            .bind(&transfer_id)
             .execute(self.pool)
             .await
             .map_err(tracked(DbOp::Other, "Failed to update transfer choice"))?;
@@ -99,7 +106,8 @@ impl<'a> ChoicesRepository<'a> {
     }
 
     /// The choice of one transfer
-    pub async fn get(&self, transfer_id: i64) -> DbResult<Option<Choice>> {
+    pub async fn get(&self, transfer_id: impl Into<RemoteId>) -> DbResult<Option<Choice>> {
+        let transfer_id: RemoteId = transfer_id.into();
         Ok(self.read(Some(transfer_id)).await?.into_iter().next())
     }
 
@@ -108,7 +116,7 @@ impl<'a> ChoicesRepository<'a> {
         self.read(None).await
     }
 
-    async fn read(&self, transfer_id: Option<i64>) -> DbResult<Vec<Choice>> {
+    async fn read(&self, transfer_id: Option<RemoteId>) -> DbResult<Vec<Choice>> {
         let failed = || tracked(DbOp::Other, "Failed to read transfer choices");
         let rows = sqlx::query(
             r#"
@@ -117,7 +125,7 @@ impl<'a> ChoicesRepository<'a> {
             ORDER BY transfer_id
             "#,
         )
-        .bind(transfer_id)
+        .bind(&transfer_id)
         .fetch_all(self.pool)
         .await
         .map_err(failed())?;
@@ -140,11 +148,11 @@ impl<'a> ChoicesRepository<'a> {
             WHERE ?1 IS NULL OR transfer_id = ?1
             "#,
         )
-        .bind(transfer_id)
+        .bind(&transfer_id)
         .fetch_all(self.pool)
         .await
         .map_err(failed())?;
-        let mut by_transfer: HashMap<i64, HashMap<String, bool>> = HashMap::new();
+        let mut by_transfer: HashMap<RemoteId, HashMap<String, bool>> = HashMap::new();
         for row in files {
             by_transfer
                 .entry(row.get("transfer_id"))
@@ -158,16 +166,17 @@ impl<'a> ChoicesRepository<'a> {
     }
 
     /// Forget a transfer's choice; `true` when it had one
-    pub async fn remove(&self, transfer_id: i64) -> DbResult<bool> {
+    pub async fn remove(&self, transfer_id: impl Into<RemoteId>) -> DbResult<bool> {
+        let transfer_id: RemoteId = transfer_id.into();
         let failed = || tracked(DbOp::Other, "Failed to remove transfer choice");
         let mut tx = self.pool.begin().await.map_err(failed())?;
         sqlx::query("DELETE FROM transfer_choice_files WHERE transfer_id = ?")
-            .bind(transfer_id)
+            .bind(&transfer_id)
             .execute(&mut *tx)
             .await
             .map_err(failed())?;
         let result = sqlx::query("DELETE FROM transfer_choices WHERE transfer_id = ?")
-            .bind(transfer_id)
+            .bind(&transfer_id)
             .execute(&mut *tx)
             .await
             .map_err(failed())?;
@@ -183,7 +192,7 @@ mod tests {
 
     fn choice(transfer_id: i64, others_wanted: bool, files: &[(&str, bool)]) -> Choice {
         Choice {
-            transfer_id,
+            transfer_id: transfer_id.into(),
             root_file_id: None,
             others_wanted,
             pending: false,
@@ -217,7 +226,7 @@ mod tests {
         let second = choice(7, true, &[("S1/e02.mkv", true)]);
         repo.set(&second).await.unwrap();
         let stored = repo.get(7).await.unwrap().unwrap();
-        assert_eq!(stored.root_file_id, Some(70));
+        assert_eq!(stored.root_file_id, Some(70.into()));
         assert!(stored.others_wanted);
         assert_eq!(stored.files, second.files);
 

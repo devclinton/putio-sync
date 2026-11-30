@@ -5,7 +5,7 @@
 
 use crate::client::PutioApiClient;
 use crate::models::FileEntry;
-use crate::provider::Provider;
+use crate::provider::{Provider, RemoteId};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use serde::Serialize;
 use std::collections::VecDeque;
@@ -15,10 +15,10 @@ use tracing::warn;
 /// One file or folder found by [`PutioApiClient::walk_files`]
 #[derive(Debug, Clone, Serialize)]
 pub struct WalkedFile {
-    pub id: i64,
+    pub id: RemoteId,
     pub name: String,
     pub size: i64,
-    pub parent_id: i64,
+    pub parent_id: RemoteId,
     /// Path from the root, starting with `/`
     pub path: String,
     pub is_folder: bool,
@@ -38,7 +38,7 @@ pub struct WalkedFile {
 /// A folder that could not be listed
 #[derive(Debug, Clone, Serialize)]
 pub struct WalkError {
-    pub folder_id: i64,
+    pub folder_id: RemoteId,
     pub path: String,
     pub error: String,
 }
@@ -58,7 +58,7 @@ fn extension(name: &str) -> Option<String> {
     (!stem.is_empty() && !ext.is_empty()).then(|| ext.to_ascii_lowercase())
 }
 
-fn walked(entry: FileEntry, parent_id: i64, parent_path: &str) -> WalkedFile {
+fn walked(entry: FileEntry, parent_id: RemoteId, parent_path: &str) -> WalkedFile {
     WalkedFile {
         path: format!("{}/{}", parent_path, entry.name),
         extension: if entry.is_folder {
@@ -88,7 +88,7 @@ impl PutioApiClient {
     /// List `root_id` and, when it is a folder, everything under it (feature 042's check
     /// on Put.io). Paths start at the root's name: `/Show.S01E03/Show.S01E03.mkv`.
     pub async fn walk_tree(&self, root_id: i64, concurrency: usize, deadline: Instant) -> FileWalk {
-        walk_tree(self, root_id, concurrency, deadline).await
+        walk_tree(self, root_id.into(), concurrency, deadline).await
     }
 }
 
@@ -98,19 +98,19 @@ pub async fn walk_files(
     concurrency: usize,
     deadline: Instant,
 ) -> FileWalk {
-    let start = VecDeque::from([(0, String::new())]);
+    let start = VecDeque::from([(RemoteId::from(0), String::new())]);
     walk_from(provider, start, FileWalk::default(), concurrency, deadline).await
 }
 
 /// [`PutioApiClient::walk_tree`] for any provider
 pub async fn walk_tree(
     provider: &dyn Provider,
-    root_id: i64,
+    root_id: RemoteId,
     concurrency: usize,
     deadline: Instant,
 ) -> FileWalk {
     let mut walk = FileWalk::default();
-    let details = tokio::time::timeout_at(deadline, provider.file(root_id.into())).await;
+    let details = tokio::time::timeout_at(deadline, provider.file(root_id.clone())).await;
     let root = match details {
         Ok(Ok(file)) => file,
         Ok(Err(e)) => {
@@ -123,10 +123,10 @@ pub async fn walk_tree(
         }
         Err(_) => return walk,
     };
-    let parent_id = root.parent_id.unwrap_or(0);
+    let parent_id = root.parent_id.clone().unwrap_or_else(|| 0.into());
     let root = walked(root, parent_id, "");
     let start = if root.is_folder {
-        VecDeque::from([(root.id, root.path.clone())])
+        VecDeque::from([(root.id.clone(), root.path.clone())])
     } else {
         VecDeque::new()
     };
@@ -136,7 +136,7 @@ pub async fn walk_tree(
 
 async fn walk_from(
     provider: &dyn Provider,
-    mut pending: VecDeque<(i64, String)>,
+    mut pending: VecDeque<(RemoteId, String)>,
     mut walk: FileWalk,
     concurrency: usize,
     deadline: Instant,
@@ -150,7 +150,10 @@ async fn walk_from(
             let Some((id, path)) = pending.pop_front() else {
                 break;
             };
-            in_flight.push(async move { (id, path, provider.list_files(id.into()).await) });
+            in_flight.push(async move {
+                let listing = provider.list_files(id.clone()).await;
+                (id, path, listing)
+            });
         }
         if in_flight.is_empty() {
             break;
@@ -165,15 +168,15 @@ async fn walk_from(
             Ok(listing) => {
                 walk.folders_listed += 1;
                 for entry in listing.files {
-                    let file = walked(entry, id, &path);
+                    let file = walked(entry, id.clone(), &path);
                     if file.is_folder {
-                        pending.push_back((file.id, file.path.clone()));
+                        pending.push_back((file.id.clone(), file.path.clone()));
                     }
                     walk.files.push(file);
                 }
             }
             Err(e) => {
-                warn!(folder_id = id, path = %path, error = %e, "Doctor walk: failed to list folder");
+                warn!(folder_id = id.log(), path = %path, error = %e, "Doctor walk: failed to list folder");
                 walk.errors.push(WalkError {
                     folder_id: id,
                     path,

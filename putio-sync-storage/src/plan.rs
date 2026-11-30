@@ -3,6 +3,7 @@
 //! Pure: the service gathers the walk, the database rows and the transfers, and this
 //! module decides. Nothing here talks to Put.io or the disk except through `local_size`.
 
+use putio_sync_client::RemoteId;
 use putio_sync_client::WalkedFile;
 use serde::Serialize;
 use std::cmp::Ordering;
@@ -14,7 +15,7 @@ pub const MAX_PLAN_FILES: usize = 1000;
 /// A file the run may delete
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Candidate {
-    pub id: i64,
+    pub id: RemoteId,
     pub path: String,
     pub size: i64,
     /// Put.io `created_at`, the date the file was added
@@ -23,7 +24,7 @@ pub struct Candidate {
     /// Folder ids above the file, nearest first, without the root. The delete step checks
     /// each against the transfers again, as the planner did.
     #[serde(skip)]
-    pub ancestors: Vec<i64>,
+    pub ancestors: Vec<RemoteId>,
 }
 
 /// What the planner decides from
@@ -31,11 +32,11 @@ pub struct Inputs<'a> {
     /// The whole account, folders included
     pub files: &'a [WalkedFile],
     /// Completed downloads: file id → every `(size, local path)` recorded for it
-    pub completed: &'a HashMap<i64, Vec<(i64, String)>>,
+    pub completed: &'a HashMap<RemoteId, Vec<(i64, String)>>,
     /// Ids pending, downloading or paused in the queue
-    pub queued: &'a HashSet<i64>,
+    pub queued: &'a HashSet<RemoteId>,
     /// Folder and file ids of unfinished transfers (never the root)
-    pub unfinished: &'a HashSet<i64>,
+    pub unfinished: &'a HashSet<RemoteId>,
 }
 
 /// Bytes free at `target_percent` of `size`, rounded up
@@ -62,14 +63,14 @@ pub fn over_budget(size: i64, used: i64, percent: u8) -> i64 {
 }
 
 /// Ids whose own entry, or an ancestor's, is shared or belongs to an unfinished transfer
-fn protected(files: &[WalkedFile], unfinished: &HashSet<i64>) -> HashSet<i64> {
-    let by_id: HashMap<i64, &WalkedFile> = files.iter().map(|f| (f.id, f)).collect();
-    let mut memo: HashMap<i64, bool> = HashMap::new();
+fn protected(files: &[WalkedFile], unfinished: &HashSet<RemoteId>) -> HashSet<RemoteId> {
+    let by_id: HashMap<RemoteId, &WalkedFile> = files.iter().map(|f| (f.id.clone(), f)).collect();
+    let mut memo: HashMap<RemoteId, bool> = HashMap::new();
     let mut out = HashSet::new();
     for file in files {
         // Walk up until an answer is known, then fill it in on the way back
         let mut chain = Vec::new();
-        let mut id = file.id;
+        let mut id = file.id.clone();
         let answer = loop {
             if let Some(&known) = memo.get(&id) {
                 break known;
@@ -81,7 +82,7 @@ fn protected(files: &[WalkedFile], unfinished: &HashSet<i64>) -> HashSet<i64> {
                 Some(entry) if entry.is_shared => break true,
                 Some(entry) if entry.parent_id != id && chain.len() < 256 => {
                     chain.push(id);
-                    id = entry.parent_id;
+                    id = entry.parent_id.clone();
                 }
                 _ => break false,
             }
@@ -91,7 +92,7 @@ fn protected(files: &[WalkedFile], unfinished: &HashSet<i64>) -> HashSet<i64> {
             memo.insert(link, answer);
         }
         if answer {
-            out.insert(file.id);
+            out.insert(file.id.clone());
         }
     }
     out
@@ -102,14 +103,15 @@ fn protected(files: &[WalkedFile], unfinished: &HashSet<i64>) -> HashSet<i64> {
 /// `local_size` answers the size of a local file, or `None` when it is missing.
 pub fn eligible(inputs: &Inputs<'_>, local_size: impl Fn(&str) -> Option<u64>) -> Vec<Candidate> {
     let protected = protected(inputs.files, inputs.unfinished);
-    let by_id: HashMap<i64, &WalkedFile> = inputs.files.iter().map(|f| (f.id, f)).collect();
+    let by_id: HashMap<RemoteId, &WalkedFile> =
+        inputs.files.iter().map(|f| (f.id.clone(), f)).collect();
     let ancestors = |file: &WalkedFile| {
         let mut out = Vec::new();
-        let mut id = file.parent_id;
+        let mut id = file.parent_id.clone();
         while id != 0 && out.len() < 256 && !out.contains(&id) {
-            out.push(id);
+            out.push(id.clone());
             match by_id.get(&id) {
-                Some(entry) if entry.parent_id != id => id = entry.parent_id,
+                Some(entry) if entry.parent_id != id => id = entry.parent_id.clone(),
                 _ => break,
             }
         }
@@ -125,7 +127,7 @@ pub fn eligible(inputs: &Inputs<'_>, local_size: impl Fn(&str) -> Option<u64>) -
                 (*size == f.size && local_size(path) == Some(f.size as u64)).then(|| path.clone())
             })?;
             Some(Candidate {
-                id: f.id,
+                id: f.id.clone(),
                 path: f.path.clone(),
                 size: f.size,
                 created_at: f.created_at.clone(),
@@ -178,10 +180,10 @@ mod tests {
         created: Option<&str>,
     ) -> WalkedFile {
         WalkedFile {
-            id,
+            id: id.into(),
             name: format!("f{id}"),
             size,
-            parent_id,
+            parent_id: parent_id.into(),
             path: format!("/f{id}"),
             is_folder: folder,
             extension: None,
@@ -193,9 +195,9 @@ mod tests {
 
     struct Fixture {
         files: Vec<WalkedFile>,
-        completed: HashMap<i64, Vec<(i64, String)>>,
-        queued: HashSet<i64>,
-        unfinished: HashSet<i64>,
+        completed: HashMap<RemoteId, Vec<(i64, String)>>,
+        queued: HashSet<RemoteId>,
+        unfinished: HashSet<RemoteId>,
         local: HashMap<String, u64>,
     }
 
@@ -217,7 +219,8 @@ mod tests {
             f
         }
 
-        fn downloaded(&mut self, id: i64, size: i64) {
+        fn downloaded(&mut self, id: impl Into<RemoteId>, size: i64) {
+            let id: RemoteId = id.into();
             let path = format!("/data/{id}");
             self.completed.insert(id, vec![(size, path.clone())]);
             self.local.insert(path, size as u64);
@@ -232,7 +235,7 @@ mod tests {
             };
             eligible(&inputs, |p| self.local.get(p).copied())
                 .iter()
-                .map(|c| c.id)
+                .filter_map(|c| c.id.number())
                 .collect()
         }
     }
@@ -257,10 +260,10 @@ mod tests {
             walked(4, 0, 10, false, Some("2026-01-04T00:00:00")),
             walked(5, 0, 10, false, Some("2026-01-05T00:00:00")),
         ]);
-        fx.completed.remove(&2); // never downloaded
+        fx.completed.remove(&2.into()); // never downloaded
         fx.local.remove("/data/3"); // local copy gone
         fx.local.insert("/data/4".into(), 9); // local copy truncated
-        fx.completed.insert(5, vec![(11, "/data/5".into())]); // Put.io size changed
+        fx.completed.insert(5.into(), vec![(11, "/data/5".into())]); // Put.io size changed
         assert_eq!(fx.ids(), vec![1]);
     }
 
@@ -271,7 +274,7 @@ mod tests {
             walked(1, 0, 10, false, Some("2026-01-01T00:00:00")),
             walked(2, 0, 50, false, Some("2025-01-01T00:00:00")),
         ]);
-        fx.completed.remove(&2);
+        fx.completed.remove(&2.into());
         fx.local.remove("/data/2");
         assert_eq!(fx.ids(), vec![1]);
     }
@@ -291,7 +294,7 @@ mod tests {
             unfinished: &fx.unfinished,
         };
         let mut c = eligible(&inputs, |p| fx.local.get(p).copied());
-        c.sort_by_key(|c| c.id);
+        c.sort_by_key(|c| c.id.clone());
         assert_eq!(c[0].ancestors, vec![31, 30]);
         assert!(c[1].ancestors.is_empty(), "the root is not listed");
     }
@@ -300,7 +303,7 @@ mod tests {
     fn any_matching_record_counts() {
         let mut fx = Fixture::new(vec![walked(1, 0, 10, false, None)]);
         fx.completed
-            .insert(1, vec![(10, "/gone".into()), (10, "/data/1".into())]);
+            .insert(1.into(), vec![(10, "/gone".into()), (10, "/data/1".into())]);
         let inputs = Inputs {
             files: &fx.files,
             completed: &fx.completed,
@@ -328,9 +331,9 @@ mod tests {
             walked(5, 0, 0, true, None),    // a folder is never eligible
             shared_file,
         ]);
-        fx.unfinished.insert(20);
-        fx.unfinished.insert(0); // the root is never protected as a whole
-        fx.queued.insert(3);
+        fx.unfinished.insert(20.into());
+        fx.unfinished.insert(0.into()); // the root is never protected as a whole
+        fx.queued.insert(3.into());
         assert_eq!(fx.ids(), vec![4]);
     }
 
@@ -348,7 +351,7 @@ mod tests {
 
     fn cand(id: i64, size: i64) -> Candidate {
         Candidate {
-            id,
+            id: id.into(),
             path: String::new(),
             size,
             created_at: None,
@@ -360,7 +363,10 @@ mod tests {
     #[test]
     fn select_stops_once_needed_is_reached() {
         let (files, total) = select(vec![cand(1, 5), cand(2, 5), cand(3, 5)], 8);
-        assert_eq!(files.iter().map(|c| c.id).collect::<Vec<_>>(), vec![1, 2]);
+        assert_eq!(
+            files.iter().map(|c| c.id.clone()).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
         assert_eq!(total, 10);
         let (files, total) = select(vec![cand(1, 5)], 0);
         assert!(files.is_empty());

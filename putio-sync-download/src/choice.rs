@@ -4,6 +4,7 @@
 //! so the picker, a `.torrent` preview and the sync all name a file the same way. Pure,
 //! so it is tested without Put.io.
 
+use putio_sync_client::RemoteId;
 use putio_sync_db::Choice;
 use std::collections::HashMap;
 
@@ -13,22 +14,27 @@ pub const REASON: &str = "Left out by your choice";
 /// One listed Put.io item: its parent and its sanitised name
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Node {
-    pub parent: Option<i64>,
+    pub parent: Option<RemoteId>,
     pub name: String,
 }
 
 /// Listed Put.io items by id
-pub type Nodes = HashMap<i64, Node>;
+pub type Nodes = HashMap<RemoteId, Node>;
 
 /// The path of `file_id` under the nearest ancestor (or itself) that `is_root` accepts,
 /// with that root's id. A transfer that is one file has the file's name as its path.
-pub fn locate(file_id: i64, nodes: &Nodes, is_root: impl Fn(i64) -> bool) -> Option<(i64, String)> {
+pub fn locate(
+    file_id: impl Into<RemoteId>,
+    nodes: &Nodes,
+    is_root: impl Fn(&RemoteId) -> bool,
+) -> Option<(RemoteId, String)> {
+    let file_id: RemoteId = file_id.into();
     // Guards against a parent cycle in a malformed listing
     const MAX_DEPTH: usize = 64;
     let mut segments: Vec<&str> = Vec::new();
     let mut current = file_id;
     for _ in 0..MAX_DEPTH {
-        if is_root(current) {
+        if is_root(&current) {
             if segments.is_empty() {
                 segments.push(&nodes.get(&current)?.name);
             }
@@ -37,7 +43,7 @@ pub fn locate(file_id: i64, nodes: &Nodes, is_root: impl Fn(i64) -> bool) -> Opt
         }
         let node = nodes.get(&current)?;
         segments.push(&node.name);
-        current = node.parent?;
+        current = node.parent.clone()?;
     }
     None
 }
@@ -45,7 +51,7 @@ pub fn locate(file_id: i64, nodes: &Nodes, is_root: impl Fn(i64) -> bool) -> Opt
 /// The choices a sync pass applies, looked up by the root item of each
 #[derive(Debug, Clone, Default)]
 pub struct Choices {
-    by_root: HashMap<i64, Choice>,
+    by_root: HashMap<RemoteId, Choice>,
 }
 
 impl Choices {
@@ -54,7 +60,7 @@ impl Choices {
         Self {
             by_root: choices
                 .into_iter()
-                .filter_map(|c| Some((c.root_file_id?, c)))
+                .filter_map(|c| Some((c.root_file_id.clone()?, c)))
                 .collect(),
         }
     }
@@ -65,11 +71,12 @@ impl Choices {
 
     /// Whether the choice `file_id` falls under wants it; `None` when it falls under
     /// none, so the folder rules decide
-    pub fn wanted(&self, file_id: i64, nodes: &Nodes) -> Option<bool> {
+    pub fn wanted(&self, file_id: impl Into<RemoteId>, nodes: &Nodes) -> Option<bool> {
+        let file_id: RemoteId = file_id.into();
         if self.by_root.is_empty() {
             return None;
         }
-        let (root, path) = locate(file_id, nodes, |id| self.by_root.contains_key(&id))?;
+        let (root, path) = locate(file_id, nodes, |id| self.by_root.contains_key(id))?;
         Some(self.by_root[&root].wants(&path))
     }
 }
@@ -109,9 +116,9 @@ mod tests {
             .iter()
             .map(|(id, parent, name)| {
                 (
-                    *id,
+                    RemoteId::from(*id),
                     Node {
-                        parent: *parent,
+                        parent: (*parent).map(Into::into),
                         name: name.to_string(),
                     },
                 )
@@ -121,8 +128,8 @@ mod tests {
 
     fn choice(root: Option<i64>, others_wanted: bool, files: &[(&str, bool)]) -> Choice {
         Choice {
-            transfer_id: 1,
-            root_file_id: root,
+            transfer_id: 1.into(),
+            root_file_id: root.map(Into::into),
             others_wanted,
             pending: false,
             files: files.iter().map(|(p, w)| (p.to_string(), *w)).collect(),
@@ -147,19 +154,19 @@ mod tests {
     fn a_path_is_relative_to_the_root_item() {
         let tree = tree();
         assert_eq!(
-            locate(12, &tree, |id| id == 10),
-            Some((10, "Season 1/e01.mkv".to_string()))
+            locate(12, &tree, |id| *id == 10),
+            Some((10.into(), "Season 1/e01.mkv".to_string()))
         );
         assert_eq!(
-            locate(14, &tree, |id| id == 10),
-            Some((10, "readme.txt".to_string()))
+            locate(14, &tree, |id| *id == 10),
+            Some((10.into(), "readme.txt".to_string()))
         );
         // A transfer that is one file
         assert_eq!(
-            locate(20, &tree, |id| id == 20),
-            Some((20, "film.mkv".to_string()))
+            locate(20, &tree, |id| *id == 20),
+            Some((20.into(), "film.mkv".to_string()))
         );
-        assert_eq!(locate(30, &tree, |id| id == 10), None);
+        assert_eq!(locate(30, &tree, |id| *id == 10), None);
     }
 
     #[test]

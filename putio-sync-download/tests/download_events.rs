@@ -14,7 +14,7 @@ const SIZE: usize = 2048;
 
 fn file(id: i64, name: &str, dir: &str, url: String) -> DownloadFile {
     DownloadFile {
-        file_id: id,
+        file_id: id.into(),
         filename: name.to_string(),
         relative_path: dir.to_string(),
         file_size: SIZE as u64,
@@ -32,8 +32,8 @@ async fn next_for(rx: &mut broadcast::Receiver<Arc<Event>>, file_id: i64) -> Opt
         loop {
             let event = rx.recv().await.ok()?;
             let id = match &event.payload {
-                Payload::DownloadFinished(d) => d.file_id,
-                Payload::DownloadFailed(d) => d.file_id,
+                Payload::DownloadFinished(d) => d.file_id.clone(),
+                Payload::DownloadFailed(d) => d.file_id.clone(),
                 _ => continue,
             };
             if id == file_id {

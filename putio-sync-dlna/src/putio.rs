@@ -81,14 +81,18 @@ pub struct PutioRoot {
     last_error: Mutex<Option<String>>,
 }
 
-fn entry_of(e: &putio_sync_client::models::FileEntry, fallback_parent: i64) -> PutioEntry {
-    PutioEntry {
-        id: e.id,
+/// `None` for an entry whose ids are not Put.io's numbers: this root shares Put.io only
+fn entry_of(e: &putio_sync_client::models::FileEntry, fallback_parent: i64) -> Option<PutioEntry> {
+    Some(PutioEntry {
+        id: e.id.number()?,
         name: e.name.clone(),
         is_folder: e.is_folder,
         size: e.size,
-        parent: e.parent_id.unwrap_or(fallback_parent),
-    }
+        parent: match &e.parent_id {
+            Some(parent) => parent.number()?,
+            None => fallback_parent,
+        },
+    })
 }
 
 /// Original files that already play as they are
@@ -177,8 +181,11 @@ impl PutioRoot {
             .map_err(|_| self.fail("listing a folder", &"timed out"))?
             .map_err(|e| self.fail("listing a folder", &e))?;
         self.ok();
-        let mut entries: Vec<PutioEntry> =
-            response.files.iter().map(|f| entry_of(f, folder)).collect();
+        let mut entries: Vec<PutioEntry> = response
+            .files
+            .iter()
+            .filter_map(|f| entry_of(f, folder))
+            .collect();
         entries.sort_by(|a, b| {
             b.is_folder
                 .cmp(&a.is_folder)
@@ -233,7 +240,8 @@ impl PutioRoot {
                 }
             })?;
         self.ok();
-        let entry = entry_of(&response.file, 0);
+        let entry = entry_of(&response.file, 0)
+            .ok_or_else(|| PutioError::Outside(format!("{id} was not found")))?;
         self.remember(std::slice::from_ref(&entry));
         Ok(entry)
     }

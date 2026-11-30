@@ -8,6 +8,7 @@
 
 use crate::checks::Ctx;
 use chrono::{DateTime, NaiveDateTime, Utc};
+use putio_sync_client::RemoteId;
 use putio_sync_client::{FileWalk, WalkedFile};
 use putio_sync_core::config::{ArrKind, ArrServer};
 use putio_sync_core::rules::{sanitize_name, Decision, Effective};
@@ -141,7 +142,7 @@ pub struct Row {
     /// Bytes
     pub size: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub file_id: Option<i64>,
+    pub file_id: Option<RemoteId>,
     /// Why, as a stable code the UI turns into words: `queue_failed`, `stopped`,
     /// `wrong_size`, `mismatch`, `missing`, `unreadable`, `gave_up`
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -287,7 +288,7 @@ pub struct ArrEntry {
     pub item: ArrItem,
     pub updated: i64,
     /// Put.io ids of the files it tracks
-    pub files: Vec<i64>,
+    pub files: Vec<RemoteId>,
 }
 
 /// Everything [`compare`] reads
@@ -305,15 +306,15 @@ pub struct Inputs<'a> {
     pub queue: Vec<QueueItem>,
     pub choices: Vec<Choice>,
     /// Files a rule, a filter or a filter plugin already refused
-    pub decided: HashSet<i64>,
+    pub decided: HashSet<RemoteId>,
     /// Files stream mode keeps on Put.io
-    pub streamed: HashSet<i64>,
+    pub streamed: HashSet<RemoteId>,
     /// Root items of transfers whose release check has not finished (feature 042)
-    pub gated: HashSet<i64>,
+    pub gated: HashSet<RemoteId>,
     /// Files whose Put.io delete waits for the pipeline (feature 025)
-    pub deferred: HashSet<i64>,
+    pub deferred: HashSet<RemoteId>,
     /// Files the storage free-up deleted from Put.io (feature 033)
-    pub freed: HashSet<i64>,
+    pub freed: HashSet<RemoteId>,
     pub problems: Vec<VerifyProblem>,
     pub arr: Vec<ArrEntry>,
     pub arr_servers: Vec<ArrServer>,
@@ -341,7 +342,8 @@ impl Rows {
     }
 }
 
-fn row(kind: Kind, file_id: i64, name: &str, path: String, size: i64) -> Row {
+fn row(kind: Kind, file_id: impl Into<RemoteId>, name: &str, path: String, size: i64) -> Row {
+    let file_id: RemoteId = file_id.into();
     Row {
         key: format!("{}:{}", kind.as_str(), file_id),
         kind,
@@ -359,13 +361,17 @@ fn row(kind: Kind, file_id: i64, name: &str, path: String, size: i64) -> Row {
 }
 
 /// The nearest ancestor of `id` (or `id`) for which `hit` answers
-fn ancestor<T>(id: i64, parents: &HashMap<i64, i64>, hit: impl Fn(i64) -> Option<T>) -> Option<T> {
+fn ancestor<T>(
+    id: &RemoteId,
+    parents: &HashMap<RemoteId, RemoteId>,
+    hit: impl Fn(&RemoteId) -> Option<T>,
+) -> Option<T> {
     let mut current = id;
     for _ in 0..MAX_DEPTH {
         if let Some(found) = hit(current) {
             return Some(found);
         }
-        current = *parents.get(&current)?;
+        current = parents.get(current)?;
     }
     None
 }
@@ -445,18 +451,29 @@ pub fn compare(input: Inputs<'_>, local: impl Fn(&Path) -> Local) -> Library {
     let mut out = Rows::default();
     let (mut files, mut in_sync, mut in_progress, mut excluded) = (0_u64, 0_u64, 0_u64, 0_u64);
 
-    let parents: HashMap<i64, i64> = walk.files.iter().map(|f| (f.id, f.parent_id)).collect();
-    let on_putio: HashSet<i64> = walk
+    let parents: HashMap<RemoteId, RemoteId> = walk
+        .files
+        .iter()
+        .map(|f| (f.id.clone(), f.parent_id.clone()))
+        .collect();
+    let on_putio: HashSet<RemoteId> = walk
         .files
         .iter()
         .filter(|f| !f.is_folder)
-        .map(|f| f.id)
+        .map(|f| f.id.clone())
         .collect();
-    let completed: HashMap<i64, &Download> =
-        input.completed.iter().map(|d| (d.file_id, d)).collect();
-    let unfinished: HashMap<i64, &Download> =
-        input.unfinished.iter().map(|d| (d.file_id, d)).collect();
-    let queue: HashMap<i64, &QueueItem> = input.queue.iter().map(|q| (q.file_id, q)).collect();
+    let completed: HashMap<RemoteId, &Download> = input
+        .completed
+        .iter()
+        .map(|d| (d.file_id.clone(), d))
+        .collect();
+    let unfinished: HashMap<RemoteId, &Download> = input
+        .unfinished
+        .iter()
+        .map(|d| (d.file_id.clone(), d))
+        .collect();
+    let queue: HashMap<RemoteId, &QueueItem> =
+        input.queue.iter().map(|q| (q.file_id.clone(), q)).collect();
     let choices = Choices::new(input.choices);
     let nodes: Nodes = if choices.is_empty() {
         Nodes::new()
@@ -465,35 +482,35 @@ pub fn compare(input: Inputs<'_>, local: impl Fn(&Path) -> Local) -> Library {
             .iter()
             .map(|f| {
                 let node = Node {
-                    parent: Some(f.parent_id),
+                    parent: Some(f.parent_id.clone()),
                     name: sanitize_name(&f.name),
                 };
-                (f.id, node)
+                (f.id.clone(), node)
             })
             .collect()
     };
     // Shared folders and what is under them are never offered for deletion
-    let shared: HashSet<i64> = walk
+    let shared: HashSet<RemoteId> = walk
         .files
         .iter()
         .filter(|f| f.is_shared)
-        .map(|f| f.id)
+        .map(|f| f.id.clone())
         .collect();
     // Files an *arr item tracks, by root item and by file
-    let mut arr_roots: HashMap<i64, ArrState> = HashMap::new();
-    let mut arr_files: HashMap<i64, ArrState> = HashMap::new();
+    let mut arr_roots: HashMap<RemoteId, ArrState> = HashMap::new();
+    let mut arr_files: HashMap<RemoteId, ArrState> = HashMap::new();
     for entry in &input.arr {
-        if let Some(root) = entry.item.file_id {
+        if let Some(root) = entry.item.file_id.clone() {
             arr_roots.insert(root, entry.item.state);
         }
         for id in &entry.files {
-            arr_files.insert(*id, entry.item.state);
+            arr_files.insert((*id).clone(), entry.item.state);
         }
     }
     // A problem a newer check or a queued re-download has not dealt with, newest first
-    let mut problems: HashMap<i64, &VerifyProblem> = HashMap::new();
+    let mut problems: HashMap<RemoteId, &VerifyProblem> = HashMap::new();
     for problem in &input.problems {
-        problems.entry(problem.file_id).or_insert(problem);
+        problems.entry(problem.file_id.clone()).or_insert(problem);
     }
     let mut folders: HashMap<String, Effective> = HashMap::new();
 
@@ -509,7 +526,13 @@ pub fn compare(input: Inputs<'_>, local: impl Fn(&Path) -> Local) -> Library {
                 continue;
             }
             Some("failed") => {
-                let mut r = row(Kind::Incomplete, file.id, &file.name, putio_path, file.size);
+                let mut r = row(
+                    Kind::Incomplete,
+                    file.id.clone(),
+                    &file.name,
+                    putio_path,
+                    file.size,
+                );
                 r.reason = Some("queue_failed");
                 r.fix = Some(Fix::Requeue);
                 out.push(r);
@@ -520,7 +543,7 @@ pub fn compare(input: Inputs<'_>, local: impl Fn(&Path) -> Local) -> Library {
         let arr = arr_files
             .get(&file.id)
             .copied()
-            .or_else(|| ancestor(file.id, &parents, |id| arr_roots.get(&id).copied()));
+            .or_else(|| ancestor(&file.id, &parents, |id| arr_roots.get(id).copied()));
 
         if let Some(done) = completed.get(&file.id) {
             let path = PathBuf::from(&done.local_path);
@@ -537,7 +560,7 @@ pub fn compare(input: Inputs<'_>, local: impl Fn(&Path) -> Local) -> Library {
                 if let Some(reason) = reason {
                     let mut r = row(
                         Kind::FailedCheck,
-                        file.id,
+                        file.id.clone(),
                         &file.name,
                         putio_path,
                         file.size,
@@ -551,7 +574,13 @@ pub fn compare(input: Inputs<'_>, local: impl Fn(&Path) -> Local) -> Library {
             }
             if let Local::File(len) = on_disk {
                 if done.file_size >= 0 && len != done.file_size as u64 {
-                    let mut r = row(Kind::Incomplete, file.id, &file.name, putio_path, file.size);
+                    let mut r = row(
+                        Kind::Incomplete,
+                        file.id.clone(),
+                        &file.name,
+                        putio_path,
+                        file.size,
+                    );
                     r.reason = Some("wrong_size");
                     r.fix = Some(Fix::Requeue);
                     r.local_path = Some(path);
@@ -566,7 +595,7 @@ pub fn compare(input: Inputs<'_>, local: impl Fn(&Path) -> Local) -> Library {
             let leftover = rules.delete_after_download.value
                 && arr.is_none()
                 && !file.is_shared
-                && ancestor(file.id, &parents, |id| shared.contains(&id).then_some(())).is_none()
+                && ancestor(&file.id, &parents, |id| shared.contains(id).then_some(())).is_none()
                 && !input.streamed.contains(&file.id)
                 && !input.deferred.contains(&file.id)
                 && old_enough
@@ -575,7 +604,7 @@ pub fn compare(input: Inputs<'_>, local: impl Fn(&Path) -> Local) -> Library {
             if leftover {
                 let mut r = row(
                     Kind::LeftOnPutio,
-                    file.id,
+                    file.id.clone(),
                     &file.name,
                     putio_path,
                     file.size,
@@ -592,8 +621,8 @@ pub fn compare(input: Inputs<'_>, local: impl Fn(&Path) -> Local) -> Library {
             in_sync += 1;
             continue;
         }
-        if ancestor(file.id, &parents, |id| {
-            input.gated.contains(&id).then_some(())
+        if ancestor(&file.id, &parents, |id| {
+            input.gated.contains(id).then_some(())
         })
         .is_some()
         {
@@ -612,7 +641,7 @@ pub fn compare(input: Inputs<'_>, local: impl Fn(&Path) -> Local) -> Library {
             }
             None => {}
         }
-        let chosen = choices.wanted(file.id, &nodes);
+        let chosen = choices.wanted(file.id.clone(), &nodes);
         if chosen == Some(false)
             || input.decided.contains(&file.id)
             || input.streamed.contains(&file.id)
@@ -646,7 +675,13 @@ pub fn compare(input: Inputs<'_>, local: impl Fn(&Path) -> Local) -> Library {
             _ => {}
         }
         if unfinished.contains_key(&file.id) {
-            let mut r = row(Kind::Incomplete, file.id, &file.name, putio_path, file.size);
+            let mut r = row(
+                Kind::Incomplete,
+                file.id.clone(),
+                &file.name,
+                putio_path,
+                file.size,
+            );
             r.reason = Some("stopped");
             r.fix = Some(Fix::Download);
             out.push(r);
@@ -654,7 +689,7 @@ pub fn compare(input: Inputs<'_>, local: impl Fn(&Path) -> Local) -> Library {
         }
         let mut r = row(
             Kind::NotDownloaded,
-            file.id,
+            file.id.clone(),
             &file.name,
             putio_path,
             file.size,
@@ -686,7 +721,7 @@ pub fn compare(input: Inputs<'_>, local: impl Fn(&Path) -> Local) -> Library {
             }
             let mut r = row(
                 Kind::GoneFromPutio,
-                done.file_id,
+                done.file_id.clone(),
                 &done.filename,
                 done.local_path.clone(),
                 done.file_size,
@@ -716,7 +751,7 @@ pub fn compare(input: Inputs<'_>, local: impl Fn(&Path) -> Local) -> Library {
             name: item.name.clone(),
             path: path.to_string_lossy().into_owned(),
             size: item.total_size,
-            file_id: item.file_id,
+            file_id: item.file_id.clone(),
             reason: None,
             fix: server.map(|_| Fix::OpenArr),
             url: server.map(|s| format!("{}/activity/queue", s.url.trim_end_matches('/'))),
@@ -803,7 +838,7 @@ pub(crate) async fn build(ctx: &Ctx, walk: &FileWalk) -> Result<Library, String>
         .open_problems(READ_LIMIT)
         .await
         .map_err(|e| fail("the verify problems", &e))?;
-    let pending_checks: HashSet<i64> = match db.releases().has_pending().await {
+    let pending_checks: HashSet<RemoteId> = match db.releases().has_pending().await {
         Ok(true) => db
             .releases()
             .pending_transfer_ids()
@@ -824,17 +859,17 @@ pub(crate) async fn build(ctx: &Ctx, walk: &FileWalk) -> Result<Library, String>
             .await
             .map_err(|e| format!("Could not list the transfers: {e}"))?;
         for transfer in transfers {
-            let Some(root) = transfer.file_id else {
+            let Some(root) = transfer.file_id.clone() else {
                 continue;
             };
             if pending_checks.contains(&transfer.id) {
-                gated.insert(root);
+                gated.insert(root.clone());
             }
             for choice in choices
                 .iter_mut()
                 .filter(|c| c.transfer_id == transfer.id && c.root_file_id.is_none())
             {
-                choice.root_file_id = Some(root);
+                choice.root_file_id = Some(root.clone());
             }
         }
     }

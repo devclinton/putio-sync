@@ -1,7 +1,7 @@
 //! Queue command implementation
 
 use anyhow::{Context, Result};
-use putio_sync_client::PutioApiClient;
+use putio_sync_client::{PutioApiClient, RemoteId};
 use putio_sync_core::config::{AuthMethod, Config};
 use putio_sync_core::filter::FileFilter;
 use putio_sync_core::t;
@@ -138,11 +138,11 @@ pub async fn execute_add(
             continue;
         }
 
-        let download_url = client.get_download_url(file.id);
+        let download_url = client.get_download_url(file.id.putio()?);
 
         queue_repo
             .add(
-                file.id,
+                file.id.clone(),
                 &file.name,
                 file.size,
                 &download_url,
@@ -166,7 +166,7 @@ pub async fn execute_add(
 }
 
 /// Execute queue pause subcommand
-pub async fn execute_pause(file_ids: Vec<i64>, config_path: Option<PathBuf>) -> Result<()> {
+pub async fn execute_pause(file_ids: Vec<RemoteId>, config_path: Option<PathBuf>) -> Result<()> {
     info!("Starting queue pause command");
 
     let config = load_config(config_path.clone())?;
@@ -189,7 +189,7 @@ pub async fn execute_pause(file_ids: Vec<i64>, config_path: Option<PathBuf>) -> 
         let mut paused = 0;
         for file_id in file_ids {
             queue_repo
-                .update_status(file_id, QueueStatus::Paused)
+                .update_status(file_id.clone(), QueueStatus::Paused)
                 .await
                 .with_context(|| format!("Failed to pause file {}", file_id))?;
             paused += 1;
@@ -203,7 +203,7 @@ pub async fn execute_pause(file_ids: Vec<i64>, config_path: Option<PathBuf>) -> 
 }
 
 /// Execute queue resume subcommand
-pub async fn execute_resume(file_ids: Vec<i64>, config_path: Option<PathBuf>) -> Result<()> {
+pub async fn execute_resume(file_ids: Vec<RemoteId>, config_path: Option<PathBuf>) -> Result<()> {
     info!("Starting queue resume command");
 
     let config = load_config(config_path.clone())?;
@@ -223,7 +223,7 @@ pub async fn execute_resume(file_ids: Vec<i64>, config_path: Option<PathBuf>) ->
         let mut resumed = 0;
         for file_id in file_ids {
             queue_repo
-                .update_status(file_id, QueueStatus::Pending)
+                .update_status(file_id.clone(), QueueStatus::Pending)
                 .await
                 .with_context(|| format!("Failed to resume file {}", file_id))?;
             resumed += 1;
@@ -237,7 +237,7 @@ pub async fn execute_resume(file_ids: Vec<i64>, config_path: Option<PathBuf>) ->
 }
 
 /// Execute queue remove subcommand
-pub async fn execute_remove(file_ids: Vec<i64>, config_path: Option<PathBuf>) -> Result<()> {
+pub async fn execute_remove(file_ids: Vec<RemoteId>, config_path: Option<PathBuf>) -> Result<()> {
     info!("Starting queue remove command");
 
     if file_ids.is_empty() {
@@ -250,7 +250,7 @@ pub async fn execute_remove(file_ids: Vec<i64>, config_path: Option<PathBuf>) ->
 
     for file_id in &file_ids {
         queue_repo
-            .remove(*file_id)
+            .remove(file_id.clone())
             .await
             .with_context(|| format!("Failed to remove file {} from queue", file_id))?;
         println!("{}", t!("Removed file {0} from queue", file_id));
@@ -311,7 +311,7 @@ pub async fn execute_clear(yes: bool, config_path: Option<PathBuf>) -> Result<()
 
 /// Execute queue priority subcommand
 pub async fn execute_priority(
-    file_id: i64,
+    file_id: RemoteId,
     priority: i64,
     config_path: Option<PathBuf>,
 ) -> Result<()> {
@@ -322,7 +322,7 @@ pub async fn execute_priority(
     let queue_repo = db.queue();
 
     queue_repo
-        .update_priority(file_id, priority)
+        .update_priority(file_id.clone(), priority)
         .await
         .with_context(|| format!("Failed to update priority for file {}", file_id))?;
 

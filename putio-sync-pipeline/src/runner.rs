@@ -115,8 +115,8 @@ impl Pipeline {
                 // The pre-download steps are done: let the transfer go
                 if item.stage == Stage::PreDownload {
                     if let Some(id) = item.transfer_id {
-                        if let Err(e) = self.inner.db.holds().remove(id).await {
-                            tracing::warn!(transfer_id = id, error = %e, "Could not release the hold on the transfer");
+                        if let Err(e) = self.inner.db.holds().remove(id.clone()).await {
+                            tracing::warn!(transfer_id = id.log(), error = %e, "Could not release the hold on the transfer");
                         }
                     }
                     let _ = store
@@ -147,7 +147,7 @@ impl Pipeline {
                     line.sort_by_key(|s| (s.position, s.id));
                     line.first().map(|s| (*s).clone())
                 })
-                .filter(|s| due_ids.contains(&s.id))
+                .filter(|s| due_ids.contains(&(s.id)))
                 .collect();
             if next.is_empty() {
                 return;
@@ -471,11 +471,11 @@ impl Pipeline {
                     .await;
             }
         }
-        if let Some(id) = item.transfer_id {
+        if let Some(id) = item.transfer_id.clone() {
             if let Ok(queued) = self.inner.db.queue().get_for_transfer(id).await {
                 for q in queued {
-                    if let Err(e) = self.inner.db.queue().remove(q.file_id).await {
-                        tracing::warn!(file_id = q.file_id, error = %e, "Could not remove the file from the queue");
+                    if let Err(e) = self.inner.db.queue().remove(q.file_id.clone()).await {
+                        tracing::warn!(file_id = q.file_id.log(), error = %e, "Could not remove the file from the queue");
                     }
                 }
             }

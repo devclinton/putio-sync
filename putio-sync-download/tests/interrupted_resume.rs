@@ -104,7 +104,7 @@ async fn interrupted_download_is_requeued_and_resumes_from_partial_file() {
         .await
         .unwrap()
         .into_iter()
-        .map(|item| item.file_id)
+        .filter_map(|item| item.file_id.number())
         .collect();
     assert_eq!(left, vec![3, 2]);
 }

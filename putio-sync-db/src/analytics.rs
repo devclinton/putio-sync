@@ -1277,7 +1277,7 @@ mod tests {
             .record(
                 1,
                 &DownloadSource {
-                    transfer_id: Some(7),
+                    transfer_id: Some(7.into()),
                     source_type: Some(SourceType::Torrent),
                     tracker_host: Some("tracker.example.org".into()),
                     is_private: true,

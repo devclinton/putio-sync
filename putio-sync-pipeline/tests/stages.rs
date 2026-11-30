@@ -256,7 +256,7 @@ async fn two_branches_in_one_stage_run_at_the_same_time() {
                 category: None,
                 source: "sync".to_string(),
                 dir: String::new(),
-                transfer_id: Some(9),
+                transfer_id: Some(9.into()),
                 stage: PStage::PreProcessing,
                 state: ItemState::Running,
             },

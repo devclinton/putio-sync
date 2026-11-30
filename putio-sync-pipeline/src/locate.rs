@@ -1,6 +1,7 @@
 //! Where a finished item's files are (feature 038): its folder, category and file list,
 //! worked out from the downloads table and the files on disk.
 
+use putio_sync_client::RemoteId;
 use std::path::{Path, PathBuf};
 
 use putio_sync_db::Database;
@@ -13,7 +14,7 @@ pub struct ItemFile {
     pub relative_path: String,
     pub size: u64,
     /// The Put.io file id, when it is still where it was downloaded
-    pub putio_id: Option<i64>,
+    pub putio_id: Option<RemoteId>,
 }
 
 /// What `locate` found
@@ -26,30 +27,38 @@ pub struct Location {
 }
 
 /// The local paths of an item's completed files, by its key
-pub async fn local_paths(db: &Database, key: &str, retention_hours: u64) -> Vec<(i64, PathBuf)> {
-    let mut ids: Vec<i64> = Vec::new();
+pub async fn local_paths(
+    db: &Database,
+    key: &str,
+    retention_hours: u64,
+) -> Vec<(RemoteId, PathBuf)> {
+    let mut ids: Vec<RemoteId> = Vec::new();
     if let Some(id) = key
         .strip_prefix("transfer:")
-        .and_then(|s| s.parse::<i64>().ok())
+        .and_then(|s| s.parse::<RemoteId>().ok())
     {
-        if let Ok(files) = db.pipeline_files(&[id], retention_hours).await {
+        if let Ok(files) = db
+            .pipeline_files(std::slice::from_ref(&id), retention_hours)
+            .await
+        {
             ids = files
                 .iter()
                 .filter(|f| {
-                    f.transfer_id == Some(id) && f.state == putio_sync_db::pipeline::FileState::Done
+                    f.transfer_id.as_ref() == Some(&id)
+                        && f.state == putio_sync_db::pipeline::FileState::Done
                 })
-                .map(|f| f.file_id)
+                .map(|f| f.file_id.clone())
                 .collect();
         }
     } else if let Some(id) = key
         .strip_prefix("file:")
-        .and_then(|s| s.parse::<i64>().ok())
+        .and_then(|s| s.parse::<RemoteId>().ok())
     {
         ids.push(id);
     }
     let mut out = Vec::new();
     for id in ids {
-        if let Ok(Some(d)) = db.downloads().find_by_file_id(id).await {
+        if let Ok(Some(d)) = db.downloads().find_by_file_id(id.clone()).await {
             if d.status == "completed" && !d.local_path.is_empty() {
                 out.push((id, PathBuf::from(d.local_path)));
             }
@@ -108,12 +117,16 @@ fn common_parent(paths: &[PathBuf]) -> PathBuf {
 
 /// The files under `dir` (or `dir` itself when it is a file), with sizes. `ids` maps a
 /// local path to its Put.io id.
-pub fn list_files(dir: &Path, ids: &[(i64, PathBuf)]) -> Vec<ItemFile> {
+pub fn list_files(dir: &Path, ids: &[(RemoteId, PathBuf)]) -> Vec<ItemFile> {
     let mut out = Vec::new();
     let Ok(meta) = std::fs::metadata(dir) else {
         return out;
     };
-    let id_of = |p: &Path| ids.iter().find(|(_, path)| path == p).map(|(id, _)| *id);
+    let id_of = |p: &Path| {
+        ids.iter()
+            .find(|(_, path)| path == p)
+            .map(|(id, _)| id.clone())
+    };
     if meta.is_file() {
         out.push(ItemFile {
             relative_path: dir
@@ -155,6 +168,32 @@ pub fn list_files(dir: &Path, ids: &[(i64, PathBuf)]) -> Vec<ItemFile> {
 mod tests {
     use super::*;
 
+    /// What a hook reads (feature 069): a Put.io id is a number, as it was when ids were
+    /// `i64`; a text id is a string
+    #[test]
+    fn a_hook_reads_a_putio_id_as_a_number() {
+        let file = |putio_id: Option<RemoteId>| {
+            serde_json::to_string(&ItemFile {
+                relative_path: "a.mkv".into(),
+                size: 5,
+                putio_id,
+            })
+            .unwrap()
+        };
+        assert_eq!(
+            file(Some(7.into())),
+            r#"{"relative_path":"a.mkv","size":5,"putio_id":7}"#
+        );
+        assert_eq!(
+            file(None),
+            r#"{"relative_path":"a.mkv","size":5,"putio_id":null}"#
+        );
+        assert_eq!(
+            file(Some("rd:ABC".parse().unwrap())),
+            r#"{"relative_path":"a.mkv","size":5,"putio_id":"rd:ABC"}"#
+        );
+    }
+
     #[test]
     fn a_folder_item_is_the_component_named_like_it() {
         let target = Path::new("/data");
@@ -195,7 +234,7 @@ mod tests {
         std::fs::create_dir_all(tmp.path().join("Subs")).unwrap();
         std::fs::write(tmp.path().join("a.mkv"), b"12345").unwrap();
         std::fs::write(tmp.path().join("Subs/en.srt"), b"1").unwrap();
-        let ids = vec![(7, tmp.path().join("a.mkv"))];
+        let ids = vec![(7.into(), tmp.path().join("a.mkv"))];
         let files = list_files(tmp.path(), &ids);
         assert_eq!(files.len(), 2);
         assert_eq!(
@@ -203,7 +242,10 @@ mod tests {
             format!("Subs{}en.srt", std::path::MAIN_SEPARATOR)
         );
         assert_eq!(files[1].relative_path, "a.mkv");
-        assert_eq!((files[1].size, files[1].putio_id), (5, Some(7)));
+        assert_eq!(
+            (files[1].size, files[1].putio_id.clone()),
+            (5, Some(7.into()))
+        );
         let single = list_files(&tmp.path().join("a.mkv"), &ids);
         assert_eq!(single[0].relative_path, "a.mkv");
     }

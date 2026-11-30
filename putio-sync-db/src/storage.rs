@@ -2,6 +2,7 @@
 //! deleted, for the Put.io page's "Recent runs" list.
 
 use super::error::{tracked, DbResult};
+use putio_sync_client::RemoteId;
 use putio_sync_telemetry::DbOp;
 use serde::Serialize;
 use sqlx::{FromRow, SqlitePool};
@@ -9,7 +10,7 @@ use sqlx::{FromRow, SqlitePool};
 /// A file a run deleted, as it is recorded
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewRunFile {
-    pub file_id: i64,
+    pub file_id: RemoteId,
     pub path: String,
     pub size: i64,
     pub created_at: Option<String>,
@@ -19,7 +20,7 @@ pub struct NewRunFile {
 /// A recorded file of a run
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, FromRow)]
 pub struct StorageRunFile {
-    pub file_id: i64,
+    pub file_id: RemoteId,
     pub path: String,
     pub size: i64,
     pub created_at: Option<String>,
@@ -97,7 +98,7 @@ impl<'a> StorageRepository<'a> {
                 "INSERT INTO storage_run_files (run_id, file_id, path, size, created_at, local_path) VALUES (?, ?, ?, ?, ?, ?)",
             )
             .bind(id)
-            .bind(file.file_id)
+            .bind(&file.file_id)
             .bind(&file.path)
             .bind(file.size)
             .bind(&file.created_at)
@@ -220,7 +221,7 @@ mod tests {
 
     fn file(id: i64, size: i64) -> NewRunFile {
         NewRunFile {
-            file_id: id,
+            file_id: id.into(),
             path: format!("/Movies/{id}.mkv"),
             size,
             created_at: Some("2026-01-01T00:00:00".to_string()),
@@ -254,7 +255,11 @@ mod tests {
         assert_eq!(runs[1].files, 2);
         assert_eq!(runs[1].bytes, 15);
         assert_eq!(runs[1].free_after, Some(100));
-        let ids: Vec<i64> = runs[1].deleted.iter().map(|f| f.file_id).collect();
+        let ids: Vec<i64> = runs[1]
+            .deleted
+            .iter()
+            .filter_map(|f| f.file_id.number())
+            .collect();
         assert_eq!(ids, vec![1, 2]);
         assert_eq!(runs[1].deleted[0].local_path, "/data/1.mkv");
         assert!(!runs[1].finished_at.is_empty());

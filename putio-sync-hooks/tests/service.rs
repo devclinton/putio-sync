@@ -174,7 +174,7 @@ async fn a_full_queue_drops_the_oldest() {
     service.start();
     let failed = || {
         Payload::DownloadFailed(events::DownloadFailed {
-            file_id: 1,
+            file_id: 1.into(),
             name: "a".to_string(),
             relative_path: "a".to_string(),
             size_bytes: 1,

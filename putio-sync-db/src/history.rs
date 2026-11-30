@@ -2,6 +2,7 @@
 
 use super::error::{tracked, DbResult};
 use super::models::{DownloadHistory, HistoryAction};
+use putio_sync_client::RemoteId;
 use putio_sync_telemetry::DbOp;
 use sqlx::SqlitePool;
 use tracing::debug;
@@ -55,13 +56,14 @@ impl<'a> HistoryRepository<'a> {
     /// * `average_speed` - Optional average speed in bytes/sec (for downloads)
     pub async fn insert(
         &self,
-        file_id: i64,
+        file_id: impl Into<RemoteId>,
         filename: &str,
         file_size: i64,
         action: HistoryAction,
         duration_seconds: Option<i64>,
         average_speed: Option<i64>,
     ) -> DbResult<i64> {
+        let file_id: RemoteId = file_id.into();
         // Extract file extension (normalized to lowercase)
         let extension = std::path::Path::new(filename)
             .extension()
@@ -79,7 +81,7 @@ impl<'a> HistoryRepository<'a> {
             VALUES (?, ?, ?, ?, ?, ?, ?)
             "#,
         )
-        .bind(file_id)
+        .bind(&file_id)
         .bind(filename)
         .bind(file_size)
         .bind(extension)
@@ -128,13 +130,14 @@ impl<'a> HistoryRepository<'a> {
     /// tests and the mock UI with history spread over time (feature 006, R10).
     pub async fn insert_download_at(
         &self,
-        file_id: i64,
+        file_id: impl Into<RemoteId>,
         filename: &str,
         file_size: i64,
         duration_seconds: Option<i64>,
         average_speed: Option<i64>,
         timestamp: chrono::DateTime<chrono::Utc>,
     ) -> DbResult<i64> {
+        let file_id: RemoteId = file_id.into();
         let extension = std::path::Path::new(filename)
             .extension()
             .and_then(|ext| ext.to_str())
@@ -146,7 +149,7 @@ impl<'a> HistoryRepository<'a> {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             "#,
         )
-        .bind(file_id)
+        .bind(&file_id)
         .bind(filename)
         .bind(file_size)
         .bind(extension)
@@ -206,11 +209,15 @@ impl<'a> HistoryRepository<'a> {
     }
 
     /// The latest history row of a Put.io file
-    pub async fn latest_for_file(&self, file_id: i64) -> DbResult<Option<DownloadHistory>> {
+    pub async fn latest_for_file(
+        &self,
+        file_id: impl Into<RemoteId>,
+    ) -> DbResult<Option<DownloadHistory>> {
+        let file_id: RemoteId = file_id.into();
         sqlx::query_as::<_, DownloadHistory>(
             "SELECT * FROM download_history WHERE file_id = ? ORDER BY timestamp DESC, id DESC LIMIT 1",
         )
-        .bind(file_id)
+        .bind(&file_id)
         .fetch_optional(self.pool)
         .await
         .map_err(tracked(DbOp::History, "Failed to get history row"))

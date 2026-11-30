@@ -134,8 +134,8 @@ fn choice(
     files: &[(&str, bool)],
 ) -> Choice {
     Choice {
-        transfer_id,
-        root_file_id: root,
+        transfer_id: transfer_id.into(),
+        root_file_id: root.map(Into::into),
         others_wanted,
         pending: false,
         files: files.iter().map(|(p, w)| (p.to_string(), *w)).collect(),
@@ -149,7 +149,7 @@ async fn queued(db: &Database) -> Vec<i64> {
         .await
         .unwrap()
         .into_iter()
-        .map(|item| item.file_id)
+        .filter_map(|item| item.file_id.number())
         .collect();
     ids.sort();
     ids
@@ -175,7 +175,10 @@ async fn a_choice_wins_over_the_rules_for_its_transfer_only() {
     assert_eq!(stats.files_deleted, 0);
 
     let decisions = db.rule_decisions().recent(10).await.unwrap();
-    let mut left: Vec<i64> = decisions.iter().map(|d| d.file_id).collect();
+    let mut left: Vec<i64> = decisions
+        .iter()
+        .filter_map(|d| d.file_id.number())
+        .collect();
     left.sort();
     assert_eq!(left, vec![12, 22]);
     assert!(decisions
@@ -226,7 +229,12 @@ async fn a_choice_made_early_is_matched_when_the_files_exist() {
     let stored = db.choices().all().await.unwrap();
     let ids: Vec<(i64, Option<i64>)> = stored
         .iter()
-        .map(|c| (c.transfer_id, c.root_file_id))
+        .map(|c| {
+            (
+                c.transfer_id.number().unwrap(),
+                c.root_file_id.as_ref().and_then(|id| id.number()),
+            )
+        })
         .collect();
     assert_eq!(ids, vec![(5, Some(30)), (6, None)], "7 is not on Put.io");
 }
@@ -251,11 +259,11 @@ async fn saving_a_choice_applies_it_to_the_queue() {
     let (_server, _dir, db, manager) = setup(vec![], vec![transfer(7, Some(10))]).await;
     let listed = manager.transfer_files(7).await.unwrap();
     assert_eq!(listed.name, "T7");
-    assert_eq!(listed.root_file_id, Some(10));
+    assert_eq!(listed.root_file_id, Some(10.into()));
     let paths: Vec<(i64, &str)> = listed
         .files
         .iter()
-        .map(|f| (f.file_id, f.path.as_str()))
+        .map(|f| (f.file_id.number().unwrap(), f.path.as_str()))
         .collect();
     assert_eq!(
         paths,
@@ -277,7 +285,7 @@ async fn saving_a_choice_applies_it_to_the_queue() {
     assert_eq!(removed, 1);
     assert_eq!(
         db.choices().get(7).await.unwrap().unwrap().root_file_id,
-        Some(10)
+        Some(10.into())
     );
     // Saving asks for a sync, which runs on its own task
     settle(&db, &[11, 21, 22, 31, 32], 1).await;

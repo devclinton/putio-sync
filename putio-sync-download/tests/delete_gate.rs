@@ -14,7 +14,12 @@ const SIZE: usize = 2048;
 struct Defer(Option<&'static str>);
 
 impl RemoteDeleteGate for Defer {
-    fn defer<'a>(&'a self, _: i64, _: &'a str, _: &'a str) -> DeferFuture<'a> {
+    fn defer<'a>(
+        &'a self,
+        _: putio_sync_client::RemoteId,
+        _: &'a str,
+        _: &'a str,
+    ) -> DeferFuture<'a> {
         let key = self.0.map(str::to_string);
         Box::pin(async move { key })
     }
@@ -94,8 +99,8 @@ async fn a_gate_answer_holds_the_delete_and_records_it() {
     let rows = s.db.deferred_deletes().list().await.unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(
-        (rows[0].file_id, rows[0].item_key.as_str()),
-        (7, "transfer:3")
+        (rows[0].file_id.clone(), rows[0].item_key.as_str()),
+        (7.into(), "transfer:3")
     );
 }
 
@@ -137,9 +142,17 @@ async fn delete_remote_deletes_completed_downloads_and_refuses_the_rest() {
         .create_async()
         .await;
     // 2 is not completed and 3 has no row: only 1 goes
-    let done = s.manager.delete_remote(&[1, 2, 3]).await;
+    let done = s
+        .manager
+        .delete_remote(&[1.into(), 2.into(), 3.into()])
+        .await;
     assert_eq!(done.deleted, [1]);
     assert_eq!(done.refused, [2], "3 has no row and is left to try again");
     delete.assert_async().await;
-    assert!(s.manager.delete_remote(&[2, 3]).await.deleted.is_empty());
+    assert!(s
+        .manager
+        .delete_remote(&[2.into(), 3.into()])
+        .await
+        .deleted
+        .is_empty());
 }

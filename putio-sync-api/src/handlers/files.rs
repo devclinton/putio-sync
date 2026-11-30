@@ -3,6 +3,7 @@
 use crate::error::ApiResult;
 use crate::models::files::{DeleteFilesRequest, FileResponse, ListFilesRequest};
 use crate::models::{ListResponse, SuccessResponse};
+use putio_sync_client::RemoteId;
 use putio_sync_client::{require_putio, Provider};
 
 /// List files from Put.io
@@ -23,13 +24,13 @@ pub async fn list_files(
     let parent_id = if let Some(path) = &request.path {
         // Resolve path to ID
         // Looking a path up is Put.io's own
-        require_putio(client)?.resolve_path(path).await?
+        require_putio(client)?.resolve_path(path).await?.into()
     } else {
         request.parent_id
     };
 
     // List files
-    let files_response = client.list_files(parent_id.into()).await?;
+    let files_response = client.list_files(parent_id).await?;
 
     // Convert to response models
     let file_responses: Vec<FileResponse> = files_response
@@ -51,9 +52,13 @@ pub async fn list_files(
 /// # Returns
 ///
 /// File information
-pub async fn get_file(client: &dyn Provider, file_id: i64) -> ApiResult<FileResponse> {
+pub async fn get_file(
+    client: &dyn Provider,
+    file_id: impl Into<RemoteId>,
+) -> ApiResult<FileResponse> {
+    let file_id: RemoteId = file_id.into();
     // Get file
-    let file = client.file(file_id.into()).await?;
+    let file = client.file(file_id).await?;
 
     Ok(FileResponse::from(file))
 }
@@ -73,7 +78,7 @@ pub async fn delete_files(
     request: DeleteFilesRequest,
 ) -> ApiResult<SuccessResponse> {
     // Delete files
-    let ids = request.file_ids.iter().copied().map(Into::into).collect();
+    let ids = request.file_ids.to_vec();
     client.delete_files(ids).await?;
 
     Ok(SuccessResponse {
@@ -88,7 +93,7 @@ mod tests {
     #[test]
     fn test_list_files_request_construction() {
         let request = ListFilesRequest {
-            parent_id: 123,
+            parent_id: 123.into(),
             path: None,
             filter: Some("*.txt".to_string()),
             recursive: true,
@@ -102,7 +107,7 @@ mod tests {
     #[test]
     fn test_delete_files_request_construction() {
         let request = DeleteFilesRequest {
-            file_ids: vec![1, 2, 3],
+            file_ids: vec![1.into(), 2.into(), 3.into()],
         };
 
         assert_eq!(request.file_ids.len(), 3);

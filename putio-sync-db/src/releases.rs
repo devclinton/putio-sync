@@ -5,6 +5,7 @@
 use super::analytics::RangePreset;
 use super::error::{tracked, DbError, DbResult};
 use super::held::{HeldRepository, HoldStats};
+use putio_sync_client::RemoteId;
 use putio_sync_telemetry::DbOp;
 use serde::Serialize;
 use sqlx::{Row, SqlitePool};
@@ -62,7 +63,7 @@ pub struct NewCheck<'a> {
     /// Host of the cache that answered `found`
     pub lookup_cache: Option<&'a str>,
     /// The Put.io transfer, when one was created
-    pub transfer_id: Option<i64>,
+    pub transfer_id: Option<RemoteId>,
     /// Bytes in the file list
     pub total_size: i64,
     /// Why it was rejected
@@ -85,7 +86,7 @@ pub struct PendingCheck {
     /// The watch path
     pub watch_folder: Option<String>,
     /// The Put.io transfer
-    pub transfer_id: Option<i64>,
+    pub transfer_id: Option<RemoteId>,
 }
 
 /// `release_reports.kind`
@@ -120,9 +121,9 @@ pub struct NewReport<'a> {
     /// The *arr item
     pub arr_hash: Option<&'a str>,
     /// The Put.io file or folder flagged
-    pub file_id: Option<i64>,
+    pub file_id: Option<RemoteId>,
     /// The Put.io transfer
-    pub transfer_id: Option<i64>,
+    pub transfer_id: Option<RemoteId>,
     /// As `release_checks.source`, plus `putio` and `manual`
     pub source: Option<&'a str>,
     /// The *arr category
@@ -183,7 +184,7 @@ impl Default for NewReport<'_> {
 }
 
 /// How a held magnet's check settled, for [`ReleasesRepository::settle_held`]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct HeldSettle<'a> {
     pub state: CheckState,
     /// `found` when a later ask had it; `None` keeps the first ask's result
@@ -191,7 +192,7 @@ pub struct HeldSettle<'a> {
     pub lookup_cache: Option<&'a str>,
     pub total_size: i64,
     pub reason: Option<&'a str>,
-    pub transfer_id: Option<i64>,
+    pub transfer_id: Option<RemoteId>,
 }
 
 /// Repository for `release_checks` and `release_reports`
@@ -226,7 +227,7 @@ impl<'a> ReleasesRepository<'a> {
         .bind(state.as_str())
         .bind(check.lookup)
         .bind(check.lookup_cache)
-        .bind(check.transfer_id)
+        .bind(&check.transfer_id)
         .bind(check.total_size)
         .bind(check.reason)
         .bind(state.as_str())
@@ -278,7 +279,7 @@ impl<'a> ReleasesRepository<'a> {
         .bind(held.lookup_cache)
         .bind(held.total_size)
         .bind(held.reason)
-        .bind(held.transfer_id)
+        .bind(&held.transfer_id)
         .bind(id)
         .execute(self.pool)
         .await
@@ -288,11 +289,16 @@ impl<'a> ReleasesRepository<'a> {
 
     /// Give a pending check its Put.io transfer, so the check on Put.io (042 US3) picks it
     /// up: a held magnet whose hold ran out (feature 043)
-    pub async fn set_check_transfer(&self, id: i64, transfer_id: i64) -> DbResult<bool> {
+    pub async fn set_check_transfer(
+        &self,
+        id: i64,
+        transfer_id: impl Into<RemoteId>,
+    ) -> DbResult<bool> {
+        let transfer_id: RemoteId = transfer_id.into();
         let result = sqlx::query(
             "UPDATE release_checks SET transfer_id = ? WHERE id = ? AND state = 'pending'",
         )
-        .bind(transfer_id)
+        .bind(&transfer_id)
         .bind(id)
         .execute(self.pool)
         .await
@@ -358,7 +364,7 @@ impl<'a> ReleasesRepository<'a> {
     }
 
     /// The transfers whose files the sync must not queue yet
-    pub async fn pending_transfer_ids(&self) -> DbResult<Vec<i64>> {
+    pub async fn pending_transfer_ids(&self) -> DbResult<Vec<RemoteId>> {
         sqlx::query_scalar(
             r#"
             SELECT DISTINCT transfer_id FROM release_checks
@@ -393,8 +399,8 @@ impl<'a> ReleasesRepository<'a> {
         .bind(report.kind.as_str())
         .bind(report.check_id)
         .bind(report.arr_hash)
-        .bind(report.file_id)
-        .bind(report.transfer_id)
+        .bind(&report.file_id)
+        .bind(&report.transfer_id)
         .bind(report.source)
         .bind(report.category)
         .bind(report.watch_folder)
@@ -448,9 +454,9 @@ impl<'a> ReleasesRepository<'a> {
     /// else the `check_id` of a rejection with none of those (data-model.md: one active flag
     /// per release and kind).
     pub async fn upsert_flag(&self, flag: &NewReport<'_>) -> DbResult<i64> {
-        let key = match (flag.arr_hash, flag.file_id, flag.hash) {
+        let key = match (flag.arr_hash, &flag.file_id, flag.hash) {
             (Some(h), _, _) => Some(("arr_hash", Key::Text(h))),
-            (None, Some(id), _) => Some(("file_id", Key::Int(id))),
+            (None, Some(id), _) => Some(("file_id", Key::Id(id))),
             (None, None, Some(h)) => Some(("hash", Key::Text(h))),
             _ => flag.check_id.map(|id| ("check_id", Key::Int(id))),
         };
@@ -461,6 +467,7 @@ impl<'a> ReleasesRepository<'a> {
             let q = match value {
                 Key::Text(t) => q.bind(t),
                 Key::Int(i) => q.bind(i),
+                Key::Id(id) => q.bind(id),
             };
             let existing = q
                 .fetch_optional(self.pool)
@@ -513,7 +520,7 @@ impl<'a> ReleasesRepository<'a> {
     pub async fn flags_for(
         &self,
         arr_hashes: &[String],
-        file_ids: &[i64],
+        file_ids: &[RemoteId],
         hashes: &[String],
         check_ids: &[i64],
     ) -> DbResult<Vec<ReportRow>> {
@@ -583,7 +590,7 @@ impl<'a> ReleasesRepository<'a> {
     pub async fn latest_check(
         &self,
         hash: Option<&str>,
-        transfer_id: Option<i64>,
+        transfer_id: Option<RemoteId>,
     ) -> DbResult<Option<i64>> {
         sqlx::query_scalar(
             "SELECT id FROM release_checks WHERE (? IS NOT NULL AND hash = ?) \
@@ -591,8 +598,8 @@ impl<'a> ReleasesRepository<'a> {
         )
         .bind(hash)
         .bind(hash)
-        .bind(transfer_id)
-        .bind(transfer_id)
+        .bind(&transfer_id)
+        .bind(&transfer_id)
         .fetch_optional(self.pool)
         .await
         .map_err(tracked(DbOp::Other, "Failed to look up release check"))
@@ -826,6 +833,7 @@ fn report_from_row(row: &sqlx::sqlite::SqliteRow) -> ReportRow {
 enum Key<'a> {
     Text(&'a str),
     Int(i64),
+    Id(&'a RemoteId),
 }
 
 /// What [`ReleasesRepository::delete_flag`] did
@@ -860,8 +868,8 @@ pub struct ReportRow {
     pub kind: String,
     pub check_id: Option<i64>,
     pub arr_hash: Option<String>,
-    pub file_id: Option<i64>,
-    pub transfer_id: Option<i64>,
+    pub file_id: Option<RemoteId>,
+    pub transfer_id: Option<RemoteId>,
     pub source: Option<String>,
     pub category: Option<String>,
     pub watch_folder: Option<String>,
@@ -1004,7 +1012,7 @@ mod tests {
     ) -> NewReport<'static> {
         NewReport {
             kind,
-            file_id,
+            file_id: file_id.map(Into::into),
             name: "Movie.2024",
             note,
             ..NewReport::default()
@@ -1025,7 +1033,10 @@ mod tests {
             .unwrap();
         assert_ne!(other, id);
 
-        let flags = repo.flags_for(&[], &[7, 8], &[], &[]).await.unwrap();
+        let flags = repo
+            .flags_for(&[], &[7.into(), 8.into()], &[], &[])
+            .await
+            .unwrap();
         assert_eq!(flags.len(), 2);
         assert_eq!(flags[0].note.as_deref(), Some("password"));
 
@@ -1056,7 +1067,7 @@ mod tests {
             stage: "before",
             state,
             lookup: Some("not_found"),
-            transfer_id: Some(9),
+            transfer_id: Some(9.into()),
             total_size: 1024,
             ..NewCheck::default()
         }
@@ -1080,7 +1091,7 @@ mod tests {
             lookup_cache: Some("itorrents.net"),
             total_size: 2048,
             reason: None,
-            transfer_id: Some(11),
+            transfer_id: Some(11.into()),
         };
         assert!(repo.settle_held(id, &settle).await.unwrap());
         assert!(!repo.settle_held(id, &settle).await.unwrap());

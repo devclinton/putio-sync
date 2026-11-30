@@ -71,7 +71,7 @@ async fn watch_item(env: &Env, transfer_id: i64, origin: Origin, dir: &std::path
                 category: Some("tv".to_string()),
                 source: "watch".to_string(),
                 dir: dir.to_string_lossy().into_owned(),
-                transfer_id: Some(transfer_id),
+                transfer_id: Some(transfer_id.into()),
                 stage: PStage::Downloading,
                 state: ItemState::Running,
             },
@@ -89,7 +89,7 @@ async fn watch_source(env: &Env, transfer_id: i64, origin: Origin) {
         .record(
             transfer_id * 10,
             &DownloadSource {
-                transfer_id: Some(transfer_id),
+                transfer_id: Some(transfer_id.into()),
                 source_type: None,
                 tracker_host: None,
                 is_private: false,
@@ -116,13 +116,16 @@ async fn only_watch_folder_files_are_redirected_and_only_while_staging_is_on() {
     watch_item(&env, 2, Origin::Unknown, std::path::Path::new("")).await;
 
     assert_eq!(
-        env.pipeline.redirect(10, "tv/Show/s1").await.as_deref(),
+        env.pipeline
+            .redirect(10.into(), "tv/Show/s1")
+            .await
+            .as_deref(),
         Some("tv/.putio-sync-staging/Show/s1"),
         "a watch-folder file is staged (auto: a pipeline hook exists)"
     );
-    assert_eq!(env.pipeline.redirect(20, "tv/Show/s1").await, None);
+    assert_eq!(env.pipeline.redirect(20.into(), "tv/Show/s1").await, None);
     assert_eq!(
-        env.pipeline.redirect(99, "tv/Show").await,
+        env.pipeline.redirect(99.into(), "tv/Show").await,
         None,
         "no source"
     );
@@ -130,19 +133,23 @@ async fn only_watch_folder_files_are_redirected_and_only_while_staging_is_on() {
     let mut config = env.config.clone();
     config.pipeline.staging = StagingMode::Off;
     env.pipeline.configure(&config);
-    assert_eq!(env.pipeline.redirect(10, "tv/Show/s1").await, None);
+    assert_eq!(env.pipeline.redirect(10.into(), "tv/Show/s1").await, None);
 
     config.pipeline.staging = StagingMode::Auto;
     config.hooks.clear();
     env.pipeline.configure(&config);
     assert_eq!(
-        env.pipeline.redirect(10, "tv/Show/s1").await,
+        env.pipeline.redirect(10.into(), "tv/Show/s1").await,
         None,
         "auto with no steps places files as today (FR-016)"
     );
     config.pipeline.staging = StagingMode::On;
     env.pipeline.configure(&config);
-    assert!(env.pipeline.redirect(10, "tv/Show/s1").await.is_some());
+    assert!(env
+        .pipeline
+        .redirect(10.into(), "tv/Show/s1")
+        .await
+        .is_some());
 }
 
 #[tokio::test]

@@ -634,7 +634,7 @@ async fn seed_stats(db: &Database) -> Result<(), Box<dyn std::error::Error>> {
                 _ => (Origin::Unknown, None),
             };
             let source = DownloadSource {
-                transfer_id: source_type.map(|_| 900 + next(50) as i64),
+                transfer_id: (source_type.map(|_| 900 + next(50) as i64)).map(Into::into),
                 source_type,
                 tracker_host: tracker.map(str::to_string),
                 is_private: private,
@@ -890,7 +890,7 @@ async fn seed_releases(db: &Database) -> Result<(), Box<dyn std::error::Error>> 
             kind: ReportKind::FlaggedFake,
             source: Some("putio"),
             name: "setup.exe",
-            file_id: Some(102),
+            file_id: Some(102.into()),
             total_size: Some(52_428_800),
             types: r#"[{"ext":"exe","count":1,"largest":52428800}]"#,
             file_count: Some(1),
@@ -1252,7 +1252,7 @@ async fn seed_pipeline(db: &Database) -> Result<(), Box<dyn std::error::Error>> 
     let queue = db.queue();
     let sources = db.sources();
     let source = |transfer_id: Option<i64>| DownloadSource {
-        transfer_id,
+        transfer_id: transfer_id.map(Into::into),
         source_type: Some(SourceType::Torrent),
         tracker_host: None,
         is_private: false,
@@ -1313,7 +1313,7 @@ async fn seed_pipeline(db: &Database) -> Result<(), Box<dyn std::error::Error>> 
                 hash,
                 name,
                 category,
-                transfer_id: Some(transfer_id),
+                transfer_id: Some(transfer_id.into()),
                 putio_status: "SEEDING",
                 total_size: 0,
             })
@@ -1449,7 +1449,7 @@ async fn mock_processing(
                     category: Some("sonarr".to_string()),
                     source: "arr".to_string(),
                     dir: folder.to_string_lossy().into_owned(),
-                    transfer_id: Some(SEASON_PACK),
+                    transfer_id: Some(SEASON_PACK.into()),
                     stage: Stage::PreProcessing,
                     state: ItemState::Running,
                 },
@@ -1462,7 +1462,7 @@ async fn mock_processing(
                 "mock-sonarr-pack",
                 801,
                 "Some.Show.S02.1080p",
-                &[(801, 1000)],
+                &[(801.into(), 1000)],
             )
             .await?;
         db.arr()

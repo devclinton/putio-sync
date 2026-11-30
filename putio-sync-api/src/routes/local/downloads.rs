@@ -12,6 +12,7 @@ use axum::{
     routing::{delete, get, post},
     Json, Router,
 };
+use putio_sync_client::RemoteId;
 use serde::{Deserialize, Serialize};
 
 // Re-export AppState from parent
@@ -20,7 +21,7 @@ pub use crate::AppState;
 /// Start download request
 #[derive(Debug, Deserialize)]
 pub struct StartDownloadRequest {
-    pub file_id: i64,
+    pub file_id: RemoteId,
     pub filename: Option<String>,
     pub relative_path: Option<String>,
 }
@@ -28,8 +29,8 @@ pub struct StartDownloadRequest {
 /// Download progress response
 #[derive(Debug, Serialize)]
 pub struct DownloadProgressResponse {
-    pub id: i64,
-    pub file_id: i64,
+    pub id: RemoteId,
+    pub file_id: RemoteId,
     pub filename: String,
     pub status: String,
     pub bytes_downloaded: u64,
@@ -51,7 +52,7 @@ pub struct ActiveDownloadsResponse {
 #[derive(Debug, Serialize)]
 pub struct StartDownloadResponse {
     pub message: String,
-    pub download_id: Option<i64>,
+    pub download_id: Option<RemoteId>,
 }
 
 /// Success response for cancellation
@@ -81,12 +82,12 @@ async fn start_download(
     // Validate file exists on Put.io
     let file_info = state
         .client
-        .file(request.file_id.into())
+        .file(request.file_id)
         .await
         .map_err(ApiError::Client)?;
     let download_url = state
         .client
-        .download_link(file_info.id.into())
+        .download_link(file_info.id.clone())
         .await
         .map_err(ApiError::Client)?;
 
@@ -105,7 +106,7 @@ async fn start_download(
 
     // Start download in background
     let download_manager = state.download_manager.clone();
-    let file_id = download_file.file_id;
+    let file_id = download_file.file_id.clone();
     let filename = download_file.filename.clone();
 
     tokio::spawn(async move {
@@ -150,8 +151,8 @@ async fn list_downloads(
     let downloads: Vec<DownloadProgressResponse> = active_downloads
         .iter()
         .map(|d| DownloadProgressResponse {
-            id: d.file_id,
-            file_id: d.file_id,
+            id: d.file_id.clone(),
+            file_id: d.file_id.clone(),
             filename: d.filename.clone(),
             status: "downloading".to_string(),
             bytes_downloaded: d.bytes_downloaded,
@@ -175,17 +176,17 @@ async fn list_downloads(
 /// Returns progress information for a specific download by file_id.
 async fn get_download_progress(
     State(state): State<AppState>,
-    Path(download_id): Path<i64>,
+    Path(download_id): Path<RemoteId>,
 ) -> Result<Json<DownloadProgressResponse>, ApiError> {
     let progress = state
         .download_manager
-        .get_download_progress(download_id)
+        .get_download_progress(download_id.clone())
         .await
         .map_err(|e| ApiError::InternalError(format!("Failed to get download progress: {}", e)))?;
 
     match progress {
         Some(d) => Ok(Json(DownloadProgressResponse {
-            id: d.file_id,
+            id: d.file_id.clone(),
             file_id: d.file_id,
             filename: d.filename,
             status: "downloading".to_string(),
@@ -211,12 +212,12 @@ async fn get_download_progress(
 /// queue is 404.
 async fn cancel_download(
     State(state): State<AppState>,
-    Path(download_id): Path<i64>,
+    Path(download_id): Path<RemoteId>,
 ) -> Result<Json<CancelResponse>, ApiError> {
     if let Some(db) = state.database.as_ref() {
         let queued = db
             .queue()
-            .get_by_file_id(download_id)
+            .get_by_file_id(download_id.clone())
             .await
             .map_err(|e| ApiError::InternalError(format!("Failed to get queue item: {}", e)))?;
         if queued.is_none() {
@@ -229,7 +230,7 @@ async fn cancel_download(
 
     state
         .download_manager
-        .cancel_download(download_id)
+        .cancel_download(download_id.clone())
         .await
         .map_err(|e| ApiError::InternalError(format!("Failed to cancel download: {}", e)))?;
 

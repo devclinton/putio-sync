@@ -790,7 +790,7 @@ async fn pause(state: &AppState, service: &ArrService, params: &Params, pause: b
     };
     let keys: Vec<String> = snaps
         .iter()
-        .filter_map(|s| s.item.transfer_id)
+        .filter_map(|s| s.item.transfer_id.clone())
         .map(|id| format!("transfer:{id}"))
         .collect();
     if keys.is_empty() {

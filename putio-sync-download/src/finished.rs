@@ -12,6 +12,7 @@ use crate::manager::DownloadManager;
 use crate::pipeline::{Pipeline, State};
 use chrono::{Duration, NaiveDateTime, Utc};
 use putio_sync_client::models::Transfer;
+use putio_sync_client::RemoteId;
 use putio_sync_db::pipeline::{FileState, FinishedOutcome, FinishedRow, PipelineFile};
 use std::collections::{HashMap, HashSet};
 use tracing::info;
@@ -26,7 +27,7 @@ pub struct Seen {
 }
 
 /// Active transfer items by transfer id
-pub type SeenItems = HashMap<i64, Seen>;
+pub type SeenItems = HashMap<RemoteId, Seen>;
 
 /// The format SQLite stores times in
 const TIME_FORMAT: &str = "%Y-%m-%d %H:%M:%S";
@@ -73,11 +74,12 @@ fn last_download(files: &[&PipelineFile]) -> Option<String> {
 
 /// The row for a transfer item that left the active list, from the files it has now
 fn departed_row(
-    transfer_id: i64,
+    transfer_id: impl Into<RemoteId>,
     seen: &Seen,
     transfer: Option<&Transfer>,
     files: &[&PipelineFile],
 ) -> Option<FinishedRow> {
+    let transfer_id: RemoteId = transfer_id.into();
     if files
         .iter()
         .any(|f| matches!(f.state, FileState::Queued(_)))
@@ -161,6 +163,7 @@ impl DownloadManager {
             .filter_map(|item| {
                 Some((
                     item.transfer_id
+                        .clone()
                         .filter(|_| item.key.starts_with("transfer:"))?,
                     Seen {
                         name: item.name.clone(),
@@ -172,7 +175,7 @@ impl DownloadManager {
             })
             .collect();
         let transfers = self.cached_transfers().await.unwrap_or_default();
-        let transfer_of = |id: i64| transfers.iter().find(|t| t.id == id);
+        let transfer_of = |id: RemoteId| transfers.iter().find(|t| t.id == id);
 
         db.finished()
             .prune_older_than(retention_hours)
@@ -188,12 +191,12 @@ impl DownloadManager {
             .collect();
 
         let previous = self.finish_seen.lock().await.clone();
-        let departed: Vec<(i64, &Seen)> = previous
+        let departed: Vec<(RemoteId, &Seen)> = previous
             .as_ref()
             .map(|p| {
                 p.iter()
                     .filter(|(id, _)| !current.contains_key(id))
-                    .map(|(id, seen)| (*id, seen))
+                    .map(|(id, seen)| (id.clone(), seen))
                     .collect()
             })
             .unwrap_or_default();
@@ -212,23 +215,30 @@ impl DownloadManager {
             })
             .collect();
 
-        let mut ids: Vec<i64> = departed.iter().map(|(id, _)| *id).collect();
-        ids.extend(blocked_candidates.iter().map(|t| t.id));
+        let mut ids: Vec<RemoteId> = departed.iter().map(|(id, _)| id.clone()).collect();
+        ids.extend(blocked_candidates.iter().map(|t| t.id.clone()));
         let all_files = db
             .pipeline_files(&ids, retention_hours)
             .await
             .map_err(internal)?;
-        let mut by_transfer: HashMap<i64, Vec<&PipelineFile>> = HashMap::new();
+        let mut by_transfer: HashMap<RemoteId, Vec<&PipelineFile>> = HashMap::new();
         for file in &all_files {
-            if let Some(id) = file.transfer_id {
+            if let Some(id) = file.transfer_id.clone() {
                 by_transfer.entry(id).or_default().push(file);
             }
         }
-        let files_of = |id: i64| by_transfer.get(&id).cloned().unwrap_or_default();
+        let files_of = |id: RemoteId| by_transfer.get(&id).cloned().unwrap_or_default();
 
         let mut rows: Vec<FinishedRow> = departed
             .iter()
-            .filter_map(|(id, seen)| departed_row(*id, seen, transfer_of(*id), &files_of(*id)))
+            .filter_map(|(id, seen)| {
+                departed_row(
+                    id.clone(),
+                    seen,
+                    transfer_of((*id).clone()),
+                    &files_of((*id).clone()),
+                )
+            })
             .collect();
 
         // First tick after a restart: items that finished within the retention period
@@ -247,7 +257,7 @@ impl DownloadManager {
                 {
                     continue;
                 }
-                let transfer = transfer_of(*id);
+                let transfer = transfer_of(id.clone());
                 let (added_at, putio_done_at) = transfer_times(transfer);
                 let skipped = files.len() - done.len();
                 rows.push(FinishedRow {
@@ -278,7 +288,7 @@ impl DownloadManager {
                     .iter()
                     .filter(|d| {
                         d.decision == "blocked"
-                            && (Some(d.file_id) == transfer.file_id
+                            && (Some(d.file_id.clone()) == transfer.file_id
                                 || d.path == transfer.name
                                 || d.path.starts_with(&format!("{}/", transfer.name)))
                     })

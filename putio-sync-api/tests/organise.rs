@@ -122,7 +122,7 @@ async fn moves_are_listed_and_dismissed() {
     app.db()
         .organise_moves()
         .plan(&NewMove {
-            file_id: 5,
+            file_id: 5.into(),
             kind: "tv".into(),
             from_folder: "Show.S01E01".into(),
             from_name: "Show.S01E01.mkv".into(),

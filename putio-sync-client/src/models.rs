@@ -1,5 +1,6 @@
 //! Data models for Put.io API responses
 
+use crate::provider::RemoteId;
 use serde::{Deserialize, Serialize};
 
 /// Standard API response wrapper
@@ -30,7 +31,7 @@ pub struct ApiError {
 #[serde(from = "FileEntryWire")]
 pub struct FileEntry {
     /// Unique file ID
-    pub id: i64,
+    pub id: RemoteId,
     /// File or folder name
     pub name: String,
     /// File size in bytes (0 for folders)
@@ -38,7 +39,7 @@ pub struct FileEntry {
     /// File type ("FILE", "FOLDER", "VIDEO", "AUDIO", etc.)
     pub file_type: String,
     /// Parent folder ID (None for root parent)
-    pub parent_id: Option<i64>,
+    pub parent_id: Option<RemoteId>,
     /// Content type (MIME type)
     pub content_type: Option<String>,
     /// Creation timestamp
@@ -67,11 +68,11 @@ pub struct FileEntry {
 /// `FileEntry` as Put.io sends it, before `is_folder` is derived
 #[derive(Deserialize)]
 struct FileEntryWire {
-    id: i64,
+    id: RemoteId,
     name: String,
     size: i64,
     file_type: String,
-    parent_id: Option<i64>,
+    parent_id: Option<RemoteId>,
     content_type: Option<String>,
     created_at: Option<String>,
     first_accessed_at: Option<String>,
@@ -134,7 +135,7 @@ pub struct FileResponse {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Transfer {
     /// Transfer ID
-    pub id: i64,
+    pub id: RemoteId,
     /// Transfer name
     pub name: String,
     /// File size in bytes
@@ -183,9 +184,9 @@ pub struct Transfer {
     /// Completion timestamp
     pub finished_at: Option<String>,
     /// Folder ID where files will be saved
-    pub save_parent_id: i64,
+    pub save_parent_id: RemoteId,
     /// File ID after transfer completes
-    pub file_id: Option<i64>,
+    pub file_id: Option<RemoteId>,
     /// Whether transfer is private
     #[serde(default)]
     pub is_private: bool,
@@ -384,7 +385,7 @@ mod tests {
         assert_eq!(file.name, "test.mp4");
         assert_eq!(file.size, 1024000);
         assert_eq!(file.file_type, "VIDEO");
-        assert_eq!(file.parent_id, Some(0));
+        assert_eq!(file.parent_id, Some(0.into()));
         assert!(!file.is_folder);
     }
 
@@ -609,11 +610,11 @@ mod tests {
     #[test]
     fn test_file_entry_serialization() {
         let file = FileEntry {
-            id: 123,
+            id: 123.into(),
             name: "test.txt".to_string(),
             size: 1024,
             file_type: "FILE".to_string(),
-            parent_id: Some(0),
+            parent_id: Some(0.into()),
             content_type: Some("text/plain".to_string()),
             created_at: None,
             first_accessed_at: None,

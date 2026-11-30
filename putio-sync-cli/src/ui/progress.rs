@@ -4,6 +4,7 @@
 //! to automatically disable progress bars in non-interactive environments.
 
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle as IndicatifStyle};
+use putio_sync_client::RemoteId;
 use putio_sync_core::config::ProgressStyle;
 use putio_sync_download::ProgressCallback;
 use std::collections::HashMap;
@@ -18,7 +19,7 @@ pub struct ProgressDisplay {
     /// Overall progress bar
     overall_bar: ProgressBar,
     /// Individual file progress bars
-    file_bars: Arc<Mutex<HashMap<i64, ProgressBar>>>,
+    file_bars: Arc<Mutex<HashMap<RemoteId, ProgressBar>>>,
     /// Progress style
     style: ProgressStyle,
     /// Total number of files
@@ -83,7 +84,7 @@ impl ProgressDisplay {
     ///
     /// * `file_id` - File ID
     /// * `bytes_downloaded` - Bytes downloaded for this file
-    pub fn update_file_progress(&self, file_id: i64, bytes_downloaded: u64) {
+    pub fn update_file_progress(&self, file_id: RemoteId, bytes_downloaded: u64) {
         // Update individual file progress bar
         if matches!(
             self.style,
@@ -106,7 +107,7 @@ impl ProgressDisplay {
     /// * `file_id` - File ID
     /// * `filename` - Filename
     /// * `file_size` - File size in bytes
-    pub fn file_started(&self, file_id: i64, filename: &str, file_size: u64) {
+    pub fn file_started(&self, file_id: RemoteId, filename: &str, file_size: u64) {
         // Create file progress bar for certain styles
         if matches!(
             self.style,
@@ -126,7 +127,7 @@ impl ProgressDisplay {
     ///
     /// * `file_id` - File ID
     /// * `success` - Whether the download was successful
-    pub fn file_completed(&self, file_id: i64, success: bool) {
+    pub fn file_completed(&self, file_id: RemoteId, success: bool) {
         // Update file count
         {
             let mut completed = self.files_completed.lock().unwrap();
@@ -215,20 +216,20 @@ struct ProgressCallbackImpl {
 }
 
 impl ProgressCallback for ProgressCallbackImpl {
-    fn on_file_start(&self, file_id: i64, filename: &str, file_size: u64) {
+    fn on_file_start(&self, file_id: RemoteId, filename: &str, file_size: u64) {
         self.display.file_started(file_id, filename, file_size);
     }
 
     fn on_file_progress(&self, progress: &putio_sync_download::DownloadProgress) {
         self.display
-            .update_file_progress(progress.file_id, progress.bytes_downloaded);
+            .update_file_progress(progress.file_id.clone(), progress.bytes_downloaded);
 
         // Update total bytes downloaded
         let mut total = self.display.bytes_downloaded.lock().unwrap();
         *total = progress.bytes_downloaded;
     }
 
-    fn on_file_complete(&self, file_id: i64, _filename: &str, success: bool) {
+    fn on_file_complete(&self, file_id: RemoteId, _filename: &str, success: bool) {
         self.display.file_completed(file_id, success);
     }
 
@@ -336,14 +337,14 @@ mod tests {
     #[test]
     fn test_file_tracking() {
         let display = ProgressDisplay::new(ProgressStyle::Individual, 1, 1000);
-        display.file_started(1, "test.txt", 1000);
+        display.file_started(1.into(), "test.txt", 1000);
 
         {
             let bars = display.file_bars.lock().unwrap();
-            assert!(bars.contains_key(&1));
+            assert!(bars.contains_key(&(1).into()));
         }
 
-        display.file_completed(1, true);
+        display.file_completed(1.into(), true);
 
         {
             let completed = display.files_completed.lock().unwrap();
@@ -352,7 +353,7 @@ mod tests {
 
         {
             let bars = display.file_bars.lock().unwrap();
-            assert!(!bars.contains_key(&1));
+            assert!(!bars.contains_key(&(1).into()));
         }
     }
 }

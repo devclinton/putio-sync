@@ -20,7 +20,7 @@ async fn service(dir: &tempfile::TempDir) -> (ArrService, Arc<Database>) {
             hash: HASH,
             name: "Movie",
             category: "radarr",
-            transfer_id: Some(1),
+            transfer_id: Some(1.into()),
             putio_status: "COMPLETED",
             total_size: 10,
         })

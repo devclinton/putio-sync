@@ -3,6 +3,7 @@
 //! pipeline is built from
 
 use super::error::{tracked, DbResult};
+use putio_sync_client::RemoteId;
 use putio_sync_telemetry::DbOp;
 use sqlx::{Row, SqlitePool};
 use std::collections::HashMap;
@@ -20,7 +21,7 @@ pub const TRANSFER_EVENTS_SEEN: &str = "transfer_events_seen";
 /// A transfer paused while still on Put.io
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hold {
-    pub transfer_id: i64,
+    pub transfer_id: RemoteId,
     pub name: String,
     pub held_at: String,
 }
@@ -29,7 +30,7 @@ pub struct Hold {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeferredDelete {
     /// Put.io file id
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// The pipeline item the delete waits for
     pub item_key: String,
     /// Unix seconds when the delete was deferred
@@ -48,12 +49,18 @@ impl<'a> DeferredDeletesRepository<'a> {
     }
 
     /// Defer the delete of a file. Deferring again keeps the first row.
-    pub async fn insert(&self, file_id: i64, item_key: &str, created_at: i64) -> DbResult<()> {
+    pub async fn insert(
+        &self,
+        file_id: impl Into<RemoteId>,
+        item_key: &str,
+        created_at: i64,
+    ) -> DbResult<()> {
+        let file_id: RemoteId = file_id.into();
         sqlx::query(
             "INSERT OR IGNORE INTO pipeline_deferred_deletes (file_id, item_key, created_at) \
              VALUES (?, ?, ?)",
         )
-        .bind(file_id)
+        .bind(&file_id)
         .bind(item_key)
         .bind(created_at)
         .execute(self.pool)
@@ -82,9 +89,10 @@ impl<'a> DeferredDeletesRepository<'a> {
     }
 
     /// Forget a deferred delete (it was done, or no longer applies). Returns whether it existed.
-    pub async fn delete(&self, file_id: i64) -> DbResult<bool> {
+    pub async fn delete(&self, file_id: impl Into<RemoteId>) -> DbResult<bool> {
+        let file_id: RemoteId = file_id.into();
         let result = sqlx::query("DELETE FROM pipeline_deferred_deletes WHERE file_id = ?")
-            .bind(file_id)
+            .bind(&file_id)
             .execute(self.pool)
             .await
             .map_err(tracked(DbOp::Other, "Failed to forget a deferred delete"))?;
@@ -104,9 +112,10 @@ impl<'a> HoldsRepository<'a> {
     }
 
     /// Hold a transfer; holding it again keeps the first hold
-    pub async fn add(&self, transfer_id: i64, name: &str) -> DbResult<()> {
+    pub async fn add(&self, transfer_id: impl Into<RemoteId>, name: &str) -> DbResult<()> {
+        let transfer_id: RemoteId = transfer_id.into();
         sqlx::query("INSERT OR IGNORE INTO pipeline_holds (transfer_id, name) VALUES (?, ?)")
-            .bind(transfer_id)
+            .bind(&transfer_id)
             .bind(name)
             .execute(self.pool)
             .await
@@ -115,9 +124,10 @@ impl<'a> HoldsRepository<'a> {
     }
 
     /// Release a hold. Returns whether there was one.
-    pub async fn remove(&self, transfer_id: i64) -> DbResult<bool> {
+    pub async fn remove(&self, transfer_id: impl Into<RemoteId>) -> DbResult<bool> {
+        let transfer_id: RemoteId = transfer_id.into();
         let result = sqlx::query("DELETE FROM pipeline_holds WHERE transfer_id = ?")
-            .bind(transfer_id)
+            .bind(&transfer_id)
             .execute(self.pool)
             .await
             .map_err(tracked(DbOp::Other, "Failed to release transfer hold"))?;
@@ -143,10 +153,11 @@ impl<'a> HoldsRepository<'a> {
     }
 
     /// Whether a transfer is held
-    pub async fn is_held(&self, transfer_id: i64) -> DbResult<bool> {
+    pub async fn is_held(&self, transfer_id: impl Into<RemoteId>) -> DbResult<bool> {
+        let transfer_id: RemoteId = transfer_id.into();
         let found: Option<i64> =
             sqlx::query_scalar("SELECT 1 FROM pipeline_holds WHERE transfer_id = ?")
-                .bind(transfer_id)
+                .bind(&transfer_id)
                 .fetch_optional(self.pool)
                 .await
                 .map_err(tracked(DbOp::Other, "Failed to check transfer hold"))?;
@@ -342,9 +353,9 @@ pub enum FileState {
 /// One file the pipeline is built from
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PipelineFile {
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// From `download_sources`; `None` for a queue row with no transfer
-    pub transfer_id: Option<i64>,
+    pub transfer_id: Option<RemoteId>,
     pub state: FileState,
     /// Empty for a skipped file
     pub filename: String,
@@ -364,7 +375,7 @@ pub struct PipelineFile {
 /// `transfer_ids` (the current Put.io list), and files done within `retention_hours` (R6)
 pub(crate) async fn pipeline_files(
     pool: &SqlitePool,
-    transfer_ids: &[i64],
+    transfer_ids: &[RemoteId],
     retention_hours: u64,
 ) -> DbResult<Vec<PipelineFile>> {
     let listed = if transfer_ids.is_empty() {
@@ -440,8 +451,8 @@ pub(crate) async fn pipeline_files(
 /// from `arr_items`, else `transfer_origins.origin`
 pub(crate) async fn transfer_origins(
     pool: &SqlitePool,
-    transfer_ids: &[i64],
-) -> DbResult<HashMap<i64, String>> {
+    transfer_ids: &[RemoteId],
+) -> DbResult<HashMap<RemoteId, String>> {
     if transfer_ids.is_empty() {
         return Ok(HashMap::new());
     }
@@ -467,6 +478,6 @@ pub(crate) async fn transfer_origins(
         .map_err(tracked(DbOp::Other, "Failed to read transfer origins"))?;
     Ok(rows
         .into_iter()
-        .map(|row| (row.get::<i64, _>(0), row.get::<String, _>(1)))
+        .map(|row| (row.get::<RemoteId, _>(0), row.get::<String, _>(1)))
         .collect())
 }

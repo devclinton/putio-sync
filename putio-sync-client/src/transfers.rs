@@ -305,12 +305,12 @@ impl PutioApiClient {
             .map(str::to_string)
             .ok_or(ReaddError::NoMagnet(transfer_id))?;
 
+        // Before the cancel, so nothing is cancelled that cannot be added again
+        let folder = old.save_parent_id.putio()?;
+
         self.cancel_transfers(vec![transfer_id]).await?;
 
-        let added = match self
-            .add_transfer_url(&magnet, Some(old.save_parent_id), None)
-            .await
-        {
+        let added = match self.add_transfer_url(&magnet, Some(folder), None).await {
             Ok(added) => added,
             Err(source) => {
                 tracing::warn!(
@@ -331,8 +331,8 @@ impl PutioApiClient {
         tracing::info!(
             transfer_id,
             name = %old.name,
-            new_transfer_id = added.id,
-            save_parent_id = old.save_parent_id,
+            new_transfer_id = added.id.log(),
+            save_parent_id = old.save_parent_id.log(),
             "Re-added transfer"
         );
         Ok(Readded {

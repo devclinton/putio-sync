@@ -237,8 +237,8 @@ impl Drop for BusyGuard {
 
 /// Removes a file's stop signal when its download ends
 struct StopGuard {
-    signals: Arc<Mutex<HashMap<i64, Arc<StopSignal>>>>,
-    file_id: i64,
+    signals: Arc<Mutex<HashMap<RemoteId, Arc<StopSignal>>>>,
+    file_id: RemoteId,
     signal: Arc<StopSignal>,
 }
 
@@ -372,8 +372,8 @@ const IDLE_POLL: Duration = Duration::from_secs(30);
 const MAX_SYNC_REQUEUES: u32 = 3;
 
 /// Database file ids as the provider's ids
-fn remote_ids(ids: &[i64]) -> Vec<RemoteId> {
-    ids.iter().copied().map(RemoteId::from).collect()
+fn remote_ids(ids: &[RemoteId]) -> Vec<RemoteId> {
+    ids.to_vec()
 }
 
 /// Lock a std mutex, taking the data back if a panicking thread poisoned it. The maps
@@ -419,7 +419,7 @@ fn join_path(folder: &str, name: &str) -> String {
 #[derive(Debug, Clone)]
 pub struct DownloadFile {
     /// File ID from Put.io
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// Original filename
     pub filename: String,
     /// Relative path from root (for maintaining directory structure)
@@ -458,7 +458,7 @@ struct Verified {
 #[derive(Debug)]
 pub struct DownloadOperationResult {
     /// File ID
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// Whether the download succeeded
     pub success: bool,
     /// Error message if failed
@@ -475,7 +475,7 @@ pub struct DownloadOperationResult {
 #[derive(Debug, Clone)]
 pub struct ActiveDownload {
     /// File ID
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// Filename
     pub filename: String,
     /// File size in bytes
@@ -543,7 +543,7 @@ impl TreeDecision {
 #[derive(Debug, Clone)]
 pub struct TreeFile {
     /// Put.io file id
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// Put.io file name
     pub name: String,
     /// Bytes
@@ -558,7 +558,7 @@ pub struct TreeFile {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TransferFile {
     /// Put.io file id
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// Path under the item the transfer made on Put.io
     pub path: String,
     /// Bytes
@@ -571,7 +571,7 @@ pub struct TransferFiles {
     /// The transfer's name
     pub name: String,
     /// The file or folder the transfer made on Put.io, once it has
-    pub root_file_id: Option<i64>,
+    pub root_file_id: Option<RemoteId>,
     /// Its files, by path
     pub files: Vec<TransferFile>,
 }
@@ -591,7 +591,7 @@ pub struct TreeReport {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreviewItem {
     /// Put.io file id
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// File name
     pub name: String,
     /// Folder path relative to the Put.io root
@@ -606,7 +606,7 @@ pub struct PreviewItem {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreviewDownload {
     /// Put.io file id
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// File name
     pub name: String,
     /// Folder path relative to the Put.io root
@@ -718,7 +718,7 @@ enum Detail {
 
 /// A file found at its local path: logs and counts what happened to it
 struct Existing<'a> {
-    file_id: i64,
+    file_id: RemoteId,
     name: &'a str,
     choice: ExistingFile,
 }
@@ -735,7 +735,7 @@ impl Existing<'_> {
         let path = path.display().to_string();
         if outcome == ExistingOutcome::Refused {
             error!(
-                file_id = self.file_id,
+                file_id = self.file_id.log(),
                 name = self.name,
                 path = %path,
                 choice = self.choice.as_str(),
@@ -745,7 +745,7 @@ impl Existing<'_> {
             );
         } else {
             info!(
-                file_id = self.file_id,
+                file_id = self.file_id.log(),
                 name = self.name,
                 path = %path,
                 choice = self.choice.as_str(),
@@ -782,7 +782,7 @@ pub struct DownloadManager {
     /// Download configuration (shared and mutable for hot reload)
     pub(crate) config: Arc<RwLock<DownloadConfig>>,
     /// Progress trackers for active downloads
-    progress_trackers: Arc<RwLock<HashMap<i64, ProgressTracker>>>,
+    progress_trackers: Arc<RwLock<HashMap<RemoteId, ProgressTracker>>>,
     /// Milliseconds between two `download.progress` events of one file (feature 057)
     progress_event_ms: Arc<std::sync::atomic::AtomicU64>,
     /// Overall progress
@@ -792,9 +792,9 @@ pub struct DownloadManager {
     /// Next worker ID counter
     next_worker_id: Arc<RwLock<usize>>,
     /// File IDs a rule already decided, so each is logged and recorded once per process
-    decided: Arc<Mutex<HashSet<i64>>>,
+    decided: Arc<Mutex<HashSet<RemoteId>>>,
     /// File IDs a transfer's file choice left out, recorded once per process (feature 070)
-    choice_noted: Arc<Mutex<HashSet<i64>>>,
+    choice_noted: Arc<Mutex<HashSet<RemoteId>>>,
     /// State of the folder sync, for the status page
     sync_status: Arc<RwLock<SyncStatus>>,
     /// Wakes `run_sync_loop` for "sync now"
@@ -811,23 +811,23 @@ pub struct DownloadManager {
     /// Transient failures per file id (retries used up on a flaky link): a later sync
     /// queues the row again, at most `MAX_SYNC_REQUEUES` times. In memory, so a restart
     /// starts the count again and the queue table needs no new column.
-    transient_failures: Arc<Mutex<HashMap<i64, u32>>>,
+    transient_failures: Arc<Mutex<HashMap<RemoteId, u32>>>,
     /// Set by `request_sync`, so the next sync's `sync.completed` says `manual` (feature 027)
     manual_sync: Arc<std::sync::atomic::AtomicBool>,
     /// Target paths a worker is writing (R7)
     paths_in_use: Arc<Mutex<HashSet<PathBuf>>>,
     /// Files whose checksum is being computed: bytes read, when it started, and the
     /// phase shown ("checking", or "verifying" for a resumed file's prefix)
-    checking: Arc<Mutex<HashMap<i64, Checking>>>,
+    checking: Arc<Mutex<HashMap<RemoteId, Checking>>>,
     /// Stop signals of running downloads, by file id (feature 039)
-    stop_signals: Arc<Mutex<HashMap<i64, Arc<StopSignal>>>>,
+    stop_signals: Arc<Mutex<HashMap<RemoteId, Arc<StopSignal>>>>,
     /// Files stopped with bytes on disk, to notice a restart from 0
-    stopped_partial: Arc<Mutex<HashSet<i64>>>,
+    stopped_partial: Arc<Mutex<HashSet<RemoteId>>>,
     /// In-memory notes per file id
-    notes: Arc<Mutex<HashMap<i64, String>>>,
+    notes: Arc<Mutex<HashMap<RemoteId, String>>>,
     /// What the last failure of a file was, by file id, for the queue's reason line
     /// (feature 066). In memory: after a restart a failed row has no kind.
-    failures: Arc<Mutex<HashMap<i64, &'static str>>>,
+    failures: Arc<Mutex<HashMap<RemoteId, &'static str>>>,
     /// The last Put.io transfer list, shared by the Active page, Status and the daemon
     /// loop (feature 039, R3). A plain lock held for a copy, never across the fetch, so
     /// readers (`/status`) never wait on a slow Put.io.
@@ -861,9 +861,9 @@ pub struct DownloadManager {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct RemoteDeletes {
     /// Deleted from Put.io
-    pub deleted: Vec<i64>,
+    pub deleted: Vec<RemoteId>,
     /// Not deleted, and never will be: the download is not completed. The caller forgets them.
-    pub refused: Vec<i64>,
+    pub refused: Vec<RemoteId>,
 }
 
 /// The answer of [`RemoteDeleteGate::defer`]
@@ -877,7 +877,7 @@ pub trait RemoteDeleteGate: Send + Sync {
     /// `None` to delete now
     fn defer<'a>(
         &'a self,
-        file_id: i64,
+        file_id: RemoteId,
         relative_path: &'a str,
         filename: &'a str,
     ) -> DeferFuture<'a>;
@@ -892,7 +892,7 @@ pub type RedirectFuture<'a> =
 pub trait PathRedirect: Send + Sync {
     /// The folder, relative to the download folder, to download file `file_id` into
     /// instead of `relative_path`; `None` keeps it
-    fn redirect<'a>(&'a self, file_id: i64, relative_path: &'a str) -> RedirectFuture<'a>;
+    fn redirect<'a>(&'a self, file_id: RemoteId, relative_path: &'a str) -> RedirectFuture<'a>;
 }
 
 /// The cached transfer list, when it was fetched, and the last attempt
@@ -1435,7 +1435,7 @@ impl DownloadManager {
             return (None, None);
         }
         let asked = hook_file(
-            file.file_id,
+            file.file_id.clone(),
             &file.filename,
             file.file_size,
             &file.relative_path,
@@ -1450,7 +1450,7 @@ impl DownloadManager {
             _ => None,
         };
         if folder.is_some() || name.is_some() {
-            debug!(file_id = file.file_id, folder = ?folder, name = ?name, "Plugin placed download");
+            debug!(file_id = file.file_id.log(), folder = ?folder, name = ?name, "Plugin placed download");
         }
         (folder, name)
     }
@@ -1469,27 +1469,32 @@ impl DownloadManager {
     /// Delete files from Put.io that the pipeline held back and now released. Each id is
     /// checked against its `downloads` row first: a file whose download is not completed
     /// and on disk is never deleted.
-    pub async fn delete_remote(&self, file_ids: &[i64]) -> RemoteDeletes {
+    pub async fn delete_remote(&self, file_ids: &[RemoteId]) -> RemoteDeletes {
         let mut result = RemoteDeletes::default();
         let Some(db) = self.database.as_ref() else {
             return result;
         };
         let mut ok = Vec::new();
         for id in file_ids {
-            match db.downloads().find_by_file_id(*id).await {
-                Ok(Some(d)) if d.status == "completed" && !d.local_path.is_empty() => ok.push(*id),
+            match db.downloads().find_by_file_id(id.clone()).await {
+                Ok(Some(d)) if d.status == "completed" && !d.local_path.is_empty() => {
+                    ok.push(id.clone())
+                }
                 Ok(None) => {
-                    warn!(file_id = id, "Held-back delete not done: no download row")
+                    warn!(
+                        file_id = id.log(),
+                        "Held-back delete not done: no download row"
+                    )
                 }
                 Ok(Some(_)) => {
                     warn!(
-                        file_id = id,
+                        file_id = id.log(),
                         "Held-back delete refused: the download is not completed"
                     );
-                    result.refused.push(*id);
+                    result.refused.push(id.clone());
                 }
                 Err(e) => {
-                    warn!(file_id = id, error = %e, "Held-back delete not done: database error")
+                    warn!(file_id = id.log(), error = %e, "Held-back delete not done: database error")
                 }
             }
         }
@@ -1539,7 +1544,7 @@ impl DownloadManager {
         // A snapshot, so no read lock is held across the download
         let config = self.config.read().await.clone();
 
-        let file_id = file.file_id;
+        let file_id = file.file_id.clone();
         let filename = sanitize_filename(&file.filename);
 
         debug!("Starting download: {} (ID: {})", filename, file_id);
@@ -1551,7 +1556,7 @@ impl DownloadManager {
 
         // Notify callback that file download is starting
         if let Some(ref callback) = progress_callback {
-            callback.on_file_start(file_id, &filename, file.file_size);
+            callback.on_file_start(file_id.clone(), &filename, file.file_size);
         }
 
         // Construct the folder, preserving directory structure. A plugin may place or
@@ -1560,7 +1565,7 @@ impl DownloadManager {
         let folder = placed.unwrap_or_else(|| file.relative_path.clone());
         let redirect = read_locked(&self.redirect).clone();
         let relative_path = match redirect {
-            Some(r) => r.redirect(file_id, &folder).await,
+            Some(r) => r.redirect(file_id.clone(), &folder).await,
             None => None,
         }
         .unwrap_or(folder);
@@ -1575,9 +1580,9 @@ impl DownloadManager {
                 relative_path
             ));
             telemetry::download::failed(e.fail_reason());
-            self.note_failure(file_id, &e);
+            self.note_failure(file_id.clone(), &e);
             if let Some(ref callback) = progress_callback {
-                callback.on_file_complete(file_id, &filename, false);
+                callback.on_file_complete(file_id.clone(), &filename, false);
             }
             return Ok(DownloadOperationResult {
                 file_id,
@@ -1617,9 +1622,10 @@ impl DownloadManager {
 
         let local = LocalState::of(&target_path).await;
         let crc_match = match file.crc32.as_deref() {
-            Some(remote) if needs_checksum(local, file.file_size, Some(remote), choice) => {
-                Some(self.checksum_matches(file_id, &target_path, remote).await?)
-            }
+            Some(remote) if needs_checksum(local, file.file_size, Some(remote), choice) => Some(
+                self.checksum_matches(file_id.clone(), &target_path, remote)
+                    .await?,
+            ),
             _ => None,
         };
         let action = plan_existing(
@@ -1631,7 +1637,7 @@ impl DownloadManager {
             file.fixed_path,
         );
         let existing = Existing {
-            file_id,
+            file_id: file_id.clone(),
             name: &filename,
             choice,
         };
@@ -1656,7 +1662,7 @@ impl DownloadManager {
                 )
                 .await;
                 if let Some(ref callback) = progress_callback {
-                    callback.on_file_complete(file_id, &filename, true);
+                    callback.on_file_complete(file_id.clone(), &filename, true);
                 }
                 return Ok(DownloadOperationResult {
                     file_id,
@@ -1674,9 +1680,9 @@ impl DownloadManager {
                     target_path.display()
                 ));
                 telemetry::download::failed(e.fail_reason());
-                self.note_failure(file_id, &e);
+                self.note_failure(file_id.clone(), &e);
                 if let Some(ref callback) = progress_callback {
-                    callback.on_file_complete(file_id, &filename, false);
+                    callback.on_file_complete(file_id.clone(), &filename, false);
                 }
                 return Ok(DownloadOperationResult {
                     file_id,
@@ -1711,7 +1717,11 @@ impl DownloadManager {
                     path: target_path.clone(),
                 });
                 if let Some(db) = &self.database {
-                    if let Err(e) = db.queue().set_save_as(file_id, Some(&numbered)).await {
+                    if let Err(e) = db
+                        .queue()
+                        .set_save_as(file_id.clone(), Some(&numbered))
+                        .await
+                    {
                         warn!("Failed to keep the numbered name for {}: {}", filename, e);
                     }
                 }
@@ -1741,7 +1751,7 @@ impl DownloadManager {
             self.notes
                 .lock()
                 .unwrap()
-                .insert(file_id, RESTARTED_NOTE.to_string());
+                .insert(file_id.clone(), RESTARTED_NOTE.to_string());
         }
         if let Some(from) = resumed_from {
             info!(
@@ -1768,7 +1778,7 @@ impl DownloadManager {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| name.clone());
         events::emit(Payload::DownloadStarted(events::DownloadStarted {
-            file_id,
+            file_id: file_id.clone(),
             relative_path: event_path(&file.relative_path, &starting_as),
             name: starting_as,
             size_bytes: file.file_size,
@@ -1790,7 +1800,7 @@ impl DownloadManager {
             let attempt = redownloads + 1;
             let will_redownload = redownloads < max_redownloads;
             warn!(
-                file_id,
+                file_id = file_id.log(),
                 name = %filename,
                 method = "crc32",
                 expected,
@@ -1801,7 +1811,7 @@ impl DownloadManager {
             let _ = tokio::fs::remove_file(&temp_path).await;
             if verify {
                 events::emit(Payload::VerifyFailed(events::VerifyFailed {
-                    file_id,
+                    file_id: file_id.clone(),
                     name: name.clone(),
                     relative_path: event_path(&file.relative_path, &name),
                     local_path: target_path.display().to_string(),
@@ -1829,7 +1839,7 @@ impl DownloadManager {
             if verify {
                 telemetry::verify::record_redownload("download");
                 events::emit(Payload::VerifyRedownload(events::VerifyRedownload {
-                    file_id,
+                    file_id: file_id.clone(),
                     name: name.clone(),
                     relative_path: event_path(&file.relative_path, &name),
                     size_bytes: file.file_size,
@@ -1887,7 +1897,7 @@ impl DownloadManager {
                 let fetched = file.file_size - resumed_from.unwrap_or(0);
                 if let Some(ref callback) = progress_callback {
                     let mut progress =
-                        DownloadProgress::new(file_id, filename.clone(), file.file_size);
+                        DownloadProgress::new(file_id.clone(), filename.clone(), file.file_size);
                     progress.bytes_downloaded = file.file_size;
                     progress.complete = true;
                     callback.on_file_progress(&progress);
@@ -1917,17 +1927,17 @@ impl DownloadManager {
                     .unwrap_or_else(|| name.clone());
                 if verify {
                     info!(
-                        file_id,
+                        file_id = file_id.log(),
                         name = %saved_as,
                         method = verified.method,
                         crc32 = verified.crc32.as_deref().unwrap_or(""),
                         redownloads,
                         "Download verified"
                     );
-                    self.mark_problems_fixed(file_id).await;
+                    self.mark_problems_fixed(file_id.clone()).await;
                     // Before download.finished, so 031's refresh only sees checked files (R4)
                     events::emit(Payload::VerifyPassed(events::VerifyPassed {
-                        file_id,
+                        file_id: file_id.clone(),
                         relative_path: event_path(&file.relative_path, &saved_as),
                         name: saved_as.clone(),
                         local_path: target_path.display().to_string(),
@@ -1939,7 +1949,7 @@ impl DownloadManager {
                     }));
                 }
                 events::emit(Payload::DownloadFinished(events::DownloadFinished {
-                    file_id,
+                    file_id: file_id.clone(),
                     relative_path: event_path(&file.relative_path, &saved_as),
                     name: saved_as,
                     local_path: target_path.display().to_string(),
@@ -1950,7 +1960,7 @@ impl DownloadManager {
                     resumed: resumed_from.is_some_and(|from| from > 0),
                 }));
                 if let Some(ref callback) = progress_callback {
-                    callback.on_file_complete(file_id, &filename, true);
+                    callback.on_file_complete(file_id.clone(), &filename, true);
                 }
                 drop(claims);
                 Ok(DownloadOperationResult {
@@ -1963,7 +1973,7 @@ impl DownloadManager {
                 })
             }
             Err(DownloadError::Stopped) => {
-                info!(file_id, name = %filename, "Download stopped; partial file kept");
+                info!(file_id = file_id.log(), name = %filename, "Download stopped; partial file kept");
                 if tokio::fs::metadata(&temp_path)
                     .await
                     .is_ok_and(|m| m.len() > 0)
@@ -1974,10 +1984,10 @@ impl DownloadManager {
             }
             Err(e) => {
                 telemetry::download::failed(e.fail_reason());
-                self.note_failure(file_id, &e);
+                self.note_failure(file_id.clone(), &e);
                 error!("Download failed for {}: {}", filename, e);
                 events::emit(Payload::DownloadFailed(events::DownloadFailed {
-                    file_id,
+                    file_id: file_id.clone(),
                     relative_path: event_path(&file.relative_path, &name),
                     name: name.clone(),
                     size_bytes: file.file_size,
@@ -1992,7 +2002,7 @@ impl DownloadManager {
                     }
                 }
                 if let Some(ref callback) = progress_callback {
-                    callback.on_file_complete(file_id, &filename, false);
+                    callback.on_file_complete(file_id.clone(), &filename, false);
                 }
                 Ok(DownloadOperationResult {
                     file_id,
@@ -2028,10 +2038,11 @@ impl DownloadManager {
     /// Queue page meanwhile, with the bytes read as its progress (R4).
     async fn checksum_matches(
         &self,
-        file_id: i64,
+        file_id: impl Into<RemoteId>,
         path: &std::path::Path,
         remote: &str,
     ) -> DownloadResult<bool> {
+        let file_id: RemoteId = file_id.into();
         let started = Instant::now();
         let local = self
             .with_read_progress(file_id, "checking", |progress| crc32_file(path, progress))
@@ -2049,23 +2060,25 @@ impl DownloadManager {
     /// Run a file read with its progress shown on the Queue page as `phase`
     async fn with_read_progress<T, Fut>(
         &self,
-        file_id: i64,
+        file_id: impl Into<RemoteId>,
         phase: &'static str,
         read: impl FnOnce(Box<dyn Fn(u64) + Send + 'static>) -> Fut,
     ) -> T
     where
         Fut: std::future::Future<Output = T>,
     {
+        let file_id: RemoteId = file_id.into();
         self.checking
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(file_id, (0, Instant::now(), phase));
+            .insert(file_id.clone(), (0, Instant::now(), phase));
         let checking = self.checking.clone();
+        let reading = file_id.clone();
         let result = read(Box::new(move |bytes| {
             if let Some(entry) = checking
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .get_mut(&file_id)
+                .get_mut(&reading)
             {
                 entry.0 = bytes;
             }
@@ -2092,7 +2105,7 @@ impl DownloadManager {
             return Ok(std::borrow::Cow::Borrowed(&file.download_url));
         }
         self.client
-            .download_link(file.file_id.into())
+            .download_link(file.file_id.clone())
             .await
             .map(std::borrow::Cow::Owned)
             .map_err(DownloadError::ClientError)
@@ -2112,15 +2125,15 @@ impl DownloadManager {
         resume_from: Option<u64>,
         hash: bool,
     ) -> DownloadResult<Transferred> {
-        self.progress_trackers
-            .write()
-            .await
-            .insert(file.file_id, ProgressTracker::new(resume_from.unwrap_or(0)));
+        self.progress_trackers.write().await.insert(
+            file.file_id.clone(),
+            ProgressTracker::new(resume_from.unwrap_or(0)),
+        );
 
         let temp_path = create_temp_path(target_path)?;
         let client = &self.client;
         let resume_enabled = config.resume_enabled;
-        let stop = self.stop_signal(file.file_id);
+        let stop = self.stop_signal(file.file_id.clone());
         let label = format!("Download {}", filename);
         let attempts = std::sync::atomic::AtomicU32::new(0);
         let download = retry_with_stall_detection(
@@ -2136,7 +2149,7 @@ impl DownloadManager {
                     _ if !hash => None,
                     Some(len) if len > 0 => {
                         let digest = self
-                            .with_read_progress(file.file_id, "verifying", |progress| {
+                            .with_read_progress(file.file_id.clone(), "verifying", |progress| {
                                 crc32_prefix(&temp_path, len, progress)
                             })
                             .await?;
@@ -2187,7 +2200,7 @@ impl DownloadManager {
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_else(|| filename.to_string());
                     events::emit(Payload::DownloadProgress(events::DownloadProgress {
-                        file_id: file.file_id,
+                        file_id: file.file_id.clone(),
                         relative_path: event_path(&file.relative_path, &name),
                         name,
                         size_bytes: file.file_size,
@@ -2226,7 +2239,7 @@ impl DownloadManager {
         let id = match database
             .downloads()
             .insert_with_retry_count(
-                file.file_id,
+                file.file_id.clone(),
                 filename,
                 file.file_size as i64,
                 path.to_str().unwrap_or(""),
@@ -2266,7 +2279,7 @@ impl DownloadManager {
         let problem = putio_sync_db::NewProblem {
             run_id: None,
             source: "download".to_string(),
-            file_id: file.file_id,
+            file_id: file.file_id.clone(),
             name: name.to_string(),
             local_path: Some(path.display().to_string()),
             result: "failed".to_string(),
@@ -2282,9 +2295,10 @@ impl DownloadManager {
     }
 
     /// A file that now matches no longer counts as a problem
-    async fn mark_problems_fixed(&self, file_id: i64) {
+    async fn mark_problems_fixed(&self, file_id: impl Into<RemoteId>) {
+        let file_id: RemoteId = file_id.into();
         if let Some(database) = &self.database {
-            if let Err(e) = database.verify().mark_fixed(file_id).await {
+            if let Err(e) = database.verify().mark_fixed(file_id.clone()).await {
                 warn!(
                     "Failed to mark verification problems of {} fixed: {}",
                     file_id, e
@@ -2309,7 +2323,7 @@ impl DownloadManager {
         let history = database.history();
         let id = match history
             .insert(
-                file.file_id,
+                file.file_id.clone(),
                 filename,
                 file.file_size as i64,
                 putio_sync_db::models::HistoryAction::Downloaded,
@@ -2411,14 +2425,14 @@ impl DownloadManager {
         let Some(db) = self.database.as_ref() else {
             return;
         };
-        let tracked: Vec<(i64, u32)> = locked(&self.transient_failures)
+        let tracked: Vec<(RemoteId, u32)> = locked(&self.transient_failures)
             .iter()
-            .map(|(id, n)| (*id, *n))
+            .map(|(id, n)| (id.clone(), *n))
             .collect();
         if tracked.is_empty() {
             return;
         }
-        let failed: HashSet<i64> = match db.queue().failed().await {
+        let failed: HashSet<RemoteId> = match db.queue().failed().await {
             Ok(rows) => rows.into_iter().map(|r| r.file_id).collect(),
             Err(e) => {
                 warn!(error = %e, "Could not read the failed files to queue them again");
@@ -2433,7 +2447,7 @@ impl DownloadManager {
                     // Gone, retried by hand or done: nothing to track
                     map.remove(&id);
                 } else if tries < MAX_SYNC_REQUEUES {
-                    map.insert(id, tries + 1);
+                    map.insert(id.clone(), tries + 1);
                     retry.push(id);
                 } else {
                     map.remove(&id);
@@ -2458,7 +2472,8 @@ impl DownloadManager {
     ///
     /// Files keep their Put.io path relative to the root, so a folder queued from the UI
     /// lands where the sync would put it.
-    pub async fn enqueue_tree(&self, root_id: i64) -> DownloadResult<SyncStats> {
+    pub async fn enqueue_tree(&self, root_id: impl Into<RemoteId>) -> DownloadResult<SyncStats> {
+        let root_id: RemoteId = root_id.into();
         Ok(self.enqueue_tree_report(root_id, false).await?.stats)
     }
 
@@ -2471,18 +2486,20 @@ impl DownloadManager {
     /// folder queued from the UI was asked for. Only the sync pass keeps files on Put.io.
     pub async fn enqueue_tree_report(
         &self,
-        root_id: i64,
+        root_id: impl Into<RemoteId>,
         fixed_path: bool,
     ) -> DownloadResult<TreeReport> {
+        let root_id: RemoteId = root_id.into();
         self.enqueue_tree_inner(root_id, fixed_path, false).await
     }
 
     async fn enqueue_tree_inner(
         &self,
-        root_id: i64,
+        root_id: impl Into<RemoteId>,
         fixed_path: bool,
         honour_stream: bool,
     ) -> DownloadResult<TreeReport> {
+        let root_id: RemoteId = root_id.into();
         let mut stats = SyncStats::default();
         let mut report_files = Vec::new();
 
@@ -2492,21 +2509,21 @@ impl DownloadManager {
         })?;
 
         // List the tree from Put.io (root folder 0 for the sync)
-        let (files_with_paths, root_name) = match self.list_tree(root_id).await {
+        let (files_with_paths, root_name) = match self.list_tree(root_id.clone()).await {
             Ok(listed) => listed,
             Err(e) => {
-                error!(root_id, error = %error_chain(&e), "Failed to list files from Put.io");
+                error!(root_id = root_id.log(), error = %error_chain(&e), "Failed to list files from Put.io");
                 return Err(e);
             }
         };
 
         // Parent of every listed item, to match files to the transfer that made them
-        let parents: HashMap<i64, Option<i64>> = files_with_paths
+        let parents: HashMap<RemoteId, Option<RemoteId>> = files_with_paths
             .iter()
-            .map(|(f, _)| (f.id, f.parent_id))
+            .map(|(f, _)| (f.id.clone(), f.parent_id.clone()))
             .collect();
         // Fetched the first time a file is queued, so a sync with nothing new costs no call
-        let mut transfers: Option<HashMap<i64, Transfer>> = None;
+        let mut transfers: Option<HashMap<RemoteId, Transfer>> = None;
         // File choices (feature 070) apply to the sync only: an explicit "Download" and
         // the *arr still take every file. With no choice stored this costs one query.
         let choices = if honour_stream {
@@ -2521,10 +2538,10 @@ impl DownloadManager {
                 .iter()
                 .map(|(f, _)| {
                     let node = Node {
-                        parent: f.parent_id,
+                        parent: f.parent_id.clone(),
                         name: sanitize_filename(&f.name),
                     };
-                    (f.id, node)
+                    (f.id.clone(), node)
                 })
                 .collect()
         };
@@ -2568,14 +2585,14 @@ impl DownloadManager {
         };
         // What is already downloaded or queued, read once: a pass over thousands of files
         // costs two queries, not two per file
-        let completed_ids: HashSet<i64> = match downloads_repo.completed().await {
+        let completed_ids: HashSet<RemoteId> = match downloads_repo.completed().await {
             Ok(rows) => rows.into_iter().map(|(id, _, _)| id).collect(),
             Err(e) => {
                 warn!(error = %e, "Failed to read completed downloads");
                 HashSet::new()
             }
         };
-        let mut queued_ids: HashMap<i64, String> = match queue_repo.statuses().await {
+        let mut queued_ids: HashMap<RemoteId, String> = match queue_repo.statuses().await {
             Ok(rows) => rows.into_iter().collect(),
             Err(e) => {
                 warn!(error = %e, "Failed to read the queue; queueing relies on the insert's conflict handling");
@@ -2599,7 +2616,7 @@ impl DownloadManager {
         for (file, relative_path) in downloadable_files {
             let mut decide = |decision: TreeDecision| {
                 report_files.push(TreeFile {
-                    file_id: file.id,
+                    file_id: file.id.clone(),
                     name: file.name.clone(),
                     size: file.size,
                     relative_path: relative_path.clone(),
@@ -2609,10 +2626,10 @@ impl DownloadManager {
             if !gated.is_empty() {
                 let transfer = transfers
                     .as_ref()
-                    .and_then(|t| matching_transfer(file.id, &parents, t));
+                    .and_then(|t| matching_transfer(file.id.clone(), &parents, t));
                 if transfer.is_some_and(|t| gated.contains(&t.id)) {
                     debug!(
-                        file_id = file.id,
+                        file_id = file.id.log(),
                         "Skipping file until its release is checked"
                     );
                     stats.files_skipped += 1;
@@ -2626,7 +2643,7 @@ impl DownloadManager {
             let known = completed_ids.contains(&file.id) || queued_ids.contains_key(&file.id);
             // A choice made for the file's transfer wins over the rules, the filters,
             // stream mode and filter plugins (feature 070)
-            let chosen = choices.wanted(file.id, &nodes);
+            let chosen = choices.wanted(file.id.clone(), &nodes);
             if chosen == Some(false) {
                 if known {
                     // Already downloaded, or its download is running
@@ -2675,7 +2692,7 @@ impl DownloadManager {
                 }
                 if fixed_path {
                     info!(
-                        file_id = file.id,
+                        file_id = file.id.log(),
                         name = %file.name,
                         rule = rule.as_deref().unwrap_or("global"),
                         "Stream mode ignored: Radarr/Sonarr need the file downloaded"
@@ -2701,7 +2718,7 @@ impl DownloadManager {
                     && rules.delete_blocked.value
                 {
                     to_delete.push((
-                        file.id,
+                        file.id.clone(),
                         file.name.clone(),
                         relative_path.clone(),
                         decision.clone(),
@@ -2741,7 +2758,7 @@ impl DownloadManager {
             );
 
             // Kept with the row only where links last; the download asks for its own
-            let download_url = link_to_keep(self.client.as_ref(), file.id.into())
+            let download_url = link_to_keep(self.client.as_ref(), file.id.clone())
                 .await
                 .map_err(DownloadError::ClientError)?;
 
@@ -2750,10 +2767,11 @@ impl DownloadManager {
             if transfers.is_none() {
                 transfers = Some(self.transfers_by_file().await);
             }
-            let transfer = matching_transfer(file.id, &parents, transfers.as_ref().unwrap());
+            let transfer =
+                matching_transfer(file.id.clone(), &parents, transfers.as_ref().unwrap());
             let held = match transfer {
-                Some(t) => db.holds().is_held(t.id).await.unwrap_or_else(|e| {
-                    warn!(transfer_id = t.id, error = %e, "Failed to check the transfer hold");
+                Some(t) => db.holds().is_held(t.id.clone()).await.unwrap_or_else(|e| {
+                    warn!(transfer_id = t.id.log(), error = %e, "Failed to check the transfer hold");
                     false
                 }),
                 None => false,
@@ -2761,7 +2779,7 @@ impl DownloadManager {
 
             match queue_repo
                 .add_with_path_kept(
-                    file.id,
+                    file.id.clone(),
                     &file.name,
                     file.size,
                     &download_url,
@@ -2777,14 +2795,14 @@ impl DownloadManager {
                 .await
             {
                 Ok(_) => {
-                    queued_ids.insert(file.id, "pending".to_string());
+                    queued_ids.insert(file.id.clone(), "pending".to_string());
                     stats.files_downloaded += 1; // Renamed but means "added to queue"
                     decide(TreeDecision::Queued);
                     debug!("Added to queue: {}", file.name);
-                    self.forget_decision(db, file.id).await;
+                    self.forget_decision(db, file.id.clone()).await;
                     let source = download_source(db, transfer, &relative_path).await;
-                    if let Err(e) = db.sources().record(file.id, &source).await {
-                        warn!(file_id = file.id, error = %e, "Failed to record download source");
+                    if let Err(e) = db.sources().record(file.id.clone(), &source).await {
+                        warn!(file_id = file.id.log(), error = %e, "Failed to record download source");
                     }
                 }
                 Err(e) => {
@@ -2845,31 +2863,37 @@ impl DownloadManager {
         &self,
         db: &Database,
         streamed: &[ArrivedFile],
-        known: &HashSet<i64>,
+        known: &HashSet<RemoteId>,
         steps: &[Arc<dyn ArrivedStep>],
         full: bool,
     ) {
         let repo = db.stream_files();
         let steps: Vec<&'static str> = steps.iter().map(|s| s.name()).collect();
         for file in streamed.iter().filter(|f| !known.contains(&f.file_id)) {
-            self.forget_decision(db, file.file_id).await;
+            self.forget_decision(db, file.file_id.clone()).await;
             telemetry::sync::rule_decision(RuleDecision::Streamed);
             info!(
-                file_id = file.file_id,
+                file_id = file.file_id.log(),
                 name = %file.name,
                 folder = %file.folder,
                 "Kept on Put.io (stream mode)"
             );
             if let Err(e) = repo
-                .add(file.file_id, &file.name, &file.folder, file.size, &steps)
+                .add(
+                    file.file_id.clone(),
+                    &file.name,
+                    &file.folder,
+                    file.size,
+                    &steps,
+                )
                 .await
             {
-                warn!(file_id = file.file_id, error = %e, "Failed to record streamed file");
+                warn!(file_id = file.file_id.log(), error = %e, "Failed to record streamed file");
             }
         }
         if full {
-            let seen: HashSet<i64> = streamed.iter().map(|f| f.file_id).collect();
-            let gone: Vec<i64> = known.difference(&seen).copied().collect();
+            let seen: HashSet<RemoteId> = streamed.iter().map(|f| f.file_id.clone()).collect();
+            let gone: Vec<RemoteId> = known.difference(&seen).cloned().collect();
             match repo.remove(&gone).await {
                 Ok(0) => {}
                 Ok(n) => debug!(count = n, "Forgot files no longer streamed"),
@@ -2884,7 +2908,7 @@ impl DownloadManager {
     async fn load_choices(
         &self,
         db: &Database,
-        listed: &HashMap<i64, Option<i64>>,
+        listed: &HashMap<RemoteId, Option<RemoteId>>,
         full: bool,
     ) -> Choices {
         let repo = db.choices();
@@ -2901,25 +2925,30 @@ impl DownloadManager {
         if choices.iter().any(|c| c.root_file_id.is_none()) {
             match self.client.list_transfers().await {
                 Ok(transfers) => {
-                    let roots: HashMap<i64, Option<i64>> =
-                        transfers.iter().map(|t| (t.id, t.file_id)).collect();
+                    let roots: HashMap<RemoteId, Option<RemoteId>> = transfers
+                        .iter()
+                        .map(|t| (t.id.clone(), t.file_id.clone()))
+                        .collect();
                     for choice in choices.iter_mut().filter(|c| c.root_file_id.is_none()) {
                         match roots.get(&choice.transfer_id) {
                             Some(Some(root)) => {
-                                choice.root_file_id = Some(*root);
-                                if let Err(e) = repo.set_root(choice.transfer_id, *root).await {
-                                    warn!(transfer_id = choice.transfer_id, error = %e, "Failed to record the root of a file choice");
+                                choice.root_file_id = Some((*root).clone());
+                                if let Err(e) = repo
+                                    .set_root(choice.transfer_id.clone(), root.clone())
+                                    .await
+                                {
+                                    warn!(transfer_id = choice.transfer_id.log(), error = %e, "Failed to record the root of a file choice");
                                 }
                             }
                             // Put.io has not made its files yet
                             Some(None) => {}
                             None => {
                                 info!(
-                                    transfer_id = choice.transfer_id,
+                                    transfer_id = choice.transfer_id.log(),
                                     "Forgot the file choice of a transfer no longer on Put.io"
                                 );
-                                if let Err(e) = repo.remove(choice.transfer_id).await {
-                                    warn!(transfer_id = choice.transfer_id, error = %e, "Failed to forget a file choice");
+                                if let Err(e) = repo.remove(choice.transfer_id.clone()).await {
+                                    warn!(transfer_id = choice.transfer_id.log(), error = %e, "Failed to forget a file choice");
                                 }
                             }
                         }
@@ -2934,14 +2963,15 @@ impl DownloadManager {
             for choice in &choices {
                 let gone = choice
                     .root_file_id
+                    .clone()
                     .is_some_and(|r| !listed.contains_key(&r));
                 if gone {
                     debug!(
-                        transfer_id = choice.transfer_id,
+                        transfer_id = choice.transfer_id.log(),
                         "Forgot the file choice of files no longer on Put.io"
                     );
-                    if let Err(e) = repo.remove(choice.transfer_id).await {
-                        warn!(transfer_id = choice.transfer_id, error = %e, "Failed to forget a file choice");
+                    if let Err(e) = repo.remove(choice.transfer_id.clone()).await {
+                        warn!(transfer_id = choice.transfer_id.log(), error = %e, "Failed to forget a file choice");
                     }
                 }
             }
@@ -2951,21 +2981,28 @@ impl DownloadManager {
 
     /// Record a file its transfer's choice leaves on Put.io, the first time this process
     /// sees it (feature 070). It is never deleted from Put.io.
-    async fn note_choice(&self, db: &Database, file_id: i64, name: &str, folder: &str) {
+    async fn note_choice(
+        &self,
+        db: &Database,
+        file_id: impl Into<RemoteId>,
+        name: &str,
+        folder: &str,
+    ) {
+        let file_id: RemoteId = file_id.into();
         let first_time = self
             .choice_noted
             .lock()
-            .map(|mut noted| noted.insert(file_id))
+            .map(|mut noted| noted.insert(file_id.clone()))
             .unwrap_or(true);
         if !first_time {
             return;
         }
         telemetry::sync::rule_decision(RuleDecision::Skipped);
-        info!(file_id, name = %name, folder = %folder, "Left on Put.io by your choice");
+        info!(file_id = file_id.log(), name = %name, folder = %folder, "Left on Put.io by your choice");
         if let Err(e) = db
             .rule_decisions()
             .record(
-                file_id,
+                file_id.clone(),
                 name,
                 folder,
                 RuleDecision::Skipped,
@@ -2974,7 +3011,7 @@ impl DownloadManager {
             )
             .await
         {
-            warn!(file_id, error = %e, "Failed to record a file left out by choice");
+            warn!(file_id = file_id.log(), error = %e, "Failed to record a file left out by choice");
         }
     }
 
@@ -2982,18 +3019,22 @@ impl DownloadManager {
     /// under the item the transfer made on Put.io. `root_file_id` is `None`, and the
     /// list empty, until Put.io has made that item. A transfer cleared from Put.io's
     /// list is still found through its stored choice.
-    pub async fn transfer_files(&self, transfer_id: i64) -> DownloadResult<TransferFiles> {
+    pub async fn transfer_files(
+        &self,
+        transfer_id: impl Into<RemoteId>,
+    ) -> DownloadResult<TransferFiles> {
+        let transfer_id: RemoteId = transfer_id.into();
         let stored_root = match self.database.as_ref() {
             Some(db) => db
                 .choices()
-                .get(transfer_id)
+                .get(transfer_id.clone())
                 .await
                 .ok()
                 .flatten()
                 .and_then(|c| c.root_file_id),
             None => None,
         };
-        let (name, root) = match self.client.transfer(transfer_id.into()).await {
+        let (name, root) = match self.client.transfer(transfer_id).await {
             Ok(transfer) => (Some(transfer.name), transfer.file_id.or(stored_root)),
             Err(_) if stored_root.is_some() => (None, stored_root),
             Err(e) => return Err(DownloadError::ClientError(e)),
@@ -3005,24 +3046,24 @@ impl DownloadManager {
                 files: Vec::new(),
             });
         };
-        let (listed, root_name) = self.list_tree(root).await?;
+        let (listed, root_name) = self.list_tree(root.clone()).await?;
         let nodes: Nodes = listed
             .iter()
             .map(|(f, _)| {
                 let node = Node {
-                    parent: f.parent_id,
+                    parent: f.parent_id.clone(),
                     name: sanitize_filename(&f.name),
                 };
-                (f.id, node)
+                (f.id.clone(), node)
             })
             .collect();
         let mut files: Vec<TransferFile> = listed
             .iter()
             .filter(|(f, _)| f.file_type != "FOLDER")
             .filter_map(|(f, _)| {
-                let (_, path) = choice::locate(f.id, &nodes, |id| id == root)?;
+                let (_, path) = choice::locate(&f.id, &nodes, |id| *id == root)?;
                 Some(TransferFile {
-                    file_id: f.id,
+                    file_id: f.id.clone(),
                     path,
                     size: f.size,
                 })
@@ -3046,10 +3087,10 @@ impl DownloadManager {
         })?;
         // Before Put.io has made the files the choice is stored as it is; the sync
         // matches it later
-        let listed = match self.transfer_files(choice.transfer_id).await {
+        let listed = match self.transfer_files(choice.transfer_id.clone()).await {
             Ok(listed) => listed,
             Err(e) => {
-                debug!(transfer_id = choice.transfer_id, error = %error_chain(&e), "File choice saved without a listing");
+                debug!(transfer_id = choice.transfer_id.log(), error = %error_chain(&e), "File choice saved without a listing");
                 TransferFiles::default()
             }
         };
@@ -3061,7 +3102,7 @@ impl DownloadManager {
             .await
             .map_err(|e| DownloadError::InternalError(e.to_string()))?;
 
-        let statuses: HashMap<i64, String> = db
+        let statuses: HashMap<RemoteId, String> = db
             .queue()
             .statuses()
             .await
@@ -3070,17 +3111,17 @@ impl DownloadManager {
         let mut removed = 0;
         for file in &listed.files {
             if choice.wants(&file.path) {
-                self.forget_choice_note(db, file.file_id).await;
+                self.forget_choice_note(db, file.file_id.clone()).await;
                 continue;
             }
             let waiting = statuses
                 .get(&file.file_id)
                 .is_some_and(|s| matches!(s.as_str(), "pending" | "paused" | "failed"));
             if waiting {
-                match db.queue().remove(file.file_id).await {
+                match db.queue().remove(file.file_id.clone()).await {
                     Ok(()) => removed += 1,
                     Err(e) => {
-                        warn!(file_id = file.file_id, error = %e, "Failed to remove a file left out by choice from the queue")
+                        warn!(file_id = file.file_id.log(), error = %e, "Failed to remove a file left out by choice from the queue")
                     }
                 }
             }
@@ -3092,11 +3133,15 @@ impl DownloadManager {
 
     /// Forget the file choice of a transfer, so the folder rules decide again (feature
     /// 070). Returns whether it had one.
-    pub async fn clear_choice(&self, transfer_id: i64) -> DownloadResult<bool> {
+    pub async fn clear_choice(&self, transfer_id: impl Into<RemoteId>) -> DownloadResult<bool> {
+        let transfer_id: RemoteId = transfer_id.into();
         let db = self.database.as_ref().ok_or_else(|| {
             DownloadError::InternalError("Database required for file choices".to_string())
         })?;
-        let listed = self.transfer_files(transfer_id).await.unwrap_or_default();
+        let listed = self
+            .transfer_files(transfer_id.clone())
+            .await
+            .unwrap_or_default();
         let had = db
             .choices()
             .remove(transfer_id)
@@ -3104,7 +3149,7 @@ impl DownloadManager {
             .map_err(|e| DownloadError::InternalError(e.to_string()))?;
         if had {
             for file in &listed.files {
-                self.forget_choice_note(db, file.file_id).await;
+                self.forget_choice_note(db, file.file_id.clone()).await;
             }
             let _ = self.request_sync().await;
         }
@@ -3112,16 +3157,17 @@ impl DownloadManager {
     }
 
     /// Drop the "left out by your choice" record of a file the choice no longer leaves out
-    async fn forget_choice_note(&self, db: &Database, file_id: i64) {
+    async fn forget_choice_note(&self, db: &Database, file_id: impl Into<RemoteId>) {
+        let file_id: RemoteId = file_id.into();
         if let Ok(mut noted) = self.choice_noted.lock() {
             noted.remove(&file_id);
         }
         if let Err(e) = db
             .rule_decisions()
-            .remove_reason(file_id, choice::REASON)
+            .remove_reason(file_id.clone(), choice::REASON)
             .await
         {
-            warn!(file_id, error = %e, "Failed to remove a file choice record");
+            warn!(file_id = file_id.log(), error = %e, "Failed to remove a file choice record");
         }
     }
 
@@ -3129,15 +3175,16 @@ impl DownloadManager {
     async fn note_decision(
         &self,
         db: &Database,
-        file_id: i64,
+        file_id: impl Into<RemoteId>,
         name: &str,
         folder: &str,
         decision: &Decision,
     ) {
+        let file_id: RemoteId = file_id.into();
         let first_time = self
             .decided
             .lock()
-            .map(|mut decided| decided.insert(file_id))
+            .map(|mut decided| decided.insert(file_id.clone()))
             .unwrap_or(true);
         if !first_time {
             return;
@@ -3152,7 +3199,7 @@ impl DownloadManager {
         telemetry::sync::rule_decision(kind);
         match kind {
             RuleDecision::Skipped => warn!(
-                file_id,
+                file_id = file_id.log(),
                 name = %name,
                 folder = %folder,
                 rule = rule.unwrap_or("global"),
@@ -3160,7 +3207,7 @@ impl DownloadManager {
                 "Skipped file not downloaded"
             ),
             _ => warn!(
-                file_id,
+                file_id = file_id.log(),
                 name = %name,
                 folder = %folder,
                 rule = rule.unwrap_or("global"),
@@ -3170,15 +3217,16 @@ impl DownloadManager {
         }
         if let Err(e) = db
             .rule_decisions()
-            .record(file_id, name, folder, kind, &reason, rule)
+            .record(file_id.clone(), name, folder, kind, &reason, rule)
             .await
         {
-            warn!(file_id, error = %e, "Failed to record rule decision");
+            warn!(file_id = file_id.log(), error = %e, "Failed to record rule decision");
         }
     }
 
     /// A file is queued after all: drop its decision so a later block is noted again
-    async fn forget_decision(&self, db: &Database, file_id: i64) {
+    async fn forget_decision(&self, db: &Database, file_id: impl Into<RemoteId>) {
+        let file_id: RemoteId = file_id.into();
         let was_left_out = self
             .choice_noted
             .lock()
@@ -3191,8 +3239,8 @@ impl DownloadManager {
             .unwrap_or(true)
             || was_left_out;
         if was_decided {
-            if let Err(e) = db.rule_decisions().remove(file_id).await {
-                warn!(file_id, error = %e, "Failed to remove rule decision");
+            if let Err(e) = db.rule_decisions().remove(file_id.clone()).await {
+                warn!(file_id = file_id.log(), error = %e, "Failed to remove rule decision");
             }
         }
     }
@@ -3202,22 +3250,25 @@ impl DownloadManager {
     async fn delete_blocked(
         &self,
         db: &Database,
-        candidates: Vec<(i64, String, String, Decision)>,
+        candidates: Vec<(RemoteId, String, String, Decision)>,
     ) -> usize {
         let mut files = Vec::new();
         for candidate in candidates {
-            match db.queue().get_by_file_id(candidate.0).await {
+            match db.queue().get_by_file_id(candidate.0.clone()).await {
                 Ok(None) => files.push(candidate),
-                Ok(Some(_)) => debug!(file_id = candidate.0, "Blocked file is queued; not deleted"),
+                Ok(Some(_)) => debug!(
+                    file_id = candidate.0.log(),
+                    "Blocked file is queued; not deleted"
+                ),
                 Err(e) => {
-                    warn!(file_id = candidate.0, error = %e, "Queue check failed; not deleted")
+                    warn!(file_id = candidate.0.log(), error = %e, "Queue check failed; not deleted")
                 }
             }
         }
         if files.is_empty() {
             return 0;
         }
-        let ids: Vec<i64> = files.iter().map(|f| f.0).collect();
+        let ids: Vec<RemoteId> = files.iter().map(|f| f.0.clone()).collect();
         if let Err(e) = self.client.delete_files(remote_ids(&ids)).await {
             warn!(count = files.len(), error = %error_chain(&e), "Failed to delete blocked files from Put.io");
             return 0;
@@ -3227,7 +3278,7 @@ impl DownloadManager {
             let reason = decision.reason();
             telemetry::sync::rule_decision(RuleDecision::Deleted);
             info!(
-                file_id,
+                file_id = file_id.log(),
                 name = %name,
                 folder = %folder,
                 rule = rule.unwrap_or("global"),
@@ -3236,10 +3287,17 @@ impl DownloadManager {
             );
             if let Err(e) = db
                 .rule_decisions()
-                .record(*file_id, name, folder, RuleDecision::Deleted, &reason, rule)
+                .record(
+                    file_id.clone(),
+                    name,
+                    folder,
+                    RuleDecision::Deleted,
+                    &reason,
+                    rule,
+                )
                 .await
             {
-                warn!(file_id, error = %e, "Failed to record rule decision");
+                warn!(file_id = file_id.log(), error = %e, "Failed to record rule decision");
             }
         }
         files.len()
@@ -3249,9 +3307,10 @@ impl DownloadManager {
     /// file. Lists the tree; downloads, deletes and records nothing.
     pub async fn preview_rules(
         &self,
-        folder_id: i64,
+        folder_id: impl Into<RemoteId>,
         config: &DownloadConfig,
     ) -> DownloadResult<RulePreview> {
+        let folder_id: RemoteId = folder_id.into();
         let mut preview = RulePreview::default();
         let mut folders: HashMap<String, Effective> = HashMap::new();
         for (file, path) in self.list_tree(folder_id).await?.0 {
@@ -3285,7 +3344,7 @@ impl DownloadManager {
                 }
                 Decision::Blocked { .. } => {
                     preview.blocked += 1;
-                    rules.delete_blocked.value && !self.is_queued(file.id).await
+                    rules.delete_blocked.value && !self.is_queued(file.id.clone()).await
                 }
             };
             if would_delete {
@@ -3306,7 +3365,8 @@ impl DownloadManager {
         Ok(preview)
     }
 
-    async fn is_queued(&self, file_id: i64) -> bool {
+    async fn is_queued(&self, file_id: impl Into<RemoteId>) -> bool {
+        let file_id: RemoteId = file_id.into();
         match &self.database {
             Some(db) => matches!(db.queue().get_by_file_id(file_id).await, Ok(Some(_))),
             None => false,
@@ -3315,13 +3375,17 @@ impl DownloadManager {
 
     /// Path of a Put.io folder relative to the root, as rules and downloads use it: `""`
     /// for the root (`0`). A file is refused.
-    pub async fn putio_folder_path(&self, folder_id: i64) -> DownloadResult<String> {
+    pub async fn putio_folder_path(
+        &self,
+        folder_id: impl Into<RemoteId>,
+    ) -> DownloadResult<String> {
+        let folder_id: RemoteId = folder_id.into();
         if folder_id == 0 {
             return Ok(String::new());
         }
         let folder = self
             .client
-            .file(folder_id.into())
+            .file(folder_id)
             .await
             .map_err(DownloadError::ClientError)?;
         if folder.file_type != "FOLDER" {
@@ -3407,17 +3471,20 @@ impl DownloadManager {
         };
 
         let _busy = BusyGuard::new();
-        let file_id = queue_item.file_id;
-        let _stop = self.register_stop(file_id);
+        let file_id = queue_item.file_id.clone();
+        let _stop = self.register_stop(file_id.clone());
         // A pause between the claim and the registration above found no signal to stop
         if queue_repo
-            .get_by_file_id(file_id)
+            .get_by_file_id(file_id.clone())
             .await
             .ok()
             .flatten()
             .is_some_and(|row| row.status != "downloading")
         {
-            debug!(file_id, "Claimed row was paused before it started");
+            debug!(
+                file_id = file_id.log(),
+                "Claimed row was paused before it started"
+            );
             return Ok(true);
         }
         // The switch went on between the check above and the claim
@@ -3434,8 +3501,11 @@ impl DownloadManager {
             Some(guard) => guard,
             None => {
                 self.hold_for_space(&config, size);
-                if let Err(e) = queue_repo.unclaim_files(&[file_id]).await {
-                    warn!(file_id, error = %e, "Could not put the claimed file back in the queue");
+                if let Err(e) = queue_repo
+                    .unclaim_files(std::slice::from_ref(&file_id))
+                    .await
+                {
+                    warn!(file_id = file_id.log(), error = %e, "Could not put the claimed file back in the queue");
                 }
                 return Ok(false);
             }
@@ -3449,7 +3519,7 @@ impl DownloadManager {
         }
 
         debug!(
-            file_id,
+            file_id = file_id.log(),
             name = %queue_item.filename,
             "Processing queue item"
         );
@@ -3463,10 +3533,10 @@ impl DownloadManager {
             Ok(done) => done,
             Err(_) => {
                 error!(
-                    file_id,
+                    file_id = file_id.log(),
                     "Download task panicked; the file goes back in the queue"
                 );
-                self.unclaim(&[file_id]).await;
+                self.unclaim(std::slice::from_ref(&file_id)).await;
                 Err(DownloadError::InternalError(format!(
                     "download of file {} panicked",
                     file_id
@@ -3557,7 +3627,8 @@ impl DownloadManager {
     }
 
     /// Remember what failed for `file_id`, for its row's reason line (feature 066)
-    fn note_failure(&self, file_id: i64, error: &DownloadError) {
+    fn note_failure(&self, file_id: impl Into<RemoteId>, error: &DownloadError) {
+        let file_id: RemoteId = file_id.into();
         let kind = if error.is_storage_full() {
             "disk_full"
         } else {
@@ -3611,7 +3682,7 @@ impl DownloadManager {
 
     /// Put claimed rows back to pending, logging a failure: a row that stays on
     /// "downloading" is only found again by the next restart
-    async fn unclaim(&self, file_ids: &[i64]) {
+    async fn unclaim(&self, file_ids: &[RemoteId]) {
         let Some(db) = self.database.as_ref() else {
             return;
         };
@@ -3634,17 +3705,17 @@ impl DownloadManager {
         let file_id = queue_item.file_id;
 
         // Verify file still exists on Put.io and get current info
-        match self.client.file(file_id.into()).await {
+        match self.client.file(file_id.clone()).await {
             Ok(file_info) => {
                 debug!(
-                    file_id,
+                    file_id = file_id.log(),
                     name = %file_info.name,
                     size_bytes = file_info.size,
                     "File verified on Put.io"
                 );
 
                 // Like a failed look at the file: keep the row and try again later
-                let download_url = match self.client.download_link(file_id.into()).await {
+                let download_url = match self.client.download_link(file_id.clone()).await {
                     Ok(link) => link,
                     Err(e) => {
                         self.unclaim(&[file_id]).await;
@@ -3654,7 +3725,7 @@ impl DownloadManager {
 
                 // Download the file using the stored relative path
                 let download_file = DownloadFile {
-                    file_id,
+                    file_id: file_id.clone(),
                     filename: file_info.name.clone(),
                     relative_path: queue_item.relative_path.clone(),
                     file_size: file_info.size as u64,
@@ -3668,7 +3739,7 @@ impl DownloadManager {
                 match self.download_file(download_file, None).await {
                     Ok(result) if result.success => {
                         info!(
-                            file_id,
+                            file_id = file_id.log(),
                             name = %file_info.name,
                             size_bytes = file_info.size,
                             "Downloaded"
@@ -3683,8 +3754,12 @@ impl DownloadManager {
                             let gate = read_locked(&self.delete_gate).clone();
                             let deferred = match gate {
                                 Some(g) => {
-                                    g.defer(file_id, &queue_item.relative_path, &file_info.name)
-                                        .await
+                                    g.defer(
+                                        file_id.clone(),
+                                        &queue_item.relative_path,
+                                        &file_info.name,
+                                    )
+                                    .await
                                 }
                                 None => None,
                             };
@@ -3693,30 +3768,34 @@ impl DownloadManager {
                                     .duration_since(SystemTime::UNIX_EPOCH)
                                     .map(|d| d.as_secs() as i64)
                                     .unwrap_or(0);
-                                match db.deferred_deletes().insert(file_id, &item_key, now).await {
+                                match db
+                                    .deferred_deletes()
+                                    .insert(file_id.clone(), &item_key, now)
+                                    .await
+                                {
                                     Ok(()) => info!(
-                                        file_id, item = %item_key,
+                                        file_id = file_id.log(), item = %item_key,
                                         "Put.io delete waits for the subtitles stage"
                                     ),
                                     Err(e) => warn!(
-                                        file_id, error = %e,
+                                        file_id = file_id.log(), error = %e,
                                         "Could not defer the Put.io delete; the file stays on Put.io"
                                     ),
                                 }
                             } else {
                                 debug!(
-                                    file_id,
+                                    file_id = file_id.log(),
                                     name = %file_info.name,
                                     "Deleting file from Put.io"
                                 );
-                                match self.client.delete_files(vec![file_id.into()]).await {
+                                match self.client.delete_files(vec![file_id.clone()]).await {
                                     Ok(_) => {
                                         debug!(
-                                            file_id,
+                                            file_id = file_id.log(),
                                             name = %file_info.name,
                                             "Deleted from Put.io"
                                         );
-                                        cleanup_deleted(&[file_id]);
+                                        cleanup_deleted(std::slice::from_ref(&file_id));
                                     }
                                     Err(e) => {
                                         warn!(
@@ -3730,13 +3809,13 @@ impl DownloadManager {
 
                         // Update queue status to completed and remove
                         if let Err(e) = queue_repo
-                            .update_status(file_id, QueueStatus::Completed)
+                            .update_status(file_id.clone(), QueueStatus::Completed)
                             .await
                         {
                             warn!("Failed to update queue status to completed: {}", e);
                         }
 
-                        if let Err(e) = queue_repo.remove(file_id).await {
+                        if let Err(e) = queue_repo.remove(file_id.clone()).await {
                             warn!("Failed to remove completed item from queue: {}", e);
                         }
                         locked(&self.transient_failures).remove(&file_id);
@@ -3754,7 +3833,9 @@ impl DownloadManager {
                             Err(e) => e.is_transient(),
                         };
                         if transient {
-                            locked(&self.transient_failures).entry(file_id).or_insert(0);
+                            locked(&self.transient_failures)
+                                .entry(file_id.clone())
+                                .or_insert(0);
                         } else {
                             locked(&self.transient_failures).remove(&file_id);
                         }
@@ -3783,7 +3864,7 @@ impl DownloadManager {
             // file: keep the row, and let the worker back off before it tries again
             Err(e) => {
                 warn!(
-                    file_id,
+                    file_id = file_id.log(),
                     "Could not check file on Put.io, keeping it queued: {}", e
                 );
                 self.unclaim(&[file_id]).await;
@@ -3999,7 +4080,7 @@ impl DownloadManager {
     /// Put.io transfers keyed by the file or folder they produced (feature 006, R4).
     /// A failed listing leaves every source unknown rather than failing the sync.
     /// Transfer ids with a pending release check; one cheap query when there are none
-    async fn gated_transfers(&self, db: &Database) -> HashSet<i64> {
+    async fn gated_transfers(&self, db: &Database) -> HashSet<RemoteId> {
         let releases = db.releases();
         match releases.has_pending().await {
             Ok(false) => HashSet::new(),
@@ -4017,11 +4098,11 @@ impl DownloadManager {
         }
     }
 
-    async fn transfers_by_file(&self) -> HashMap<i64, Transfer> {
+    async fn transfers_by_file(&self) -> HashMap<RemoteId, Transfer> {
         match self.client.list_transfers().await {
             Ok(transfers) => transfers
                 .into_iter()
-                .filter_map(|t| Some((t.file_id?, t)))
+                .filter_map(|t| Some((t.file_id.clone()?, t)))
                 .collect(),
             Err(e) => {
                 warn!(error = %error_chain(&e), "Failed to list transfers; download sources unknown");
@@ -4034,18 +4115,19 @@ impl DownloadManager {
     /// list for a file. Paths are relative to the Put.io root.
     async fn list_tree(
         &self,
-        root_id: i64,
+        root_id: impl Into<RemoteId>,
     ) -> DownloadResult<(Vec<(FileEntry, String)>, Option<String>)> {
+        let root_id: RemoteId = root_id.into();
         if root_id == 0 {
             return Ok((self.list_all_files(0, String::new()).await?, None));
         }
 
         let root = self
             .client
-            .file(root_id.into())
+            .file(root_id)
             .await
             .map_err(DownloadError::ClientError)?;
-        let parent_path = self.folder_path(root.parent_id).await?;
+        let parent_path = self.folder_path(root.parent_id.clone()).await?;
         let root_name = Some(sanitize_filename(&root.name));
         if root.file_type == "FOLDER" {
             let path = join_path(&parent_path, &sanitize_filename(&root.name));
@@ -4057,19 +4139,19 @@ impl DownloadManager {
 
     /// Relative path of a Put.io folder from the root, built the way `list_all_files`
     /// builds it while descending
-    async fn folder_path(&self, folder_id: Option<i64>) -> DownloadResult<String> {
+    async fn folder_path(&self, folder_id: Option<RemoteId>) -> DownloadResult<String> {
         // Guards against a parent cycle in a malformed response
         const MAX_DEPTH: usize = 64;
         let mut names = Vec::new();
-        let mut current = folder_id.unwrap_or(0);
+        let mut current = folder_id.unwrap_or(0.into());
         while current != 0 && names.len() < MAX_DEPTH {
             let folder = self
                 .client
-                .file(current.into())
+                .file(current)
                 .await
                 .map_err(DownloadError::ClientError)?;
             names.push(sanitize_filename(&folder.name));
-            current = folder.parent_id.unwrap_or(0);
+            current = folder.parent_id.unwrap_or(0.into());
         }
         names.reverse();
         Ok(names.join("/"))
@@ -4079,15 +4161,16 @@ impl DownloadManager {
     /// Returns a list of (FileEntry, relative_path) tuples, with paths under `base_path`
     async fn list_all_files(
         &self,
-        parent_id: i64,
+        parent_id: impl Into<RemoteId>,
         base_path: String,
     ) -> DownloadResult<Vec<(FileEntry, String)>> {
+        let parent_id: RemoteId = parent_id.into();
         use futures_util::stream::{FuturesUnordered, StreamExt};
 
         // List the folders a few at a time: one round trip each adds up over a big library
-        let mut listings: HashMap<i64, Vec<FileEntry>> = HashMap::new();
-        let mut pending = std::collections::VecDeque::from([parent_id]);
-        let mut seen = HashSet::from([parent_id]);
+        let mut listings: HashMap<RemoteId, Vec<FileEntry>> = HashMap::new();
+        let mut pending = std::collections::VecDeque::from([parent_id.clone()]);
+        let mut seen = HashSet::from([parent_id.clone()]);
         let mut in_flight = FuturesUnordered::new();
         loop {
             while in_flight.len() < LIST_CONCURRENCY {
@@ -4096,7 +4179,7 @@ impl DownloadManager {
                 };
                 debug!("Fetching files from folder: {}", id);
                 let client = &self.client;
-                in_flight.push(async move { (id, client.list_files(id.into()).await) });
+                in_flight.push(async move { (id.clone(), client.list_files(id).await) });
             }
             // An error drops the listings still in flight
             let Some((id, response)) = in_flight.next().await else {
@@ -4104,8 +4187,8 @@ impl DownloadManager {
             };
             let files = response.map_err(DownloadError::ClientError)?.files;
             for file in &files {
-                if file.file_type == "FOLDER" && seen.insert(file.id) {
-                    pending.push_back(file.id);
+                if file.file_type == "FOLDER" && seen.insert(file.id.clone()) {
+                    pending.push_back(file.id.clone());
                 }
             }
             listings.insert(id, files);
@@ -4126,7 +4209,7 @@ impl DownloadManager {
                     // Build the folder's relative path
                     let folder_path = join_path(&current_path, &sanitize_filename(&file.name));
 
-                    folders_to_process.push((file.id, folder_path));
+                    folders_to_process.push((file.id.clone(), folder_path));
                 }
                 // Store file with its relative path
                 all_files.push((file, current_path.clone()));
@@ -4237,8 +4320,9 @@ impl DownloadManager {
     /// Get progress for a specific download by file_id
     pub async fn get_download_progress(
         &self,
-        file_id: i64,
+        file_id: impl Into<RemoteId>,
     ) -> DownloadResult<Option<ActiveDownload>> {
+        let file_id: RemoteId = file_id.into();
         let active_downloads = self.get_active_downloads().await?;
         Ok(active_downloads.into_iter().find(|d| d.file_id == file_id))
     }
@@ -4248,7 +4332,8 @@ impl DownloadManager {
     /// Updates the queue item status to 'pending' so it won't be processed by workers.
     /// Note: This doesn't forcefully stop an in-progress download, but marks it to not
     /// be retried. The current download will complete or fail naturally.
-    pub async fn cancel_download(&self, file_id: i64) -> DownloadResult<()> {
+    pub async fn cancel_download(&self, file_id: impl Into<RemoteId>) -> DownloadResult<()> {
+        let file_id: RemoteId = file_id.into();
         let db = self.database.as_ref().ok_or_else(|| {
             DownloadError::InternalError("Database required for cancel operation".to_string())
         })?;
@@ -4257,7 +4342,7 @@ impl DownloadManager {
 
         // Update status to pending (effectively pausing it)
         queue_repo
-            .update_status(file_id, QueueStatus::Pending)
+            .update_status(file_id.clone(), QueueStatus::Pending)
             .await
             .map_err(|e| {
                 DownloadError::InternalError(format!("Failed to cancel download: {}", e))
@@ -4275,14 +4360,14 @@ impl DownloadManager {
     /// Set each queue row's status first (`paused`, or `pending` under the switch): a
     /// stopped file keeps its partial and its row is left as it is. Returns the ids that
     /// were running.
-    pub async fn stop_files(&self, file_ids: &[i64]) -> Vec<i64> {
+    pub async fn stop_files(&self, file_ids: &[RemoteId]) -> Vec<RemoteId> {
         let signals = locked(&self.stop_signals);
         file_ids
             .iter()
             .filter_map(|id| {
                 signals.get(id).map(|signal| {
                     signal.stop();
-                    *id
+                    id.clone()
                 })
             })
             .collect()
@@ -4377,7 +4462,7 @@ impl DownloadManager {
         };
         let list: Vec<_> = transfers
             .iter()
-            .map(|t| (t.id, TransferClass::of(&t.status)))
+            .map(|t| (t.id.clone(), TransferClass::of(&t.status)))
             .collect();
         let (changes, changed) = tracker.observe(&list);
         if changed {
@@ -4392,24 +4477,25 @@ impl DownloadManager {
         if changes.is_empty() {
             return;
         }
-        let mut ids: Vec<i64> = changes.iter().map(|(id, _)| *id).collect();
+        let mut ids: Vec<RemoteId> = changes.iter().map(|(id, _)| id.clone()).collect();
         ids.dedup();
         let labels = db.transfer_origins(&ids).await.unwrap_or_else(|e| {
             warn!(error = %e, "Failed to read transfer origins for events");
             HashMap::new()
         });
-        let by_id: HashMap<i64, &Transfer> = transfers.iter().map(|t| (t.id, t)).collect();
+        let by_id: HashMap<RemoteId, &Transfer> =
+            transfers.iter().map(|t| (t.id.clone(), t)).collect();
         for (id, change) in changes {
-            let Some(t) = by_id.get(&id) else {
+            let Some(t) = by_id.get(&(id).clone()) else {
                 continue;
             };
             let data = events::TransferChanged {
-                transfer_id: id,
+                transfer_id: id.clone(),
                 name: t.name.clone(),
-                origin: transfer_events::origin(labels.get(&id).map(String::as_str)),
+                origin: transfer_events::origin(labels.get(&(id)).map(String::as_str)),
                 status: t.status.clone(),
                 size_bytes: t.size,
-                file_id: t.file_id,
+                file_id: t.file_id.clone(),
                 error: t.error_message.clone().filter(|e| !e.is_empty()),
             };
             events::emit(match change {
@@ -4460,7 +4546,7 @@ impl DownloadManager {
             .as_ref()
             .map(|s| s.transfers.to_vec())
             .unwrap_or_default();
-        let transfer_ids: Vec<i64> = transfers.iter().map(|t| t.id).collect();
+        let transfer_ids: Vec<RemoteId> = transfers.iter().map(|t| t.id.clone()).collect();
         let files = db
             .pipeline_files(&transfer_ids, retention_hours)
             .await
@@ -4468,7 +4554,7 @@ impl DownloadManager {
         let holds = db.holds().list().await.map_err(internal)?;
         // Origins of the listed transfers and of transfers gone from Put.io
         let mut origin_ids = transfer_ids.clone();
-        origin_ids.extend(files.iter().filter_map(|f| f.transfer_id));
+        origin_ids.extend(files.iter().filter_map(|f| f.transfer_id.clone()));
         origin_ids.sort_unstable();
         origin_ids.dedup();
         let transfer_origins = db
@@ -4495,7 +4581,7 @@ impl DownloadManager {
             .collect();
         let stalls = transfer_ids
             .iter()
-            .filter_map(|id| stalls.get(*id).map(|s| (*id, s)))
+            .filter_map(|id| stalls.get(id.clone()).map(|s| (id.clone(), s)))
             .collect();
 
         // The start of the last finished sync run: a transfer done after it waits for
@@ -4565,7 +4651,7 @@ impl DownloadManager {
         telemetry::pipeline::set_nas_paused(paused);
         let mut stopped = 0;
         if paused {
-            let running: Vec<i64> = locked(&self.stop_signals).keys().copied().collect();
+            let running: Vec<RemoteId> = locked(&self.stop_signals).keys().cloned().collect();
             // Rows first, so a stopped file is left `pending`
             let requeued = db.queue().unclaim_files(&running).await.map_err(internal)?;
             stopped = self.stop_files(&requeued).await.len();
@@ -4579,7 +4665,7 @@ impl DownloadManager {
 
     /// Pause queue rows, and stop the ones that are running (feature 039, R10). Returns
     /// the ids that were paused.
-    pub async fn pause_files(&self, file_ids: &[i64]) -> DownloadResult<Vec<i64>> {
+    pub async fn pause_files(&self, file_ids: &[RemoteId]) -> DownloadResult<Vec<RemoteId>> {
         let db = self.database.as_ref().ok_or_else(|| {
             DownloadError::InternalError("Database required for pause".to_string())
         })?;
@@ -4595,7 +4681,7 @@ impl DownloadManager {
 
     /// Put paused queue rows back in the queue, in their old place. Returns the ids that
     /// were resumed.
-    pub async fn resume_files(&self, file_ids: &[i64]) -> DownloadResult<Vec<i64>> {
+    pub async fn resume_files(&self, file_ids: &[RemoteId]) -> DownloadResult<Vec<RemoteId>> {
         let db = self.database.as_ref().ok_or_else(|| {
             DownloadError::InternalError("Database required for resume".to_string())
         })?;
@@ -4641,14 +4727,14 @@ impl DownloadManager {
         &self,
         db: &Database,
         item: &PipelineItem,
-        files: Option<&Vec<(i64, String)>>,
+        files: Option<&Vec<(RemoteId, String)>>,
     ) -> DownloadResult<ActionResult> {
         if item.stage == Stage::Nas && item.state != State::WaitingForSync {
-            let ids: Vec<i64> = files
+            let ids: Vec<RemoteId> = files
                 .into_iter()
                 .flatten()
                 .filter(|(_, status)| status == "pending" || status == "downloading")
-                .map(|(id, _)| *id)
+                .map(|(id, _)| id.clone())
                 .collect();
             if ids.is_empty() {
                 return Ok(ActionResult::Already);
@@ -4659,7 +4745,7 @@ impl DownloadManager {
                 return Ok(ActionResult::Already);
             }
             info!(
-                transfer_id = item.transfer_id,
+                transfer_id = item.transfer_id.as_ref().map(putio_sync_client::RemoteId::log),
                 name = %item.name,
                 files = changed.len(),
                 "Paused transfer"
@@ -4670,17 +4756,26 @@ impl DownloadManager {
 
         // Still on Put.io, or finished and waiting for the sync: Put.io has no pause, so
         // the NAS download is held. An item in error has nothing to hold.
-        let Some(transfer_id) = item.transfer_id.filter(|_| item.state != State::Error) else {
+        let Some(transfer_id) = item
+            .transfer_id
+            .clone()
+            .filter(|_| item.state != State::Error)
+        else {
             return Ok(ActionResult::NotFound);
         };
-        if db.holds().is_held(transfer_id).await.map_err(internal)? {
+        if db
+            .holds()
+            .is_held(transfer_id.clone())
+            .await
+            .map_err(internal)?
+        {
             return Ok(ActionResult::Already);
         }
         db.holds()
-            .add(transfer_id, &item.name)
+            .add(transfer_id.clone(), &item.name)
             .await
             .map_err(internal)?;
-        info!(transfer_id, name = %item.name, files = 0, "Held transfer");
+        info!(transfer_id = transfer_id.log(), name = %item.name, files = 0, "Held transfer");
         telemetry::pipeline::action(PipelineAction::Hold);
         Ok(ActionResult::Held)
     }
@@ -4689,7 +4784,7 @@ impl DownloadManager {
     /// will arrive to hold (feature 039, R9). The list is the shared snapshot; a stale one
     /// (Put.io unreachable) is not trusted to say a transfer is gone. Returns the transfer
     /// ids released.
-    pub async fn release_stale_holds(&self, max_age: Duration) -> DownloadResult<Vec<i64>> {
+    pub async fn release_stale_holds(&self, max_age: Duration) -> DownloadResult<Vec<RemoteId>> {
         let Some(db) = self.database.as_ref() else {
             return Ok(Vec::new());
         };
@@ -4706,12 +4801,12 @@ impl DownloadManager {
             if !alive
                 && db
                     .holds()
-                    .remove(hold.transfer_id)
+                    .remove(hold.transfer_id.clone())
                     .await
                     .map_err(internal)?
             {
                 info!(
-                    transfer_id = hold.transfer_id,
+                    transfer_id = hold.transfer_id.log(),
                     name = %hold.name,
                     "Released the hold of a transfer that failed or is gone"
                 );
@@ -4741,21 +4836,21 @@ impl DownloadManager {
             let result = match items.get(key.as_str()) {
                 None => ActionResult::NotFound,
                 Some(item) => {
-                    let paused: Vec<i64> = queued
+                    let paused: Vec<RemoteId> = queued
                         .get(key)
                         .into_iter()
                         .flatten()
                         .filter(|(_, status)| status == "paused")
-                        .map(|(id, _)| *id)
+                        .map(|(id, _)| id.clone())
                         .collect();
-                    let released = match item.transfer_id {
+                    let released = match item.transfer_id.clone() {
                         Some(id) => db.holds().remove(id).await.map_err(internal)?,
                         None => false,
                     };
                     let resumed = self.resume_files(&paused).await?;
                     if released || !resumed.is_empty() {
                         info!(
-                            transfer_id = item.transfer_id,
+                            transfer_id = item.transfer_id.as_ref().map(putio_sync_client::RemoteId::log),
                             name = %item.name,
                             files = resumed.len(),
                             "Resumed transfer"
@@ -4782,7 +4877,7 @@ impl DownloadManager {
         &self,
         stalls: &StallTracker,
         retention_hours: u64,
-    ) -> DownloadResult<(Pipeline, HashMap<String, Vec<(i64, String)>>)> {
+    ) -> DownloadResult<(Pipeline, HashMap<String, Vec<(RemoteId, String)>>)> {
         let db = self.database.as_ref().ok_or_else(|| {
             DownloadError::InternalError("Database required for the pipeline".to_string())
         })?;
@@ -4793,12 +4888,12 @@ impl DownloadManager {
             }
             other => other?,
         };
-        let transfer_ids: Vec<i64> = pipeline
+        let transfer_ids: Vec<RemoteId> = pipeline
             .items
             .iter()
-            .filter_map(|i| i.transfer_id)
+            .filter_map(|i| i.transfer_id.clone())
             .collect();
-        let mut queued: HashMap<String, Vec<(i64, String)>> = HashMap::new();
+        let mut queued: HashMap<String, Vec<(RemoteId, String)>> = HashMap::new();
         for file in db
             .pipeline_files(&transfer_ids, retention_hours)
             .await
@@ -4815,17 +4910,18 @@ impl DownloadManager {
     }
 
     /// In-memory notes per file, such as "Started again: the partial download was gone"
-    pub fn file_notes(&self) -> HashMap<i64, String> {
+    pub fn file_notes(&self) -> HashMap<RemoteId, String> {
         locked(&self.notes).clone()
     }
 
     /// Register a stop signal for `file_id` until the guard is dropped
-    fn register_stop(&self, file_id: i64) -> StopGuard {
+    fn register_stop(&self, file_id: impl Into<RemoteId>) -> StopGuard {
+        let file_id: RemoteId = file_id.into();
         let signal = Arc::new(StopSignal::default());
         self.stop_signals
             .lock()
             .unwrap()
-            .insert(file_id, signal.clone());
+            .insert(file_id.clone(), signal.clone());
         StopGuard {
             signals: self.stop_signals.clone(),
             file_id,
@@ -4834,7 +4930,8 @@ impl DownloadManager {
     }
 
     /// The stop signal of a running `file_id`, if any
-    fn stop_signal(&self, file_id: i64) -> Option<Arc<StopSignal>> {
+    fn stop_signal(&self, file_id: impl Into<RemoteId>) -> Option<Arc<StopSignal>> {
+        let file_id: RemoteId = file_id.into();
         locked(&self.stop_signals).get(&file_id).cloned()
     }
 
@@ -4863,7 +4960,7 @@ fn internal(e: putio_sync_db::DbError) -> DownloadError {
 /// The transfer whose file or folder holds `file_id`, walking up the listed parents
 /// What a plugin is told about a file of the sync (feature 028)
 pub(crate) fn hook_file(
-    id: i64,
+    id: RemoteId,
     name: &str,
     size: u64,
     folder: &str,
@@ -4894,7 +4991,7 @@ async fn filtered(
     decision: Decision,
 ) -> Decision {
     let asked = hook_file(
-        file.id,
+        file.id.clone(),
         &file.name,
         file.size.max(0) as u64,
         folder,
@@ -4903,7 +5000,7 @@ async fn filtered(
     let Some((answer, plugin)) = hooks.filter(&asked).await else {
         return decision;
     };
-    debug!(file_id = file.id, plugin = %plugin, answer = ?answer, "Plugin filter answered");
+    debug!(file_id = file.id.log(), plugin = %plugin, answer = ?answer, "Plugin filter answered");
     match answer {
         FilterAnswer::Download => Decision::Download,
         FilterAnswer::Stream => Decision::Stream { rule: None },
@@ -4915,10 +5012,11 @@ async fn filtered(
 }
 
 fn matching_transfer<'t>(
-    file_id: i64,
-    parents: &HashMap<i64, Option<i64>>,
-    transfers: &'t HashMap<i64, Transfer>,
+    file_id: impl Into<RemoteId>,
+    parents: &HashMap<RemoteId, Option<RemoteId>>,
+    transfers: &'t HashMap<RemoteId, Transfer>,
 ) -> Option<&'t Transfer> {
+    let file_id: RemoteId = file_id.into();
     // Guards against a parent cycle in a malformed listing
     const MAX_DEPTH: usize = 64;
     let mut current = Some(file_id);
@@ -4927,7 +5025,7 @@ fn matching_transfer<'t>(
         if let Some(transfer) = transfers.get(&id) {
             return Some(transfer);
         }
-        current = parents.get(&id).copied().flatten();
+        current = parents.get(&id).cloned().flatten();
     }
     None
 }
@@ -4957,17 +5055,17 @@ async fn download_source(
         };
     };
 
-    let created = match db.sources().transfer_origin(transfer.id).await {
+    let created = match db.sources().transfer_origin(transfer.id.clone()).await {
         Ok(created) => created,
         Err(e) => {
-            warn!(transfer_id = transfer.id, error = %e, "Failed to read transfer origin");
+            warn!(transfer_id = transfer.id.log(), error = %e, "Failed to read transfer origin");
             None
         }
     };
     let source_type = SourceType::from_putio(transfer.transfer_type.as_deref());
     let torrent = source_type == SourceType::Torrent;
     DownloadSource {
-        transfer_id: Some(transfer.id),
+        transfer_id: Some(transfer.id.clone()),
         source_type: Some(source_type),
         tracker_host: transfer.any_tracker_host().filter(|_| torrent),
         is_private: torrent && transfer.is_private,
@@ -4979,7 +5077,7 @@ async fn download_source(
 
 /// A file's path under the download folder for events, `/`-separated
 /// `cleanup.deleted`: delete-after-download removed these from Put.io (feature 057)
-fn cleanup_deleted(file_ids: &[i64]) {
+fn cleanup_deleted(file_ids: &[RemoteId]) {
     events::emit(Payload::CleanupDeleted(events::CleanupDeleted {
         file_ids: file_ids.to_vec(),
         count: file_ids.len() as u64,
@@ -5068,7 +5166,7 @@ mod tests {
     #[test]
     fn test_download_file_struct() {
         let file = DownloadFile {
-            file_id: 123,
+            file_id: 123.into(),
             filename: "test.txt".to_string(),
             file_size: 1024,
             download_url: "https://example.com/test.txt".to_string(),
@@ -5087,7 +5185,7 @@ mod tests {
     #[test]
     fn test_download_operation_result() {
         let result = DownloadOperationResult {
-            file_id: 123,
+            file_id: 123.into(),
             success: true,
             error: None,
             bytes_downloaded: 1024,

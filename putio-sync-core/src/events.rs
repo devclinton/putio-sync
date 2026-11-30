@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use chrono::{DateTime, SecondsFormat, Utc};
+use putio_sync_client::RemoteId;
 use serde::{Deserialize, Serialize, Serializer};
 use tokio::sync::broadcast;
 
@@ -504,7 +505,7 @@ fn cut(s: &mut String) {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DownloadFinished {
     /// Put.io file id
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// File name as saved
     pub name: String,
     /// Path under the download folder, `/`-separated
@@ -525,7 +526,7 @@ pub struct DownloadFinished {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DownloadFailed {
     /// Put.io file id
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// File name
     pub name: String,
     /// Path under the download folder, `/`-separated
@@ -544,7 +545,7 @@ pub struct DownloadFailed {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TransferChanged {
     /// Put.io transfer id
-    pub transfer_id: i64,
+    pub transfer_id: RemoteId,
     /// Transfer name
     pub name: String,
     /// `radarr`, `sonarr`, `arr`, `watch`, `manual` or `putio`
@@ -554,7 +555,7 @@ pub struct TransferChanged {
     /// Size in bytes, when Put.io knows it
     pub size_bytes: Option<i64>,
     /// The Put.io file or folder the transfer made
-    pub file_id: Option<i64>,
+    pub file_id: Option<RemoteId>,
     /// Put.io's error message, set on `transfer.failed`
     pub error: Option<String>,
 }
@@ -563,7 +564,7 @@ pub struct TransferChanged {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TransferStuck {
     /// Put.io transfer id
-    pub transfer_id: i64,
+    pub transfer_id: RemoteId,
     /// Transfer name
     pub name: String,
     /// Why it counts as stuck: `availability N%`, `no peers` or `no progress`
@@ -622,7 +623,7 @@ pub struct StorageLow {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VerifyPassed {
     /// Put.io file id
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// File name as saved
     pub name: String,
     /// Path under the download folder, `/`-separated
@@ -645,7 +646,7 @@ pub struct VerifyPassed {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VerifyFailed {
     /// Put.io file id
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// File name
     pub name: String,
     /// Path under the download folder, `/`-separated
@@ -670,7 +671,7 @@ pub struct VerifyFailed {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VerifyRedownload {
     /// Put.io file id
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// File name
     pub name: String,
     /// Path under the download folder, `/`-separated
@@ -822,7 +823,7 @@ pub struct SyncStarted {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DownloadStarted {
     /// The Put.io file id
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// The file name
     pub name: String,
     /// The path under the download folder, /-separated
@@ -839,7 +840,7 @@ pub struct DownloadStarted {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DownloadProgress {
     /// The Put.io file id
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// The file name
     pub name: String,
     /// The path under the download folder, /-separated
@@ -914,7 +915,7 @@ pub struct TranslationFailed {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CleanupDeleted {
     /// The Put.io ids deleted
-    pub file_ids: Vec<i64>,
+    pub file_ids: Vec<RemoteId>,
     /// How many ids
     pub count: u64,
     /// `downloaded` (delete after download) or `storage_budget` (feature 064)
@@ -1015,7 +1016,7 @@ fn sample_time() -> DateTime<Utc> {
 #[doc(hidden)]
 pub fn samples() -> Vec<Payload> {
     let transfer = TransferChanged {
-        transfer_id: 991,
+        transfer_id: 991.into(),
         name: "Some.Show.S01E01.1080p".to_string(),
         origin: "sonarr".to_string(),
         status: "DOWNLOADING".to_string(),
@@ -1025,7 +1026,7 @@ pub fn samples() -> Vec<Payload> {
     };
     vec![
         Payload::DownloadFinished(DownloadFinished {
-            file_id: 123,
+            file_id: 123.into(),
             name: "episode.mkv".to_string(),
             relative_path: "Shows/episode.mkv".to_string(),
             local_path: "/data/Shows/episode.mkv".to_string(),
@@ -1035,7 +1036,7 @@ pub fn samples() -> Vec<Payload> {
             resumed: false,
         }),
         Payload::DownloadFailed(DownloadFailed {
-            file_id: 124,
+            file_id: 124.into(),
             name: "movie.mkv".to_string(),
             relative_path: "Movies/movie.mkv".to_string(),
             size_bytes: 4_000_000_000,
@@ -1046,7 +1047,7 @@ pub fn samples() -> Vec<Payload> {
         Payload::TransferAdded(transfer.clone()),
         Payload::TransferFinished(TransferChanged {
             status: "COMPLETED".to_string(),
-            file_id: Some(555),
+            file_id: Some(555.into()),
             ..transfer.clone()
         }),
         Payload::TransferFailed(TransferChanged {
@@ -1055,7 +1056,7 @@ pub fn samples() -> Vec<Payload> {
             ..transfer
         }),
         Payload::TransferStuck(TransferStuck {
-            transfer_id: 992,
+            transfer_id: 992.into(),
             name: "Some.Show.S01E02.1080p".to_string(),
             reason: "no peers".to_string(),
             stalled_since: Utc::now(),
@@ -1082,7 +1083,7 @@ pub fn samples() -> Vec<Payload> {
             warn_free_percent: 10,
         }),
         Payload::VerifyPassed(VerifyPassed {
-            file_id: 123,
+            file_id: 123.into(),
             name: "episode.mkv".to_string(),
             relative_path: "Shows/episode.mkv".to_string(),
             local_path: "/data/Shows/episode.mkv".to_string(),
@@ -1093,7 +1094,7 @@ pub fn samples() -> Vec<Payload> {
             trigger: "download".to_string(),
         }),
         Payload::VerifyFailed(VerifyFailed {
-            file_id: 123,
+            file_id: 123.into(),
             name: "episode.mkv".to_string(),
             relative_path: "Shows/episode.mkv".to_string(),
             local_path: "/data/Shows/episode.mkv".to_string(),
@@ -1105,7 +1106,7 @@ pub fn samples() -> Vec<Payload> {
             trigger: "download".to_string(),
         }),
         Payload::VerifyRedownload(VerifyRedownload {
-            file_id: 123,
+            file_id: 123.into(),
             name: "episode.mkv".to_string(),
             relative_path: "Shows/episode.mkv".to_string(),
             size_bytes: 1_400_000_000,
@@ -1194,7 +1195,7 @@ pub fn samples() -> Vec<Payload> {
             started_at: sample_time(),
         }),
         Payload::DownloadStarted(DownloadStarted {
-            file_id: 123456789,
+            file_id: 123456789.into(),
             name: "episode.mkv".to_string(),
             relative_path: "Shows/episode.mkv".to_string(),
             size_bytes: 1400000000,
@@ -1202,7 +1203,7 @@ pub fn samples() -> Vec<Payload> {
             resumed_from_bytes: 350000000,
         }),
         Payload::DownloadProgress(DownloadProgress {
-            file_id: 123456789,
+            file_id: 123456789.into(),
             name: "episode.mkv".to_string(),
             relative_path: "Shows/episode.mkv".to_string(),
             size_bytes: 1400000000,
@@ -1238,7 +1239,7 @@ pub fn samples() -> Vec<Payload> {
             error: "the translator answered 503".to_string(),
         }),
         Payload::CleanupDeleted(CleanupDeleted {
-            file_ids: vec![123456789],
+            file_ids: vec![123456789.into()],
             count: 1,
             reason: "downloaded".to_string(),
         }),

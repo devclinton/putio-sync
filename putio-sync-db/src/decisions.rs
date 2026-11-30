@@ -2,6 +2,7 @@
 //! Put.io file
 
 use super::error::{tracked, DbResult};
+use putio_sync_client::RemoteId;
 use putio_sync_telemetry::{DbOp, RuleDecision};
 use serde::Serialize;
 use sqlx::{Row, SqlitePool};
@@ -10,7 +11,7 @@ use sqlx::{Row, SqlitePool};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RuleDecisionRecord {
     /// Put.io file id
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// File name
     pub name: String,
     /// Folder path relative to the Put.io root
@@ -39,13 +40,14 @@ impl<'a> RuleDecisionsRepository<'a> {
     /// Record (or replace) the decision for a file
     pub async fn record(
         &self,
-        file_id: i64,
+        file_id: impl Into<RemoteId>,
         name: &str,
         folder_path: &str,
         decision: RuleDecision,
         reason: &str,
         rule_path: Option<&str>,
     ) -> DbResult<()> {
+        let file_id: RemoteId = file_id.into();
         sqlx::query(
             r#"
             INSERT INTO rule_decisions (file_id, filename, folder_path, decision, reason, rule_path)
@@ -59,7 +61,7 @@ impl<'a> RuleDecisionsRepository<'a> {
                 decided_at = CURRENT_TIMESTAMP
             "#,
         )
-        .bind(file_id)
+        .bind(&file_id)
         .bind(name)
         .bind(folder_path)
         .bind(decision.as_str())
@@ -72,9 +74,10 @@ impl<'a> RuleDecisionsRepository<'a> {
     }
 
     /// Forget a file's decision when it has this reason
-    pub async fn remove_reason(&self, file_id: i64, reason: &str) -> DbResult<()> {
+    pub async fn remove_reason(&self, file_id: impl Into<RemoteId>, reason: &str) -> DbResult<()> {
+        let file_id: RemoteId = file_id.into();
         sqlx::query("DELETE FROM rule_decisions WHERE file_id = ? AND reason = ?")
-            .bind(file_id)
+            .bind(&file_id)
             .bind(reason)
             .execute(self.pool)
             .await
@@ -83,9 +86,10 @@ impl<'a> RuleDecisionsRepository<'a> {
     }
 
     /// Forget a file's decision (it was queued after all)
-    pub async fn remove(&self, file_id: i64) -> DbResult<()> {
+    pub async fn remove(&self, file_id: impl Into<RemoteId>) -> DbResult<()> {
+        let file_id: RemoteId = file_id.into();
         sqlx::query("DELETE FROM rule_decisions WHERE file_id = ?")
-            .bind(file_id)
+            .bind(&file_id)
             .execute(self.pool)
             .await
             .map_err(tracked(DbOp::Other, "Failed to remove rule decision"))?;

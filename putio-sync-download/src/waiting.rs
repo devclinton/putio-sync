@@ -10,6 +10,7 @@
 
 use crate::gates::Hold;
 use crate::manager::below_free_space_floor;
+use putio_sync_client::RemoteId;
 use putio_sync_core::bandwidth::{self, OverrideMode, Source};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -175,7 +176,7 @@ pub struct QueueState {
     /// Rows downloading now
     pub running: usize,
     /// What failed, by file id, for rows this run of the daemon saw fail
-    pub failures: HashMap<i64, &'static str>,
+    pub failures: HashMap<RemoteId, &'static str>,
 }
 
 impl QueueState {
@@ -211,7 +212,13 @@ impl QueueState {
 
     /// Why the queue row `file_id` of `size` bytes is not downloading; `None` when it is,
     /// or when nothing holds it back (a worker is about to take it)
-    pub fn for_row(&self, status: &str, file_id: i64, size: i64) -> Option<Waiting> {
+    pub fn for_row(
+        &self,
+        status: &str,
+        file_id: impl Into<RemoteId>,
+        size: i64,
+    ) -> Option<Waiting> {
+        let file_id: RemoteId = file_id.into();
         match status {
             "paused" => Some(Waiting::new(code::PAUSED)),
             "failed" => Some(self.failed(&[file_id])),
@@ -228,7 +235,7 @@ impl QueueState {
     }
 
     /// A failed row or item: the first of `file_ids` with a known failure names the kind
-    pub fn failed(&self, file_ids: &[i64]) -> Waiting {
+    pub fn failed(&self, file_ids: &[RemoteId]) -> Waiting {
         Waiting {
             kind: file_ids
                 .iter()
@@ -439,7 +446,7 @@ mod tests {
             nas_paused: true,
             ..open()
         };
-        q.failures.insert(7, "network");
+        q.failures.insert(7.into(), "network");
         assert_eq!(q.for_row("paused", 1, 10).unwrap().code, code::PAUSED);
         let failed = q.for_row("failed", 7, 10).unwrap();
         assert_eq!(failed.code, code::FAILED);

@@ -7,6 +7,7 @@
 use crate::waiting::{code, QueueState, Waiting};
 use chrono::{DateTime, NaiveDateTime, SecondsFormat, Utc};
 use putio_sync_client::models::Transfer;
+use putio_sync_client::RemoteId;
 use putio_sync_core::stall::Stall;
 use putio_sync_db::pipeline::{FileState, PipelineFile};
 use serde::{Serialize, Serializer};
@@ -120,7 +121,7 @@ pub struct PipelineItem {
     /// `transfer:<id>`, `folder:<relative_path>` or `file:<file_id>`
     pub key: String,
     pub name: String,
-    pub transfer_id: Option<i64>,
+    pub transfer_id: Option<RemoteId>,
     pub stage: Stage,
     pub state: State,
     /// A hold row exists (paused while on Put.io)
@@ -210,17 +211,17 @@ pub struct BuildInput {
     /// Queued files, files of listed transfers, and recently done files
     pub files: Vec<PipelineFile>,
     /// Held transfer ids
-    pub holds: HashSet<i64>,
+    pub holds: HashSet<RemoteId>,
     /// Transfers with a file choice (feature 070), and whether it still waits to be made
-    pub choices: HashMap<i64, bool>,
+    pub choices: HashMap<RemoteId, bool>,
     /// Live progress of running files, by file id
-    pub progress: HashMap<i64, FileProgress>,
+    pub progress: HashMap<RemoteId, FileProgress>,
     /// Stall verdicts, by transfer id
-    pub stalls: HashMap<i64, Stall>,
+    pub stalls: HashMap<RemoteId, Stall>,
     /// Origins known by transfer id: Radarr/Sonarr first, then `transfer_origins`
-    pub transfer_origins: HashMap<i64, Origin>,
+    pub transfer_origins: HashMap<RemoteId, Origin>,
     /// In-memory notes, by file id
-    pub notes: HashMap<i64, String>,
+    pub notes: HashMap<RemoteId, String>,
     /// What the workers check before they claim a row; `None` gives pending items no
     /// reason
     pub queue: Option<QueueState>,
@@ -407,7 +408,7 @@ pub struct ItemResult {
 
 /// The item key of a file (R2)
 pub fn file_key(file: &PipelineFile) -> String {
-    match (file.transfer_id, file.relative_path.as_deref()) {
+    match (file.transfer_id.clone(), file.relative_path.as_deref()) {
         (Some(id), _) => format!("transfer:{id}"),
         (None, Some(path)) if !path.is_empty() => format!("folder:{path}"),
         (None, _) => format!("file:{}", file.file_id),
@@ -450,7 +451,7 @@ fn transfer_item(
     let size = transfer.size.unwrap_or(0);
     Some(PipelineItem {
         name: transfer.name.clone(),
-        transfer_id: Some(transfer.id),
+        transfer_id: Some(transfer.id.clone()),
         stage: Stage::Putio,
         state,
         held,
@@ -477,7 +478,7 @@ fn transfer_item(
                     .map(|s| stall_view(s, input.now))
             })
             .flatten(),
-        origin: origin(input, Some(transfer.id), files),
+        origin: origin(input, Some(transfer.id.clone()), files),
         reason: (state == State::Error).then(|| {
             transfer
                 .error_message
@@ -497,7 +498,7 @@ fn transfer_item(
             (choosing && state != State::Error).then(|| Waiting::new(code::CHOOSE_FILES))
         },
         chosen: input.choices.contains_key(&transfer.id),
-        links: links(&key, Some(transfer.id)),
+        links: links(&key, Some(transfer.id.clone())),
         key,
     })
 }
@@ -521,7 +522,7 @@ fn waiting_item(input: &BuildInput, transfer: &Transfer, key: String) -> Option<
     let size = transfer.size.unwrap_or(0);
     Some(PipelineItem {
         name: transfer.name.clone(),
-        transfer_id: Some(transfer.id),
+        transfer_id: Some(transfer.id.clone()),
         stage: Stage::Nas,
         state: State::WaitingForSync,
         held,
@@ -535,7 +536,7 @@ fn waiting_item(input: &BuildInput, transfer: &Transfer, key: String) -> Option<
         putio_status: Some(transfer.status.clone()),
         seeding: transfer.status.eq_ignore_ascii_case("SEEDING"),
         stall: None,
-        origin: origin(input, Some(transfer.id), &[]),
+        origin: origin(input, Some(transfer.id.clone()), &[]),
         reason: None,
         next_sync_at: input.next_sync_at,
         note: None,
@@ -551,7 +552,7 @@ fn waiting_item(input: &BuildInput, transfer: &Transfer, key: String) -> Option<
             }
         }),
         chosen: input.choices.contains_key(&transfer.id),
-        links: links(&key, Some(transfer.id)),
+        links: links(&key, Some(transfer.id.clone())),
         key,
     })
 }
@@ -617,9 +618,11 @@ fn nas_item(
     };
 
     let transfer_id = transfer
-        .map(|t| t.id)
-        .or_else(|| files.first().and_then(|f| f.transfer_id));
-    let held = transfer_id.is_some_and(|id| input.holds.contains(&id));
+        .map(|t| t.id.clone())
+        .or_else(|| files.first().and_then(|f| f.transfer_id.clone()));
+    let held = transfer_id
+        .as_ref()
+        .is_some_and(|id| input.holds.contains(id));
     let name = match transfer {
         Some(transfer) => transfer.name.clone(),
         None => local_name(&key, files),
@@ -630,7 +633,7 @@ fn nas_item(
     let remaining = (size - done_bytes).max(0);
     Some(PipelineItem {
         name,
-        transfer_id,
+        transfer_id: transfer_id.clone(),
         stage: Stage::Nas,
         state,
         held,
@@ -648,7 +651,7 @@ fn nas_item(
         putio_status: transfer.map(|t| t.status.clone()),
         seeding: transfer.is_some_and(|t| t.status.eq_ignore_ascii_case("SEEDING")),
         stall: None,
-        origin: origin(input, transfer_id, files),
+        origin: origin(input, transfer_id.clone(), files),
         reason: (state == State::Failed).then(|| match counts.failed {
             1 => "1 file failed".to_string(),
             n => format!("{n} files failed"),
@@ -660,7 +663,9 @@ fn nas_item(
             .copied()
             .filter(|p| *p != "downloading" && phases.iter().all(|q| q == p)),
         waiting: nas_waiting(input, state, held, files),
-        chosen: transfer_id.is_some_and(|id| input.choices.contains_key(&id)),
+        chosen: transfer_id
+            .as_ref()
+            .is_some_and(|id| input.choices.contains_key(id)),
         links: links(&key, transfer_id),
         key,
     })
@@ -681,7 +686,7 @@ fn nas_waiting(
     };
     match state {
         State::Failed => {
-            let ids: Vec<i64> = with_status("failed").map(|f| f.file_id).collect();
+            let ids: Vec<RemoteId> = with_status("failed").map(|f| f.file_id.clone()).collect();
             Some(match &input.queue {
                 Some(queue) => queue.failed(&ids),
                 None => Waiting::new(code::FAILED),
@@ -742,7 +747,11 @@ fn local_name(key: &str, files: &[&PipelineFile]) -> String {
 }
 
 /// An item's origin: the transfer's, else its files' `download_sources.origin`
-fn origin(input: &BuildInput, transfer_id: Option<i64>, files: &[&PipelineFile]) -> Option<Origin> {
+fn origin(
+    input: &BuildInput,
+    transfer_id: Option<RemoteId>,
+    files: &[&PipelineFile],
+) -> Option<Origin> {
     transfer_id
         .and_then(|id| input.transfer_origins.get(&id).cloned())
         .or_else(|| {
@@ -755,7 +764,7 @@ fn origin(input: &BuildInput, transfer_id: Option<i64>, files: &[&PipelineFile])
 
 /// Where an item's links lead: its transfer, if any, and its rows on the Queue page. An
 /// item with no transfer is a folder or a file in the queue, found by `?folder=`/`?file=`.
-fn links(key: &str, transfer_id: Option<i64>) -> Links {
+fn links(key: &str, transfer_id: Option<RemoteId>) -> Links {
     match (transfer_id, key.split_once(':')) {
         (Some(id), _) => Links {
             transfers: Some(format!("#/transfers?id={id}")),
@@ -868,8 +877,8 @@ mod tests {
         path: &str,
     ) -> PipelineFile {
         PipelineFile {
-            file_id: id,
-            transfer_id: transfer,
+            file_id: id.into(),
+            transfer_id: transfer.map(Into::into),
             state,
             filename: format!("f{id}.mkv"),
             size,
@@ -900,14 +909,14 @@ mod tests {
     fn a_transfer_waiting_for_its_files_to_be_picked_says_so() {
         let mut input = input(vec![transfer(1, "COMPLETED", Some(50))], vec![]);
         assert!(build(&input).items.is_empty());
-        input.choices.insert(1, true);
+        input.choices.insert(1.into(), true);
         let pipeline = build(&input);
         let item = only(&pipeline);
         assert_eq!(item.state, State::WaitingForSync);
         assert_eq!(item.waiting.as_ref().unwrap().code, code::CHOOSE_FILES);
         assert!(item.chosen);
         // Once picked, it is an ordinary finished transfer again
-        input.choices.insert(1, false);
+        input.choices.insert(1.into(), false);
         assert!(build(&input).items.is_empty());
     }
 
@@ -916,7 +925,7 @@ mod tests {
     fn a_held_choice_shows_while_putio_downloads() {
         let mut input = input(vec![transfer(1, "DOWNLOADING", None)], vec![]);
         assert!(only(&build(&input)).waiting.is_none());
-        input.choices.insert(1, true);
+        input.choices.insert(1.into(), true);
         let pipeline = build(&input);
         assert_eq!(
             only(&pipeline).waiting.as_ref().unwrap().code,
@@ -954,7 +963,7 @@ mod tests {
         let code_of = |status: &str, held: bool| {
             let mut input = input(vec![transfer(1, status, None)], vec![]);
             if held {
-                input.holds.insert(1);
+                input.holds.insert(1.into());
             }
             only(&build(&input)).waiting.as_ref().map(|w| w.code)
         };
@@ -971,7 +980,7 @@ mod tests {
         let waiting = only(&build(&input)).waiting.clone().unwrap();
         assert_eq!(waiting.code, code::WAITING_FOR_SYNC);
         assert_eq!(waiting.until.as_deref(), Some("2026-01-01T00:04:20Z"));
-        input.holds.insert(1);
+        input.holds.insert(1.into());
         assert_eq!(
             only(&build(&input)).waiting.as_ref().map(|w| w.code),
             Some(code::HELD)
@@ -1022,7 +1031,7 @@ mod tests {
         assert_eq!(paused.unwrap().code, code::PAUSED);
 
         let mut queue = busy();
-        queue.failures.insert(11, "integrity");
+        queue.failures.insert(11.into(), "integrity");
         let files = vec![queued(10, Some(1), "failed"), queued(11, Some(1), "failed")];
         let failed = waiting_of(vec![done()], files.clone(), Some(queue)).unwrap();
         assert_eq!(failed.code, code::FAILED);
@@ -1057,7 +1066,7 @@ mod tests {
         );
         let mut input = input(vec![transfer(1, "DOWNLOADING", None)], vec![]);
         input.stalls.insert(
-            1,
+            1.into(),
             Stall {
                 since: at(50),
                 reason: StallReason::NoPeers,
@@ -1196,7 +1205,7 @@ mod tests {
             ],
         );
         input.progress.insert(
-            12,
+            12.into(),
             FileProgress {
                 downloaded: 120,
                 speed_bps: 40,
@@ -1225,7 +1234,7 @@ mod tests {
         assert_eq!(item.phase, None);
 
         // Feature 034: the running file reads back from disk
-        input.progress.get_mut(&12).unwrap().phase = "verifying";
+        input.progress.get_mut(&(12).into()).unwrap().phase = "verifying";
         assert_eq!(only(&build(&input)).phase, Some("verifying"));
     }
 
@@ -1290,7 +1299,7 @@ mod tests {
         ));
         let item = only(&pipeline);
         assert_eq!(item.key, "transfer:7");
-        assert_eq!(item.transfer_id, Some(7));
+        assert_eq!(item.transfer_id, Some(7.into()));
         assert_eq!((item.stage, item.state), (Stage::Nas, State::Queued));
         assert_eq!(item.name, "Show S01");
         assert_eq!(item.size, 1000);
@@ -1382,8 +1391,8 @@ mod tests {
         input.files[1].origin = Some("unknown".into());
         input
             .transfer_origins
-            .insert(1, Origin::Arr("sonarr".into()));
-        input.transfer_origins.insert(2, Origin::Watch);
+            .insert(1.into(), Origin::Arr("sonarr".into()));
+        input.transfer_origins.insert(2.into(), Origin::Watch);
         let pipeline = build(&input);
         let origin = |key: &str| {
             pipeline
@@ -1406,7 +1415,7 @@ mod tests {
     #[test]
     fn held_transfers_keep_their_state() {
         let mut input = input(vec![transfer(1, "DOWNLOADING", None)], vec![]);
-        input.holds.insert(1);
+        input.holds.insert(1.into());
         let pipeline = build(&input);
         let item = only(&pipeline);
         assert_eq!(item.state, State::Downloading);
@@ -1419,9 +1428,10 @@ mod tests {
             vec![transfer(1, "COMPLETED", Some(10))],
             vec![queued(11, Some(1), "downloading")],
         );
-        input
-            .notes
-            .insert(11, "Started again: the partial download was gone".into());
+        input.notes.insert(
+            11.into(),
+            "Started again: the partial download was gone".into(),
+        );
         assert_eq!(
             only(&build(&input)).note.as_deref(),
             Some("Started again: the partial download was gone")
@@ -1532,13 +1542,13 @@ mod tests {
             ],
         );
         input.stalls.insert(
-            3,
+            3.into(),
             Stall {
                 since: at(50),
                 reason: StallReason::NoPeers,
             },
         );
-        input.holds.extend([1, 6]);
+        input.holds.extend([1.into(), 6.into()]);
         let pipeline = build(&input);
         let c = pipeline.counts;
         assert_eq!(

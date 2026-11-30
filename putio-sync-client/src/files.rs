@@ -486,8 +486,12 @@ mod tests {
         assert_eq!(files.len(), 2);
         assert!(files[0].is_folder);
         assert_eq!(
-            (files[1].id, files[1].parent_id, files[1].size),
-            (2, Some(1), 1024)
+            (
+                files[1].id.number(),
+                files[1].parent_id.as_ref().and_then(|p| p.number()),
+                files[1].size
+            ),
+            (Some(2), Some(1), 1024)
         );
     }
 
@@ -646,7 +650,7 @@ mod tests {
         let client = ApiClient::with_base_url("test_token".to_string(), server.url());
         let listing = client.list_files(0).await.unwrap();
 
-        let ids: Vec<i64> = listing.files.iter().map(|f| f.id).collect();
+        let ids: Vec<i64> = listing.files.iter().filter_map(|f| f.id.number()).collect();
         assert_eq!(ids, vec![1, 2, 3]);
         assert!(listing.cursor.is_none());
         first.assert_async().await;

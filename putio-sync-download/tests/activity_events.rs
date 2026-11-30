@@ -17,7 +17,7 @@ const ROOT: &str = r#"{"id":0,"name":"Root","size":0,"file_type":"FOLDER","paren
 
 fn file(id: i64, name: &str, dir: &str, url: String) -> DownloadFile {
     DownloadFile {
-        file_id: id,
+        file_id: id.into(),
         filename: name.to_string(),
         relative_path: dir.to_string(),
         file_size: SIZE as u64,
@@ -327,7 +327,7 @@ async fn delete_after_download_sends_cleanup_deleted() {
         seen(rx)
             .iter()
             .filter_map(|e| match &e.payload {
-                Payload::CleanupDeleted(d) if d.file_ids.contains(&id) => Some(d.clone()),
+                Payload::CleanupDeleted(d) if d.file_ids.contains(&(id).into()) => Some(d.clone()),
                 _ => None,
             })
             .collect()
@@ -345,7 +345,7 @@ async fn delete_after_download_sends_cleanup_deleted() {
         .insert(8402, "a.mkv", 10, "/d/a.mkv", DownloadStatus::Completed)
         .await
         .unwrap();
-    w.manager.delete_remote(&[8402, 8403]).await;
+    w.manager.delete_remote(&[8402.into(), 8403.into()]).await;
     let sent = deleted(&mut rx, 8402);
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert_eq!(sent[0].file_ids, vec![8402]);

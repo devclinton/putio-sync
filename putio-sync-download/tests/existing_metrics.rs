@@ -114,7 +114,7 @@ async fn every_outcome_is_counted_once_and_kept_on_its_history_row() {
         manager
             .download_file(
                 DownloadFile {
-                    file_id: id,
+                    file_id: id.into(),
                     filename: name.to_string(),
                     relative_path: String::new(),
                     file_size: SIZE as u64,
