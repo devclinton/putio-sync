@@ -516,7 +516,7 @@ fn flatten(table: &toml::Table) -> BTreeMap<String, toml::Value> {
 
 const EXPORT_HEADER: &str = "# putio-sync settings export\n\
 # Credentials ([auth], api.auth_token, [sign_in]) and the Radarr/Sonarr section ([arr]) are left out.\n\
-# Hook header and env values, plugin secrets, the transcription key, the translation secrets and the SMTP password read \"********\"; an import keeps the stored ones.\n\
+# Hook header and env values, plugin secrets, the transcription key, the translation secrets, the search API key and the SMTP password read \"********\"; an import keeps the stored ones.\n\
 # Import it from Settings › Advanced › Backup and restore.\n\n";
 
 /// `config` with every hook header and env value (feature 027) and plugin secret
@@ -528,6 +528,7 @@ fn masked(config: &Config) -> std::borrow::Cow<'_, Config> {
         && config.subtitles.opensubtitles.is_default()
         && config.translation.chat.api_key.is_empty()
         && config.translation.callback.headers.is_empty()
+        && config.search.api_key.is_empty()
         && config.notifications.smtp.password.is_empty()
         && config.notifications.webhook_url.is_none()
     {
@@ -536,6 +537,7 @@ fn masked(config: &Config) -> std::borrow::Cow<'_, Config> {
     let mut config = config.clone();
     config.subtitles = config.subtitles.masked();
     config.translation = config.translation.masked();
+    config.search = config.search.masked();
     config.notifications.smtp = config.notifications.smtp.masked();
     // The legacy webhook URL can hold a token in its path, like a hook URL
     config.notifications.webhook_url = config
@@ -623,6 +625,8 @@ pub fn import(current: &Config, text: &str) -> CoreResult<Import> {
     // The transcription key reads "********" in an export; an import keeps the stored one
     config.subtitles = config.subtitles.clone().unmasked(&current.subtitles);
     config.translation = config.translation.clone().unmasked(&current.translation);
+    // The search key reads "********" in an export; it stays with the stored server
+    config.search = config.search.clone().unmasked(&current.search);
     config.notifications.smtp = config
         .notifications
         .smtp

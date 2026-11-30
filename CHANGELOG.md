@@ -14,6 +14,17 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Added
 
+- Release search (068): a search box that finds releases through your own Prowlarr or
+  Jackett (the Torznab API) and adds a result in one click. Set the feed address and API
+  key under **Settings › Integrations › Release search** or `[search]` in the config
+  file; it is off, with no page and nothing sent, until then, and a change needs no
+  restart. Results show size, seeders, age and indexer; **Check** runs the release check
+  on one result, and **Add** always runs it first and can save into a chosen folder.
+  putio-sync holds no indexers: only that server's address and key, which is masked
+  everywhere and sent to that server only. Download links are fetched from that server
+  alone and never shown. `putio-sync search <words>` lists results (`--json`), and the
+  doctor has a Release search check. With Real-Debrid, magnet links work; `.torrent`
+  upload and folders do not. See the Release search page of the docs.
 - Experimental: Real-Debrid as the cloud provider instead of Put.io (069, step 6). **It
   was written from Real-Debrid's public API documentation and tested against a stand-in
   server only; it has not been run with a real Real-Debrid account.** Set `[provider]

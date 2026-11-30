@@ -287,6 +287,26 @@ putio-sync stat --by-extension
 putio-sync stat --since "2025-01-01" --until "2025-12-31"
 ```
 
+### `search`
+
+Search for releases through your own Prowlarr or Jackett (the Torznab feed set under
+`[search]`). Lists size, seeders, age and indexer. It adds nothing: use Release search in
+the web UI to add a result, where the release check runs first. See
+[Release search](release-search.md).
+
+```bash
+putio-sync search <QUERY>... [OPTIONS]
+
+Options:
+  -n, --limit <N>   Most results to list (1 to 100; the config's limit when left out)
+      --json        Print JSON instead of a table
+```
+
+```bash
+putio-sync search ubuntu 24.04
+putio-sync search --json "big buck bunny" | jq '.[] | select(.seeders > 10)'
+```
+
 ### `history`
 
 View download and delete history.

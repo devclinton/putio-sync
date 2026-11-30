@@ -55,6 +55,7 @@ putio-sync-client = { path = "../putio-sync-client" }
 putio-sync-db = { path = "../putio-sync-db" }
 putio-sync-download = { path = "../putio-sync-download" }
 putio-sync-file-manager = { path = "../putio-sync-file-manager" }
+putio-sync-precheck = { path = "../putio-sync-precheck" }
 putio-sync-daemon = { path = "../putio-sync-daemon", optional = true }
 putio-sync-dlna = { path = "../putio-sync-dlna", optional = true }
 putio-sync-update = { path = "../putio-sync-update", optional = true }

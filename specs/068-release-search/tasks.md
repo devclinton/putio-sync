@@ -1,0 +1,22 @@
+# Tasks: 068 Release search
+
+- [x] T001 `[search]` config: struct, defaults, validation, masking, secret values, env override
+- [x] T002 Export and import mask and unmask the key; `SECRET_VARS`
+- [x] T003 Torznab parser: search feed, caps, error answers; no entities, depth cap
+- [x] T004 Parser fixtures: Prowlarr, Jackett, missing fields, entity bomb, unknown entity, malformed, errors, caps
+- [x] T005 Torznab client: caps, search, body cap, timeout, key out of errors and logs
+- [x] T006 Link resolution: magnet, hash, same-origin link, redirect to magnet, other host refused, size cap, not a torrent
+- [x] T007 The release check for a resolved source
+- [x] T008 Routes: `/search/status`, `/search`, `/search/check`, `/search/add`; kept results; rate limits
+- [x] T009 Routes: `/settings/search` get, put, preview, test; the assistant's "affects" lines
+- [x] T010 Provider gates: folder and upload
+- [x] T011 Route tests: off, auth, validation, limits, each add path, redaction
+- [x] T012 Web UI: Release search page, navigation link shown when on, tour
+- [x] T013 Web UI: settings card in Integrations with Test server; help text
+- [x] T014 Node tests for the page's words and the card's section
+- [x] T015 `putio-sync search` with `--json` and `--limit`; tests
+- [x] T016 Doctor: Release search check; tests
+- [x] T017 Strings in the 35 UI and CLI languages
+- [x] T018 Docs: Release search page, commands, doctor table, config reference, changelog, roadmap
+- [ ] T019 `--add` on the command line (not built; see plan)
+- [ ] T020 Folders below the top level in the folder choice (not built)

@@ -32,6 +32,9 @@ export const TOURS = {
     { target: ".page-head", title: "Put.io transfers", text: "Torrents and links that Put.io is fetching for you. When a transfer finishes, its files join the queue and are downloaded here." },
     { target: ".toolbar", title: "Add a transfer", text: "Paste a magnet link or a web address, or upload a .torrent file. Finished and failed transfers can be cleared from this page." },
   ],
+  search: [
+    { target: ".page-head", title: "Release search", text: "Finds releases through your own Prowlarr or Jackett. Each result shows its size, seeders and age, and nothing is added until you press Add." },
+  ],
   history: [
     { target: ".page-head", title: "History", text: "Everything putio-sync has downloaded or removed, and the releases it turned away with the reason for each." },
     { target: ".toolbar", title: "Find an old download", text: "Filter by name or by action to answer questions such as: did this file ever arrive, and when?" },
@@ -89,6 +92,7 @@ export const HELP = {
   arr: { text: "Lets Radarr and Sonarr use putio-sync as their download client. They send it what to fetch, and pick up each file when it has arrived.", guide: "guides/radarr-sonarr" },
   hooks: { text: "Runs a command or calls a web address when something happens, such as a finished download. Use it to tell another program that a file is ready.", guide: "guides/index" },
   pipeline: { text: "Your own steps that a download passes through before it counts as finished. A step that fails can be retried or skipped on the Active page.", guide: "guides/index" },
+  search: { text: "A search box for releases, answered by your own Prowlarr or Jackett. putio-sync keeps only that server's address and API key, and the Release search page appears once the address is set.", guide: "guides/index" },
   plugins: { text: "Small add-ons that send notifications or tell Plex, Jellyfin or Emby to look for new files. Turn on only the ones you use.", guide: "guides/media-server" },
   "media-server": { text: "Shows your downloaded files to TVs and players on your home network, with no extra program. Choose the folders to share and the name players see.", guide: "guides/media-server" },
   network: { text: "Which addresses this page, the API and the metrics answer on. Add an address to reach putio-sync from other devices, and check it before you save.", guide: "guides/troubleshooting" },

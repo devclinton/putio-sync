@@ -20,6 +20,7 @@ pub mod login;
 #[cfg(feature = "plugins")]
 pub mod plugins;
 pub mod queue;
+pub mod search;
 #[cfg(feature = "server")]
 pub mod server;
 #[cfg(feature = "server")]
@@ -44,6 +45,7 @@ pub use free_space::execute_free_space;
 pub use history::execute_history;
 pub use list::execute_list;
 pub use login::execute_login;
+pub use search::execute_search;
 #[cfg(feature = "server")]
 pub use server::execute_server;
 #[cfg(feature = "server")]

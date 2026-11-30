@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:torznab="http://torznab.com/schemas/2015/feed">
+  <channel>
+    <atom:link href="{BASE}/api/v2.0/indexers/all/results/torznab" rel="self" type="application/rss+xml" />
+    <title>AggregateSearch</title>
+    <description>A synthetic feed in the shape Jackett writes</description>
+    <link>{BASE}/</link>
+    <language>en-US</language>
+    <category>search</category>
+    <item>
+      <title><![CDATA[Synthetic.Album.2019.FLAC <Deluxe>]]></title>
+      <guid>magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb&amp;dn=Synthetic.Album</guid>
+      <jackettindexer id="exampletracker">Example Tracker</jackettindexer>
+      <type>public</type>
+      <comments>https://tracker.example/t/55</comments>
+      <pubDate>Mon, 02 Nov 2026 12:00:00 +0000</pubDate>
+      <size>350000000</size>
+      <grabs>12</grabs>
+      <description />
+      <link>magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb&amp;dn=Synthetic.Album</link>
+      <category>3040</category>
+      <enclosure url="magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb&amp;dn=Synthetic.Album" length="350000000" type="application/x-bittorrent" />
+      <torznab:attr name="category" value="3040" />
+      <torznab:attr name="seeders" value="3" />
+      <torznab:attr name="peers" value="9" />
+    </item>
+    <item>
+      <title>Synthetic.Show.S02.720p.HDTV-GRP</title>
+      <guid>https://private.example/t/77</guid>
+      <jackettindexer id="privatetracker">Private Tracker</jackettindexer>
+      <pubDate>2026-11-01T06:30:00Z</pubDate>
+      <size>9000000000</size>
+      <link>{BASE}/dl/privatetracker/?jackett_apikey=FEED-KEY-123&amp;path=Q2ZESjhB&amp;file=Synthetic.Show.S02</link>
+      <enclosure url="{BASE}/dl/privatetracker/?jackett_apikey=FEED-KEY-123&amp;path=Q2ZESjhB&amp;file=Synthetic.Show.S02" length="9000000000" type="application/x-bittorrent" />
+      <torznab:attr name="seeders" value="120" />
+      <torznab:attr name="peers" value="121" />
+      <torznab:attr name="infohash" value="cccccccccccccccccccccccccccccccccccccccc" />
+    </item>
+    <item>
+      <title>Hosted.Elsewhere.2021</title>
+      <guid>https://elsewhere.example/t/9</guid>
+      <jackettindexer id="other">Other</jackettindexer>
+      <size>100</size>
+      <link>https://elsewhere.example/download/9.torrent</link>
+    </item>
+  </channel>
+</rss>

@@ -9,6 +9,8 @@ pub mod policy;
 pub mod putio;
 pub mod report;
 pub mod rule;
+/// Release search through Prowlarr or Jackett (feature 068)
+pub mod search;
 
 pub use lookup::{Lookup, Missed};
 pub use metainfo::{Metainfo, ReleaseFile};

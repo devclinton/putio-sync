@@ -337,6 +337,18 @@ Subtitles: wanted languages and optional transcription (feature 025)
 | `timeout_secs` | whole number | `3600` |  | live | How long to wait for the callback, 60..=86400 seconds |
 | `headers` | table of strings | `{}` |  | live | Extra request headers; values are secrets |
 
+## `[search]`
+
+Release search through the user's own Prowlarr or Jackett (feature 068)
+
+| Key | Type | Default | Environment | Applies | Description |
+|-----|------|---------|-------------|---------|-------------|
+| `kind` | one of `"prowlarr"`, `"jackett"` | `"prowlarr"` |  | live | The program that serves the feed: `prowlarr` or `jackett`. |
+| `url` | string | `""` |  | live | The Torznab feed address, for example `http://prowlarr.lan:9696/1/api` (Prowlarr, one indexer) or `http://jackett.lan:9117/api/v2.0/indexers/all/results/torznab` (Jackett, all indexers). Empty turns release search off. |
+| `api_key` | string | `""` | `PUTIO_SYNC_SEARCH_API_KEY` | live | The server's API key. Sent to that server only. |
+| `timeout_secs` | whole number | `15` |  | live | Seconds to wait for the server, from 1 to 120. |
+| `limit` | whole number | `50` |  | live | Most results a search shows, from 1 to 100. |
+
 ## `[arr]`
 
 Radarr/Sonarr download client (Transmission RPC)

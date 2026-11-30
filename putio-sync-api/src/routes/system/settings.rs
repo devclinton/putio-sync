@@ -29,6 +29,7 @@
 //! - GET/PUT /settings/subtitles - Wanted subtitle languages and transcription (feature 025,
 //!   in `subtitles.rs`)
 //! - GET/PUT /settings/translation - Subtitle translation (feature 026, in `translation.rs`)
+//! - GET/PUT /settings/search - Release search (feature 068, in `search.rs`)
 //! - GET/PUT /settings/network - The listen addresses (feature 037, in `network.rs`)
 //! - POST /settings/{group}/preview - What a PUT of that body would do, without saving
 //!   (feature 015; the assistant, export and import routes are in `assistant.rs`)
@@ -259,6 +260,11 @@ pub(crate) fn groups(state: &AppState, current: &Config) -> Vec<GroupInfo> {
                 &defaults,
             ))),
             super::translation::live_translation(),
+        ),
+        group(
+            "search",
+            json(serde_json::to_value(super::search::search_view(&defaults))),
+            super::search::live_search(),
         ),
         group(
             "organise",
@@ -785,6 +791,7 @@ pub fn router() -> Router<AppState> {
         .merge(super::media_server::settings_router())
         .merge(super::organise::settings_router())
         .merge(super::translation::settings_router())
+        .merge(super::search::settings_router())
         .merge(super::signin::settings_router())
         .merge(super::profile::router())
         .merge(assistant::router())

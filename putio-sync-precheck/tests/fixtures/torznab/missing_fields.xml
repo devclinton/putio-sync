@@ -1,0 +1,25 @@
+<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed">
+  <channel>
+    <title>Sparse</title>
+    <item>
+      <title>Only.A.Title</title>
+    </item>
+    <item>
+      <guid>https://indexer.example/no-title</guid>
+      <size>5</size>
+    </item>
+    <item>
+      <title>  Bad.Numbers
+      </title>
+      <size>lots</size>
+      <pubDate>yesterday</pubDate>
+      <link>javascript:alert(1)</link>
+      <enclosure url="file:///etc/passwd" length="-4" />
+      <torznab:attr name="seeders" value="-1" />
+      <torznab:attr name="infohash" value="nothex" />
+      <torznab:attr name="magneturl" value="magnet:?xt=urn:btih:short" />
+      <torznab:attr name="peers" />
+    </item>
+    <item />
+  </channel>
+</rss>

@@ -36,8 +36,8 @@ export const SECTIONS = [
   {
     id: "integrations",
     title: "Integrations",
-    help: "Other programs putio-sync works with: Radarr and Sonarr, and hooks that run a command or call a webhook on each event or as a step after a download.",
-    cards: [["arr", "Radarr / Sonarr"], ["hooks", "Event hooks"], ["pipeline", "Processing pipeline"]],
+    help: "Other programs putio-sync works with: Radarr and Sonarr, hooks that run a command or call a webhook on each event or as a step after a download, and release search through your own Prowlarr or Jackett.",
+    cards: [["arr", "Radarr / Sonarr"], ["hooks", "Event hooks"], ["pipeline", "Processing pipeline"], ["search", "Release search"]],
   },
   {
     id: "plugins",
@@ -113,6 +113,7 @@ const KEY_SECTION = {
   precheck: "rules",
   subtitles: "downloads",
   translation: "downloads",
+  search: "integrations",
 };
 
 /** The section a dotted config key (`download.verify`, `hooks`) is edited in */

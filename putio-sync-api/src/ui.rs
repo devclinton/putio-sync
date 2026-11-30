@@ -71,6 +71,17 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
     ),
     ("network.js", JS, include_bytes!("../ui/network.js")),
     ("provider.js", JS, include_bytes!("../ui/provider.js")),
+    ("search.js", JS, include_bytes!("../ui/search.js")),
+    (
+        "pages/search.js",
+        JS,
+        include_bytes!("../ui/pages/search.js"),
+    ),
+    (
+        "settings/search.js",
+        JS,
+        include_bytes!("../ui/settings/search.js"),
+    ),
     (
         "network_check.js",
         JS,

@@ -67,6 +67,7 @@ const ENV: &[(&str, &str, &str)] = &[
         "PUTIO_SYNC_TRANSCRIPTION_API_KEY",
         "",
     ),
+    ("search.api_key", "PUTIO_SYNC_SEARCH_API_KEY", ""),
     ("tailscale.socket", "PUTIO_SYNC_TAILSCALE_SOCKET", ""),
     (
         "translation.chat.api_key",
@@ -765,6 +766,11 @@ fn defaults() -> toml::Table {
         &mut table,
         "usage_stats",
         putio_sync_core::usage_stats::UsageStatsConfig::default(),
+    );
+    put(
+        &mut table,
+        "search",
+        putio_sync_core::search::SearchConfig::default(),
     );
     // Tables that are absent, repeated or left out while empty: their own defaults,
     // stored under the path the page uses
