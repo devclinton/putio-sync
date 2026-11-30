@@ -49,11 +49,13 @@ repository secret is set:
 | Trigger | Channel | Version |
 |---------|---------|---------|
 | GitHub release | stable | The release tag, without the `v` |
+| CI passes on a push to main | edge | Cargo version plus commit, e.g. `0.1.1+git1a2b3c4` |
 | Run workflow | chosen, edge by default | The given version, or Cargo version plus commit, e.g. `0.1.1+git1a2b3c4` |
 
 Without the secret the snap is still built and tested, and attached to the run
-as the `snap-package` artifact. Pushes to main no longer build a snap; update
-edge with `gh workflow run snap.yml -f channel=edge`.
+as the `snap-package` artifact. Edge follows main: when CI passes on a push to
+main, the snap is built from that commit and released to edge. To update edge
+by hand, run `gh workflow run snap.yml -f channel=edge`.
 
 ### One-time Snap Store setup
 

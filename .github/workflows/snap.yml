@@ -1,11 +1,17 @@
 name: Build and Publish Snap
 
 # Builds amd64 and arm64 on native runners (feature 053). release.yml calls it
-# for the stable channel; to update edge, run it by hand:
+# for the stable channel. Edge follows main: each push to main whose CI run
+# passes builds the snap from that commit and releases it to edge (docs-only
+# pushes skip CI, so they skip this too). To update edge by hand:
 #   gh workflow run snap.yml -f channel=edge
 # Publishing needs the SNAPCRAFT_TOKEN secret (`snapcraft export-login`);
 # without it the snap is only built, tested and uploaded as an artifact.
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   workflow_call:
     inputs:
       channel:
@@ -30,9 +36,21 @@ on:
 permissions:
   contents: read
 
+# Edge builds from main queue behind each other, and a newer commit cancels a
+# build that has not finished; release and manual runs never share a group.
+concurrency:
+  group: snap-${{ github.event_name == 'workflow_run' && 'edge-from-main' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_run' }}
+
 jobs:
   build-snap:
     name: Build Snap Package (${{ matrix.arch }})
+    # From CI: only a green run of a push to main (not a PR, the weekly
+    # advisory scan or a manual run)
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -47,6 +65,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # From CI, build the commit CI tested, not the newest one on main
+          ref: ${{ github.event.workflow_run.head_sha || '' }}
 
       - name: Get version
         id: get_version

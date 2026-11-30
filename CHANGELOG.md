@@ -31,6 +31,8 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   Put.io's ids are the same numbers in the API, events, hooks, plugins, logs and the
   database. One message differs: `queue pause`, `resume`, `remove` and `priority` given
   something that is not an id now say `"x" is not an id`.
+- The edge snap follows main again: each push to main that passes CI is built and released
+  to `--edge`, with its commit in the version (`0.1.1+git1a2b3c4`).
 - The README is one page (065): what putio-sync is, how to install it, a quick start and
   links. Everything else it held is in the [docs](https://devclinton.github.io/putio-sync/docs/),
   one page per topic, with the same headings; the README keeps an entry for each old
