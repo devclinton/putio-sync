@@ -2,17 +2,12 @@
 //! shell scripts. No real ffmpeg is needed.
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
+mod scripts;
+
+use scripts::script;
 use std::path::{Path, PathBuf};
 
 use putio_sync_subtitles::audio::{self, AudioError, Chunk};
-
-fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
-    let p = dir.join(name);
-    std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-    p
-}
 
 /// A fake ffmpeg that records its arguments and writes a WAV-sized file to its last argument
 fn fake_ffmpeg(dir: &Path, log: &Path) -> PathBuf {
@@ -191,7 +186,7 @@ async fn dropping_the_future_kills_ffmpeg() {
         }
     };
     let pid = tokio::select! {
-        _ = &mut run => panic!("ffmpeg finished before it was dropped"),
+        done = &mut run => panic!("ffmpeg finished before it was dropped: {:?}", done.map(|_| ())),
         pid = tokio::time::timeout(std::time::Duration::from_secs(10), pid) => pid.expect("ffmpeg started"),
     };
     drop(run);
