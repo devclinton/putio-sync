@@ -74,6 +74,9 @@ pub async fn session(State(state): State<SetupState>) -> Json<Value> {
         "in_container": in_container(),
         // `GET /update` isn't served in setup mode; the wizard's guide link needs this
         "install_kind": putio_sync_update::channel::Channel::detect().kind(),
+        // The provider the config being set up names (feature 069); `putio` when it
+        // names none
+        "provider": base.provider.name,
         "suggestions": {
             "download_dir": suggest_download_dir(Some(base)),
             "watch_dir": suggest_watch_dir(Some(base)),
@@ -111,8 +114,29 @@ pub async fn app_id_set(
     Ok(Json(json!({ "app_id_available": true })))
 }
 
+/// The wizard signs in to Put.io. A config that names another provider is told so
+/// instead of being signed in to the wrong service (feature 069).
+async fn putio_sign_in(state: &SetupState) -> Result<(), ApiError> {
+    let session = state.inner.session.lock().await;
+    let info = session
+        .base
+        .provider
+        .info()
+        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    if info.name != putio_sync_client::DEFAULT_PROVIDER {
+        return Err(ApiError::Client(
+            putio_sync_client::ClientError::NotAvailable {
+                provider: info.name,
+                feature: "Signing in from setup",
+            },
+        ));
+    }
+    Ok(())
+}
+
 /// POST /setup/putio/link: ask Put.io for a device-link code
 pub async fn link_start(State(state): State<SetupState>) -> Result<Json<Value>, ApiError> {
+    putio_sign_in(&state).await?;
     let app_id = {
         let session = state.inner.session.lock().await;
         resolve_app_id(&session.base)
@@ -179,6 +203,7 @@ pub async fn putio_token(
     State(state): State<SetupState>,
     Json(body): Json<TokenBody>,
 ) -> Result<Json<Value>, ApiError> {
+    putio_sign_in(&state).await?;
     let token = body.token.trim().to_string();
     if token.is_empty() {
         return Err(ApiError::BadRequest("Paste the Put.io token".into()));

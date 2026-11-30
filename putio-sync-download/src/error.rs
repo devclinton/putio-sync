@@ -101,7 +101,9 @@ impl DownloadError {
             DownloadError::ApiError(msg) if msg.starts_with("Size mismatch") => false,
             DownloadError::ApiError(msg) => !status_in_message(msg).is_some_and(permanent_status),
             DownloadError::ClientError(e) => match e {
-                ClientError::AuthError(_) | ClientError::InternalError(_) => false,
+                ClientError::AuthError(_)
+                | ClientError::InternalError(_)
+                | ClientError::NotAvailable { .. } => false,
                 ClientError::IoError(e) => !io_is_permanent(e),
                 ClientError::HttpError(e) => {
                     !e.status().is_some_and(|s| permanent_status(s.as_u16()))

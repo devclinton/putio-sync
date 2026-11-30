@@ -12,6 +12,7 @@ import { confirm, copyText, empty, h, poll, refill, toast } from "../app.js";
 import { bytes, duration, percent, speed, utc } from "../format.js";
 import { listControls } from "../listctl.js";
 import { chooseButton, pickFromList } from "../pick_dialog.js";
+import { gate, has, loadProvider } from "../provider.js";
 import { selection } from "../select.js";
 
 const REFRESH_MS = 5000;
@@ -43,6 +44,8 @@ const CLEARS = [
 ];
 
 // The transfer an Active row links to (`?id=`): highlighted, and scrolled to once
+// The provider in use (069); null until /status answers, which reads as Put.io
+let provider = null;
 let target = null;
 let scrolled = false;
 
@@ -64,7 +67,7 @@ export function mount(el, { query } = {}) {
   current = [];
   sel = selection({
     actions: [
-      h("button", { type: "button", class: "btn btn-small", onclick: onRetrySelected }, "Retry"),
+      (els.retry = h("button", { type: "button", class: "btn btn-small", onclick: onRetrySelected }, "Retry")),
       h("button", { type: "button", class: "btn btn-small", onclick: onRemoveSelected }, "Remove"),
     ],
   });
@@ -81,6 +84,16 @@ export function mount(el, { query } = {}) {
       els.list,
     ),
   );
+  // 069: what this provider cannot do is switched off; the rows are drawn again without
+  // their Retry and Re-add
+  const mounted = els;
+  loadProvider().then((p) => {
+    if (els !== mounted) return;
+    provider = p;
+    gate(p, "clean_transfers", ...clears);
+    gate(p, "upload", els.file);
+    if (!gate(p, "retry_transfer", els.retry)) ((shown = null), render(current));
+  });
   timer = poll(load, REFRESH_MS);
 }
 
@@ -349,6 +362,7 @@ function row(t) {
   const s = String(t.status || "").toUpperCase();
   const pct = Math.max(0, Math.min(100, Number(t.percent_done) || 0));
   const stall = t.stall;
+  const retries = has(provider, "retry_transfer");
   return h(
     "tr",
     { class: t.id === target ? "highlight" : null, "aria-current": t.id === target ? "true" : null },
@@ -382,8 +396,8 @@ function row(t) {
       h(
         "div",
         { class: "row-actions" },
-        RETRYABLE.has(s) ? h("button", { type: "button", class: "btn btn-small", "aria-label": `Retry ${t.name}`, onclick: (ev) => onRetry(ev.currentTarget, t) }, "Retry") : null,
-        stall && t.magnet ? h("button", { type: "button", class: "btn btn-small", "aria-label": `Re-add ${t.name}`, onclick: (ev) => onReadd(ev.currentTarget, t) }, "Re-add") : null,
+        retries && RETRYABLE.has(s) ? h("button", { type: "button", class: "btn btn-small", "aria-label": `Retry ${t.name}`, onclick: (ev) => onRetry(ev.currentTarget, t) }, "Retry") : null,
+        retries && stall && t.magnet ? h("button", { type: "button", class: "btn btn-small", "aria-label": `Re-add ${t.name}`, onclick: (ev) => onReadd(ev.currentTarget, t) }, "Re-add") : null,
         chooseButton(t.id, t.name, refresh),
         t.magnet ? h("button", { type: "button", class: "btn btn-small", "aria-label": `Copy magnet link of ${t.name}`, onclick: () => onCopyMagnet(t) }, "Copy magnet") : null,
         h("button", { type: "button", class: "btn btn-small", "aria-label": `Remove ${t.name}`, onclick: (ev) => onRemove(ev.currentTarget, t) }, "Remove"),

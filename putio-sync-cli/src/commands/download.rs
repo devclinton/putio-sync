@@ -52,6 +52,7 @@ pub async fn execute_download(
 
     let config = Config::load(&config_file_path)
         .context("Failed to load configuration. Have you run 'putio-sync login'?")?;
+    crate::commands::putio_only(&config.provider, &[putio_sync_client::Feature::Folders])?;
     let services = Services::start(&config, &config_file_path);
     let db_path = putio_sync_core::database::prepare(&config, Some(&config_file_path)).await;
 

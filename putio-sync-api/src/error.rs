@@ -110,6 +110,10 @@ impl IntoResponse for ApiError {
 
         let (status, error_message) = match &inner {
             ApiError::Core(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+            // The provider in use lacks the feature: nothing was tried (feature 069)
+            ApiError::Client(e) if e.is_not_available() => {
+                (StatusCode::NOT_IMPLEMENTED, e.to_string())
+            }
             ApiError::Client(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
             ApiError::NotFound(msg) => (StatusCode::NOT_FOUND, msg.clone()),
             ApiError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg.clone()),

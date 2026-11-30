@@ -38,6 +38,9 @@ sqlx = { workspace = true, optional = true }
 [features]
 # `RemoteId` binds to and reads from SQLite
 sqlite = ["dep:sqlx"]
+# A stand-in provider for tests (`testing::FakeProvider`). Only ever switched on from a
+# `[dev-dependencies]` entry: it is not in the registry, so no config can choose it.
+testing = []
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }

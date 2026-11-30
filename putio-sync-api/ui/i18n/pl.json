@@ -961,6 +961,7 @@
  "Not a Radarr or Sonarr server": "Nie jest to serwer Radarr lub Sonarr",
  "Not a valid .torrent": "Nieprawidłowy plik .torrent",
  "Not answering": "Nie odpowiadając",
+ "Not available with this provider.": "Niedostępne u tego dostawcy.",
  "Not available yet. It fills in after the first sync.": "Jeszcze niedostępne. Uzupełni się po pierwszej synchronizacji.",
  "Not checked": "Nie sprawdzono",
  "Not checked yet.": "Jeszcze nie sprawdzone.",

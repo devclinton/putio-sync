@@ -17,8 +17,8 @@ use axum::{
     routing::{delete, get, post},
     Json, Router,
 };
-use putio_sync_client::require_putio;
 use putio_sync_client::RemoteId;
+use putio_sync_client::{putio_for, Feature};
 
 // Re-export AppState from parent
 pub use crate::AppState;
@@ -67,15 +67,13 @@ async fn search(
     State(state): State<AppState>,
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    // Search is Put.io's own; refused before the query is read on a provider without it
+    let putio = putio_for(&state.client, Feature::Search)?;
     let q = query.text()?;
-    // Search is Put.io's own
-    let found = require_putio(&state.client)?
-        .search_files(q, SEARCH_LIMIT)
-        .await
-        .map_err(|e| {
-            tracing::warn!(error = %e, "put.io search failed");
-            ApiError::BadGateway("Put.io search failed".to_string()).with_details(e.to_string())
-        })?;
+    let found = putio.search_files(q, SEARCH_LIMIT).await.map_err(|e| {
+        tracing::warn!(error = %e, "put.io search failed");
+        ApiError::BadGateway("Put.io search failed".to_string()).with_details(e.to_string())
+    })?;
     tracing::debug!(hits = found.len(), "put.io search");
     let files: Vec<PutioHit> = found
         .into_iter()

@@ -961,6 +961,7 @@
  "Not a Radarr or Sonarr server": "RadarrまたはSonarrサーバーではありません",
  "Not a valid .torrent": "有効な.torrentではありません",
  "Not answering": "答えない",
+ "Not available with this provider.": "このプロバイダーでは利用できません。",
  "Not available yet. It fills in after the first sync.": "まだ利用できません。最初の同期の後に表示されます。",
  "Not checked": "チェックされていない",
  "Not checked yet.": "まだ確認されていません。",

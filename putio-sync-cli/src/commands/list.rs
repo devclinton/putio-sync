@@ -37,6 +37,7 @@ pub async fn execute_list(
 
     let config = Config::load(&config_file_path)
         .context("Failed to load configuration. Have you run 'putio-sync login'?")?;
+    crate::commands::putio_only(&config.provider, &[putio_sync_client::Feature::Folders])?;
 
     let auth = config.auth.ok_or_else(|| {
         anyhow!("No authentication credentials found. Please run 'putio-sync login' first.")

@@ -961,6 +961,7 @@
  "Not a Radarr or Sonarr server": "Bir Radarr veya Sonarr sunucusu değil",
  "Not a valid .torrent": "Geçerli bir .torrent değil",
  "Not answering": "Cevap vermiyor",
+ "Not available with this provider.": "Bu sağlayıcı ile kullanılamaz.",
  "Not available yet. It fills in after the first sync.": "Henüz mevcut değil. İlk eşitlemeden sonra dolar.",
  "Not checked": "Kontrol edilmedi",
  "Not checked yet.": "Henüz kontrol edilmedi.",

@@ -153,6 +153,49 @@ pub async fn test_app_without_db() -> TestApp {
     build(Some(API_TOKEN), false).await
 }
 
+/// App whose provider is the stand-in that is not Put.io (feature 069): text ids, no
+/// folders, almost no optional features. `putio` is then only where its links point.
+pub async fn test_app_with_fake(
+    files: &[(&str, &str, i64)],
+) -> (TestApp, Arc<putio_sync_client::testing::FakeProvider>) {
+    let links = mockito::Server::new_async().await;
+    let dir = tempfile::tempdir().unwrap();
+    let config = test_config(&dir, Some(API_TOKEN));
+    let config_path = dir.path().join("config.toml");
+    config.save(&config_path).unwrap();
+
+    let mut fake = putio_sync_client::testing::FakeProvider::new(links.url());
+    for (id, name, size) in files {
+        fake = fake.with_file(id, name, *size);
+    }
+    let fake = Arc::new(fake);
+    let client: Arc<dyn putio_sync_client::Provider> = fake.clone();
+    let db = Arc::new(
+        Database::new(dir.path().join(".putiosync.db"))
+            .await
+            .unwrap(),
+    );
+    let manager =
+        DownloadManager::new(client.clone(), db.clone(), extract_download_config(&config));
+    let state = AppState::new(
+        config,
+        Some(config_path),
+        client,
+        Some(db.clone()),
+        Arc::new(manager),
+        None,
+    );
+    let app = TestApp {
+        router: router(state.clone()),
+        state,
+        putio: links,
+        db: Some(db),
+        _dir: dir,
+        token: API_TOKEN.to_string(),
+    };
+    (app, fake)
+}
+
 impl TestApp {
     pub fn db(&self) -> &Database {
         self.db.as_ref().expect("this test app has no database")

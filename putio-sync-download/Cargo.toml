@@ -47,6 +47,8 @@ crc32fast = "1.4"
 libc = "0.2"
 
 [dev-dependencies]
+# The stand-in provider for tests (069); never a normal dependency feature
+putio-sync-client = { path = "../putio-sync-client", features = ["testing"] }
 # The tests check crc32fast against this table-driven implementation
 crc = "3.4"
 mockito = "1.2"

@@ -11,7 +11,7 @@ use crate::config::{CleanupConfig, Config};
 use crate::pattern::Pattern;
 use crate::rules::{sanitize_name, RuleSet};
 use putio_sync_client::{
-    ClientError, EmptyFolderOptions, EmptyFolderReport, FailedStep, KeepFolders, PutioApiClient,
+    ClientError, EmptyFolderOptions, EmptyFolderReport, FailedStep, Feature, KeepFolders, Provider,
 };
 use putio_sync_telemetry::{cleanup as metrics, SyncResult};
 
@@ -106,14 +106,14 @@ fn protected_ids(config: &Config) -> HashSet<i64> {
 
 /// Removes empty folders from the Put.io account; one run at a time
 pub struct EmptyFolderCleanup {
-    client: Arc<PutioApiClient>,
+    client: Arc<dyn Provider>,
     settings: RwLock<Settings>,
     running: tokio::sync::Mutex<()>,
 }
 
 impl EmptyFolderCleanup {
     /// A service using `client`, with settings and protected folders from `config`
-    pub fn from_config(client: Arc<PutioApiClient>, config: &Config) -> Self {
+    pub fn from_config(client: Arc<dyn Provider>, config: &Config) -> Self {
         Self {
             client,
             settings: RwLock::new(Settings::from_config(config)),
@@ -146,6 +146,8 @@ impl EmptyFolderCleanup {
         trigger: CleanupTrigger,
         dry_run: bool,
     ) -> Result<EmptyFolderReport, CleanupError> {
+        // A provider without folders has none to remove: refused before anything is read
+        let putio = putio_sync_client::putio_for(self.client.as_ref(), Feature::Folders)?;
         let _guard = self
             .running
             .try_lock()
@@ -167,7 +169,7 @@ impl EmptyFolderCleanup {
             "Empty-folder cleanup started"
         );
 
-        let report = match self.client.remove_empty_folders(&options).await {
+        let report = match putio.remove_empty_folders(&options).await {
             Ok(report) => report,
             Err(e) => {
                 warn!(trigger = trigger.as_str(), dry_run, error = %e, "Empty-folder cleanup failed");
@@ -230,7 +232,7 @@ mod tests {
     use mockito::Server;
 
     fn service(base_url: String, config: &Config) -> EmptyFolderCleanup {
-        let client = Arc::new(PutioApiClient::with_base_url(
+        let client = Arc::new(putio_sync_client::PutioApiClient::with_base_url(
             "test_token".to_string(),
             base_url,
         ));

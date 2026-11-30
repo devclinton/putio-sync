@@ -961,6 +961,7 @@
  "Not a Radarr or Sonarr server": "ไม่ใช่เซิร์ฟเวอร์ Radarr หรือ Sonarr",
  "Not a valid .torrent": "ไม่ใช่ .torrent ที่ถูกต้อง",
  "Not answering": "ไม่ตอบ",
+ "Not available with this provider.": "ไม่สามารถใช้ได้กับผู้ให้บริการรายนี้",
  "Not available yet. It fills in after the first sync.": "ยังไม่พร้อมใช้งาน จะแสดงหลังการซิงค์ครั้งแรก",
  "Not checked": "ยังไม่ได้ตรวจสอบ",
  "Not checked yet.": "ยังไม่ได้ตรวจสอบ",

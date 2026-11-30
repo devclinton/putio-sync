@@ -77,7 +77,10 @@ pub mod oob;
 pub mod path;
 pub mod probe;
 pub mod provider;
+pub mod registry;
 pub mod subtitles;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub mod transfers;
 pub mod walk;
 
@@ -97,8 +100,11 @@ pub use models::{
 };
 pub use probe::AccountProbe;
 pub use provider::{
-    link_to_keep, require_putio, Capabilities, InvalidRemoteId, NewTransfer, Provider, RemoteId,
-    TransferSource,
+    link_to_keep, putio_for, require, require_putio, Capabilities, Feature, InvalidRemoteId,
+    NewTransfer, Provider, RemoteId, TransferSource,
+};
+pub use registry::{
+    connect, provider_info, provider_names, Credentials, ProviderInfo, DEFAULT_PROVIDER, PROVIDERS,
 };
 pub use subtitles::{PutioSubtitle, SubtitleList};
 pub use transfers::{ReaddError, Readded};

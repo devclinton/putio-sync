@@ -255,6 +255,27 @@ refresh_cycle = 60
 paths = []
 ```
 
+### Cloud provider
+
+```toml
+[provider]
+name = "putio"
+```
+
+`name` says which cloud provider this install uses. One install uses one provider.
+Put.io is the only provider today, and `putio` is the default, so a config file without
+this section works as before. Any other name is a config error: `putio-sync server` and
+`putio-sync daemon` say which names this version supports and do not start.
+
+The key is read once at startup; change it in the config file and restart. It is not on
+the Settings page.
+
+Not every provider can do everything Put.io does (folders, uploading a `.torrent` file,
+retrying a transfer and so on). What the provider in use cannot do is switched off: the
+web UI greys the control out with the reason, the API answers `501` with a message, a
+command says it is not available, and the doctor marks the check as skipped.
+`GET /status` lists the provider and what it can do under `provider`.
+
 ### Environment Variables
 
 - `PUTIO_SYNC_CONFIG`: Custom config file path

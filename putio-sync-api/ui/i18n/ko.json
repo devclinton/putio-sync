@@ -961,6 +961,7 @@
  "Not a Radarr or Sonarr server": "Radarr 또는 Sonarr 서버가 아닙니다",
  "Not a valid .torrent": "유효하지 않은 .torrent",
  "Not answering": "답변하지 않음",
+ "Not available with this provider.": "이 제공업체와는 사용할 수 없습니다.",
  "Not available yet. It fills in after the first sync.": "아직 사용할 수 없습니다. 첫 동기화 후에 채워집니다.",
  "Not checked": "검사되지 않음",
  "Not checked yet.": "아직 확인되지 않았습니다.",

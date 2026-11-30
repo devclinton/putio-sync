@@ -232,7 +232,8 @@ new transfers go on a provider without folders; and the provider itself.
 
 ## Open decisions (the owner's; step 1 forecloses none)
 
-1. **One provider per install, or several at once?**
+1. **One provider per install, or several at once?** Decided 2026-11-29: one provider
+   per install (`[provider] name`, step 5). The notes below are why it was a question.
    - One: a `provider` setting, one sign-in, every page as it is. Ids stay unique.
    - Several: every file, transfer, queue row and download carries its provider; ids are
      unique only per provider; the UI needs a provider on each row and a filter; "delete
@@ -254,6 +255,49 @@ new transfers go on a provider without folders; and the provider itself.
    - Real-Debrid has the most users and is the furthest (no tree, two-step links, file
      selection, string ids), so it tests the interface most.
    - TorBox and AllDebrid sit between.
+
+## Step 5 (built): what a provider cannot do, and choosing one
+
+**Choosing.** `[provider] name` in the config file, default `putio`; a file without the
+section is unchanged, and the section is left out when saving while it is the default.
+A name this version does not have is a config error (`Config::validate`): `server` and
+`daemon` do not start, and both say which names are supported. The key is read once at
+startup (it is in `RESTART_ONLY`) and is not on the Settings page. The provider is built
+in one place, `putio_sync_core::provider::connect`, from the row the name has in
+`putio_sync_client::registry::PROVIDERS`. Adding a provider is one row there and one arm
+in `registry::connect`; nothing else lists provider names.
+
+**Gating.** `Feature` names the ten things a provider may lack, each tied to one field
+of `Capabilities`. `require(provider, feature)` asks the capability; `putio_for` asks it
+and then for the Put.io client, for code that is written against Put.io. Both fail with
+`ClientError::NotAvailable`, whose message is "<feature> is not available with this
+provider (<name>)".
+
+| Where | What it does for a missing feature |
+|-------|------------------------------------|
+| API | 501 with the usual `{error}` body, before anything is stored or sent |
+| CLI | the command stops with one translated line naming the provider |
+| Doctor | the check is skipped with a reason, not failed |
+| Daemon and server jobs | not started; one log line each at startup |
+| Web UI | the control is switched off with the reason as its tooltip, from `provider.capabilities` in `GET /status` |
+
+Gated in the API: retry, re-add, retry several and clear transfers; search; a path
+lookup in the file list; adding a transfer into a folder or from a `.torrent` file;
+empty-folder cleanup; the watch-folder scan; the Radarr/Sonarr category folder;
+organising. Put.io has every capability, so none of this changes for it.
+
+**The stand-in.** `putio_sync_client::testing::FakeProvider` (cargo feature `testing`,
+switched on only from `[dev-dependencies]`) has text ids, no folders, links that run
+out and one capability. It is not in the registry, so no config can name it.
+
+**Left for the first other provider (T018).** The daemon crate, the watch-folder
+uploader, MP4 conversion, DLNA, the pipeline's Put.io steps and the one-shot CLI
+commands still build a Put.io client themselves; each is behind a gate, so they are
+off, not wrong, for another provider. Sign-in and the setup wizard know only Put.io's
+sign-in, and there are no credential fields for another provider. A search or retry
+written against the provider interface, where a provider has one. Which HTTP statuses
+mean "this link has run out" (today any 4xx but 408 and 429 ends a download without
+another try, so a link that answers 410 is not asked for again).
 
 ## Files (step 1)
 

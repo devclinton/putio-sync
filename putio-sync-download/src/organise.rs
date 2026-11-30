@@ -14,7 +14,7 @@ use crate::error::DownloadResult;
 use crate::manager::{hook_file, DownloadConfig, DownloadManager};
 use futures_util::future::BoxFuture;
 use putio_sync_client::RemoteId;
-use putio_sync_client::{require_putio, ClientResult, Provider, PutioApiClient};
+use putio_sync_client::{putio_for, ClientResult, Feature, Provider, PutioApiClient};
 use putio_sync_core::config::SyncMode;
 use putio_sync_core::organise::{
     join_folder, normalize_folder, plan_target, OrganiseApply, OrganiseConfig, OrganiseKind,
@@ -121,7 +121,7 @@ impl Organiser {
 
     /// Moving, renaming and making folders are Put.io's own
     fn putio(&self) -> ClientResult<&PutioApiClient> {
-        require_putio(&self.client)
+        putio_for(&self.client, Feature::MoveRename)
     }
 
     /// The settings in force

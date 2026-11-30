@@ -41,7 +41,7 @@ pub mod signin;
 pub mod ui;
 
 use axum::Router;
-use putio_sync_client::{Provider, PutioApiClient};
+use putio_sync_client::Provider;
 use putio_sync_core::cleanup::EmptyFolderCleanup;
 use putio_sync_core::config::Config;
 use putio_sync_core::stall::StallTracker;
@@ -178,7 +178,7 @@ impl AppState {
     pub fn new(
         config: Config,
         config_path: Option<PathBuf>,
-        client: Arc<PutioApiClient>,
+        client: Arc<dyn Provider>,
         database: Option<Arc<Database>>,
         download_manager: Arc<DownloadManager>,
         file_watcher: Option<Arc<TorrentWatcher>>,
@@ -407,7 +407,7 @@ impl AppState {
 /// is invalid, so the rest of the API still starts.
 fn build_arr(
     config: &Config,
-    client: &Arc<PutioApiClient>,
+    client: &Arc<dyn Provider>,
     database: Option<&Arc<Database>>,
     download_manager: &Arc<DownloadManager>,
 ) -> Option<routes::arr::ArrRpc> {
@@ -726,26 +726,11 @@ pub async fn create_app_state(
     config_path: Option<std::path::PathBuf>,
     file_watcher: Option<Arc<TorrentWatcher>>,
 ) -> Result<AppState, Box<dyn std::error::Error>> {
-    use putio_sync_core::config::AuthMethod;
     use tracing::{info, warn};
 
-    // Get auth config and create API client
-    let auth = config.auth.as_ref().ok_or("No authentication configured")?;
-
-    let client = match auth.auth_method {
-        AuthMethod::Token => {
-            let token = auth.token.as_ref().ok_or("Token not configured")?;
-            Arc::new(PutioApiClient::new(token.clone()))
-        }
-        AuthMethod::AppPassword => {
-            let username = auth.username.as_ref().ok_or("Username not configured")?;
-            let password = auth.password.as_ref().ok_or("Password not configured")?;
-            Arc::new(PutioApiClient::with_credentials(
-                username.clone(),
-                password.clone(),
-            ))
-        }
-    };
+    // The one place the provider is made: `[provider] name`, signed in from `[auth]`.
+    // An unknown name is refused here, whatever `Config::validate` was allowed to pass.
+    let client = putio_sync_core::provider::connect(&config)?;
 
     // Initialize database (if path provided)
     let database = if let Some(ref db_path) = database_path {

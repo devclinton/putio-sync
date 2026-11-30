@@ -37,6 +37,9 @@ pub mod config_hub;
 /// The settings that still need a restart
 pub mod restart;
 
+/// `[provider]`: which cloud provider this install uses
+pub mod provider;
+
 /// Where the state database lives, and its move out of the download folder
 pub mod database;
 

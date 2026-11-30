@@ -13,7 +13,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use putio_sync_client::require_putio;
+use putio_sync_client::{putio_for, Feature};
 use serde::{Deserialize, Serialize};
 use tracing::{error, info};
 
@@ -92,6 +92,9 @@ async fn get_status(
 ///
 /// POST /local/watcher/scan
 async fn trigger_scan(State(state): State<AppState>) -> Result<Json<ScanResponse>, ApiError> {
+    // The watcher uploads .torrent files the way Put.io takes them: refused up front
+    // on a provider that takes no upload
+    let putio = putio_for(&state.client, Feature::Upload)?;
     // Check if watcher is available
     let watcher = state.file_watcher.as_ref().ok_or_else(|| {
         ApiError::BadRequest("File watcher not available (daemon mode required)".to_string())
@@ -105,12 +108,7 @@ async fn trigger_scan(State(state): State<AppState>) -> Result<Json<ScanResponse
     // Trigger scan
     info!("Manual scan triggered via API");
     match watcher
-        .scan_once(
-            // The watcher uploads files the way Put.io takes them
-            require_putio(&state.client)?,
-            delete_after_upload,
-            state.database.as_deref(),
-        )
+        .scan_once(putio, delete_after_upload, state.database.as_deref())
         .await
     {
         Ok(stats) => {

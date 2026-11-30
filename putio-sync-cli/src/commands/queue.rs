@@ -89,6 +89,7 @@ pub async fn execute_add(
     info!("Starting queue add command");
 
     let config = load_config(config_path.clone())?;
+    crate::commands::putio_only(&config.provider, &[putio_sync_client::Feature::Folders])?;
     let client = create_api_client(&config)?;
     let db = open_database(&config, config_path.as_deref()).await?;
     let queue_repo = db.queue();

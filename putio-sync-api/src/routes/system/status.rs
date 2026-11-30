@@ -42,7 +42,32 @@ pub struct StatusResponse {
     pub reachability: Reachability,
     pub auth: AuthSection,
     pub install_channel: Option<&'static str>,
+    /// The cloud provider in use and what it can do (feature 069); the UI hides or
+    /// switches off what it cannot
+    pub provider: ProviderSection,
     pub unavailable: Vec<Unavailable>,
+}
+
+/// The provider in use: `[provider] name`, the name people know it by, and one flag
+/// per optional feature
+#[derive(Debug, Serialize)]
+pub struct ProviderSection {
+    pub name: &'static str,
+    pub label: &'static str,
+    pub capabilities: putio_sync_client::Capabilities,
+}
+
+impl ProviderSection {
+    /// What `state`'s provider says about itself; the label is the registry's, or the
+    /// name for a provider that is not in it
+    pub fn of(state: &AppState) -> Self {
+        let name = state.client.name();
+        Self {
+            name,
+            label: putio_sync_client::provider_info(name).map_or(name, |info| info.label),
+            capabilities: state.client.capabilities(),
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -330,6 +355,7 @@ pub async fn get_status(State(state): State<AppState>) -> Json<StatusResponse> {
             api_token: true,
         },
         install_channel: install_channel(&state),
+        provider: ProviderSection::of(&state),
         unavailable,
     })
 }
