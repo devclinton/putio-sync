@@ -299,6 +299,59 @@ written against the provider interface, where a provider has one. Which HTTP sta
 mean "this link has run out" (today any 4xx but 408 and 429 ends a download without
 another try, so a link that answers 410 is not asked for again).
 
+### Step 6 (built, T018): Real-Debrid, experimental
+
+Built from the public API documentation and tested against mock servers only. No real
+account was used, so everything below that the documentation does not settle is an
+assumption, listed at the end.
+
+- **Provider** (`putio-sync-client/src/realdebrid.rs`): registered as `real-debrid` with
+  no capability (`Capabilities::default()`). Ids are `rd:<torrent>` for a torrent,
+  `rd:<torrent>:<file number>` for a file and `rd:<torrent>:d<n>` for a folder inside a
+  torrent. The file tree is made from the torrents' own paths; there are no account
+  folders. Adding a magnet (or a `.torrent`) is followed by `selectFiles` with `all`,
+  only for torrents this process added; a magnet still being read is chosen at the next
+  list. A download link is `unrestrict/link` for the file's hoster link, asked for each
+  time; the hoster links are matched to the chosen files by order and checked against
+  the file's name and size, and a mismatch is refused, not downloaded. Deleting a file
+  marks it in memory and deletes the torrent with its last chosen file. Cancel refuses a
+  finished torrent. The token goes to the API host only, never to the download host.
+- **Errors**: codes that will not pass (9, 14, 15, 16, 20, 22, 24, 28, 29, 30, 35) become
+  `ClientError::Refused`, which the downloader does not retry (the queue row is failed)
+  and the API answers 409. Rate limit (5, 34, HTTP 429) and busy (17, 18, 19, 21, 23, 25,
+  36, HTTP 503) are waited out up to three times, then left to the usual retry. A client
+  limiter keeps under 240 requests a minute (the documented limit is 250).
+- **Links that are gone**: a 410 or 404 from the download host asks for one new link in
+  the same attempt, only where `download_links_expire` is true. Put.io is as it was.
+- **Sign-in**: a pasted API token, checked with `GET /user`, saved as `[auth] token`.
+  `putio-sync login` and the setup API (`/setup/putio/token`) take it. The device sign-in
+  is not built.
+- **Running**: `putio-sync server --download` starts the queue workers and the sync loop
+  on the API's download manager for a provider other than Put.io. `putio-sync daemon`
+  and its browser wizard are Put.io's until T020 and say so; the token is not sent to
+  Put.io by `daemon`, the setup probe, `status`, `setup` or `free-space`.
+- **`PUTIO_SYNC_REAL_DEBRID_URL`**: another API address, read by debug builds only, for
+  tests and for running against a mock.
+
+**Assumed, not confirmed with a real account**, and what happens if wrong:
+
+| Assumption | If it is wrong |
+|---|---|
+| A torrent's `links` are in the order of its chosen files | The name and size check refuses the link; the file fails, nothing wrong is saved |
+| A torrent packed by Real-Debrid into one archive has one link | Refused the same way |
+| An empty torrent list answers 204 | A 200 with `[]` is read too |
+| `X-Total-Count` gives the number of torrents | Without the header paging stops at a short page; with a wrong one, at an empty page |
+| `selectFiles` answers 202 or 204, adding answers 201 | Any 2xx is taken |
+| The download host needs no token | Downloads fail with 401/403 and are retried, then failed |
+| A download link stays good for the length of one download | A 410 or 404 asks once for a new link; more than that fails the attempt and the retry asks again |
+| A link works only from the address that asked for it | Said in the docs; nothing in code depends on it |
+| Error codes and their meanings are as documented | An unknown code is treated as passing and retried |
+
+**Left**: Real-Debrid's device sign-in; the daemon and the wizard for it (T020); Radarr
+and Sonarr categories without folders; `.torrent` upload through the API (the provider
+takes one, the API's gate is still `Feature::Upload`); deletion marks kept across a
+restart; a check of all of the above against a real account.
+
 ## Files (step 1)
 
 - `putio-sync-client/src/provider.rs` (new), `lib.rs`, `walk.rs`

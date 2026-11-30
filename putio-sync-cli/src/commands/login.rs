@@ -67,6 +67,10 @@ pub async fn execute_login(
         .filter(|path| path.exists())
         .and_then(|path| Config::load(&path).ok());
     if let Some(config) = &existing {
+        // Real-Debrid signs in with a pasted API token (069, T018)
+        if config.provider.name == putio_sync_client::realdebrid::NAME {
+            return real_debrid_login(no_save, config_path, &mut TerminalToken, None).await;
+        }
         crate::commands::putio_only(&config.provider, &[])?;
     }
     println!("\n{}\n", t!("=== Put.io OAuth Token Helper ==="));
@@ -263,6 +267,83 @@ pub async fn execute_login(
     Ok(())
 }
 
+/// Where the pasted token comes from, so a test need not be a terminal
+pub(crate) trait TokenSource {
+    /// One line holding the token; `None` when the input ended
+    fn token(&mut self, prompt: &str) -> Result<Option<String>>;
+}
+
+/// The terminal with echo off, or one line of standard input when it is piped
+struct TerminalToken;
+
+impl TokenSource for TerminalToken {
+    fn token(&mut self, prompt: &str) -> Result<Option<String>> {
+        use std::io::{BufRead, IsTerminal};
+        if std::io::stdin().is_terminal() {
+            return match rpassword::prompt_password(format!("{prompt}: ")) {
+                Ok(token) => Ok(Some(token)),
+                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(None),
+                Err(e) => Err(e).context("could not read the token from the terminal"),
+            };
+        }
+        let mut line = String::new();
+        if std::io::stdin().lock().read_line(&mut line)? == 0 {
+            return Ok(None);
+        }
+        Ok(Some(line))
+    }
+}
+
+/// `putio-sync login` when the config names Real-Debrid: ask for the account's API
+/// token, check it with one call to `/user`, and save it as `[auth] token` like a
+/// Put.io token (same file, same 0600 mode). The token is never printed. `base_url` is
+/// for tests.
+pub(crate) async fn real_debrid_login(
+    no_save: bool,
+    config_path: Option<PathBuf>,
+    source: &mut dyn TokenSource,
+    base_url: Option<&str>,
+) -> Result<()> {
+    println!(
+        "{}",
+        t!("Real-Debrid support is experimental: it has not been tested against a real account.")
+    );
+    let prompt = t!("Paste your Real-Debrid API token (from https://real-debrid.com/apitoken)");
+    let token = source
+        .token(&prompt)?
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| anyhow!("No token was given"))?;
+
+    let account = putio_sync_client::realdebrid::check_token(&token, base_url)
+        .await
+        .map_err(|e| anyhow!("Token verification failed: {}", e))?;
+    println!("{}", t!("✓ Token verified successfully!"));
+    println!(
+        "
+{}",
+        t!("Account Information:")
+    );
+    println!("  {}", t!("Username: {0}", account.username));
+    println!();
+
+    if no_save {
+        println!("{}", t!("Token verified but not saved."));
+        return Ok(());
+    }
+    let config_file_path = determine_config_path(config_path)?;
+    let mut config = load_or_create_config(&config_file_path)?;
+    config.auth = Some(AuthConfig::with_token(token));
+    config
+        .save(&config_file_path)
+        .context("Failed to save configuration")?;
+    println!(
+        "{}",
+        t!("✓ Token saved to: {0}", config_file_path.display())
+    );
+    Ok(())
+}
+
 /// OAuth configuration loaded from .env
 #[derive(Debug)]
 struct OAuthConfig {
@@ -407,6 +488,117 @@ fn load_or_create_config(config_path: &PathBuf) -> Result<Config> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Pasted(Option<&'static str>);
+
+    impl TokenSource for Pasted {
+        fn token(&mut self, _prompt: &str) -> Result<Option<String>> {
+            Ok(self.0.map(str::to_string))
+        }
+    }
+
+    fn real_debrid_config(dir: &tempfile::TempDir) -> PathBuf {
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "[provider]\nname = \"real-debrid\"\n").unwrap();
+        path
+    }
+
+    #[tokio::test]
+    async fn a_pasted_real_debrid_token_is_checked_and_saved() {
+        let mut server = mockito::Server::new_async().await;
+        let user = server
+            .mock("GET", "/user")
+            .match_header("authorization", "Bearer SECRET-rd-token")
+            .with_status(200)
+            .with_body(r#"{"id": 42, "username": "someone", "type": "premium"}"#)
+            .expect(1)
+            .create_async()
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = real_debrid_config(&dir);
+
+        // Spaces and the line end of a paste are dropped
+        let mut pasted = Pasted(Some("  SECRET-rd-token\n"));
+        real_debrid_login(false, Some(path.clone()), &mut pasted, Some(&server.url()))
+            .await
+            .unwrap();
+
+        user.assert_async().await;
+        let saved = Config::load(&path).unwrap();
+        assert_eq!(saved.provider.name, "real-debrid");
+        assert_eq!(
+            saved.auth.and_then(|a| a.token).as_deref(),
+            Some("SECRET-rd-token")
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_or_missing_real_debrid_token_is_not_saved() {
+        let mut server = mockito::Server::new_async().await;
+        let user = server
+            .mock("GET", "/user")
+            .with_status(401)
+            .with_body(r#"{"error": "bad_token", "error_code": 8}"#)
+            .expect(1)
+            .create_async()
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = real_debrid_config(&dir);
+        let before = std::fs::read_to_string(&path).unwrap();
+
+        let err = real_debrid_login(
+            false,
+            Some(path.clone()),
+            &mut Pasted(Some("SECRET-rd-token")),
+            Some(&server.url()),
+        )
+        .await
+        .unwrap_err();
+        assert!(!format!("{err:#}").contains("SECRET-rd-token"));
+        // Nothing pasted: no call at all
+        for nothing in [None, Some("  \n")] {
+            real_debrid_login(
+                false,
+                Some(path.clone()),
+                &mut Pasted(nothing),
+                Some(&server.url()),
+            )
+            .await
+            .unwrap_err();
+        }
+        user.assert_async().await;
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn no_save_checks_the_real_debrid_token_and_writes_nothing() {
+        let mut server = mockito::Server::new_async().await;
+        server
+            .mock("GET", "/user")
+            .with_status(200)
+            .with_body(r#"{"id": 42, "username": "someone", "type": "premium"}"#)
+            .create_async()
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = real_debrid_config(&dir);
+        let before = std::fs::read_to_string(&path).unwrap();
+
+        real_debrid_login(
+            true,
+            Some(path.clone()),
+            &mut Pasted(Some("SECRET-rd-token")),
+            Some(&server.url()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+    }
 
     fn config() -> OAuthConfig {
         OAuthConfig {

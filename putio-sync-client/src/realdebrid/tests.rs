@@ -1,0 +1,804 @@
+//! Real-Debrid against a mock server. Nothing here has run against a real account: the
+//! answers are the shapes the API documentation gives.
+
+use super::*;
+use mockito::Matcher;
+
+const TOKEN: &str = "SECRET-rd-token-0123456789";
+
+fn rd(server: &mockito::ServerGuard) -> RealDebrid {
+    RealDebrid::with_base_url(TOKEN.to_string(), server.url())
+        .with_busy_delay(Duration::from_millis(1))
+}
+
+fn id(text: &str) -> RemoteId {
+    text.parse().unwrap()
+}
+
+fn listed(id: &str, name: &str, status: &str, links: usize) -> String {
+    let links: Vec<String> = (0..links)
+        .map(|n| format!(r#""https://real-debrid.com/d/{id}{n}""#))
+        .collect();
+    format!(
+        r#"{{"id":"{id}","filename":"{name}","hash":"h","bytes":30,"host":"real-debrid.com","split":2000,"progress":100,"status":"{status}","added":"2026-01-02T03:04:05.000Z","links":[{}],"ended":"2026-01-02T04:00:00.000Z","speed":7,"seeders":3}}"#,
+        links.join(",")
+    )
+}
+
+/// A torrent's page: `files` as (id, path, bytes, selected)
+fn page(id: &str, name: &str, status: &str, files: &[(i64, &str, i64, u8)]) -> String {
+    let chosen = files.iter().filter(|f| f.3 == 1).count();
+    let files: Vec<String> = files
+        .iter()
+        .map(|(id, path, bytes, selected)| {
+            format!(r#"{{"id":{id},"path":"{path}","bytes":{bytes},"selected":{selected}}}"#)
+        })
+        .collect();
+    let one = listed(
+        id,
+        name,
+        status,
+        if status == "downloaded" { chosen } else { 0 },
+    );
+    format!(
+        r#"{},"original_filename":"{name}","files":[{}]}}"#,
+        one.trim_end_matches('}'),
+        files.join(",")
+    )
+}
+
+async fn get(server: &mut mockito::ServerGuard, path: &str, body: String) -> mockito::Mock {
+    server
+        .mock("GET", path)
+        .match_query(Matcher::Any)
+        .match_header("authorization", format!("Bearer {TOKEN}").as_str())
+        .with_header("content-type", "application/json")
+        .with_body(body)
+        .create_async()
+        .await
+}
+
+async fn unrestrict(
+    server: &mut mockito::ServerGuard,
+    link: &str,
+    name: &str,
+    size: i64,
+) -> mockito::Mock {
+    let download = format!("{}/dl/{name}", server.url());
+    server
+        .mock("POST", "/unrestrict/link")
+        .match_body(Matcher::UrlEncoded("link".into(), link.into()))
+        .with_body(format!(
+            r#"{{"id":"X","filename":"{name}","mimeType":"video/x-matroska","filesize":{size},"link":"{link}","host":"real-debrid.com","chunks":16,"crc":1,"download":"{download}","streamable":1}}"#
+        ))
+        .create_async()
+        .await
+}
+
+const PACK: &[(i64, &str, i64, u8)] = &[
+    (1, "/Season 1/e1.mkv", 10, 1),
+    (2, "/Season 1/e2.mkv", 20, 1),
+    (3, "/sample.mkv", 5, 0),
+    (4, "/Season 1/Subs/e1.srt", 1, 1),
+];
+
+#[test]
+fn it_says_what_it_cannot_do() {
+    let info = crate::provider_info(NAME).expect("registered");
+    assert_eq!(info.label, "Real-Debrid");
+    assert_eq!(info.capabilities, CAPABILITIES);
+    // None of the optional features, links that run out, no token on a download
+    assert_eq!(CAPABILITIES, Capabilities::default());
+    let provider = crate::connect(NAME, crate::Credentials::Token("t".into())).unwrap();
+    assert_eq!(provider.name(), "real-debrid");
+    assert!(provider.as_putio().is_none());
+    for feature in crate::Feature::ALL {
+        assert!(crate::require(&*provider, feature)
+            .unwrap_err()
+            .is_not_available());
+    }
+    let refused = crate::connect(
+        NAME,
+        crate::Credentials::AppPassword {
+            username: "u".into(),
+            password: "p".into(),
+        },
+    );
+    assert!(matches!(refused, Err(ClientError::AuthError(_))));
+}
+
+#[test]
+fn ids_are_parsed_and_another_providers_are_refused() {
+    assert_eq!(own(&id("rd:ABC")).unwrap(), Own::Torrent("ABC"));
+    assert_eq!(own(&id("rd:ABC:12")).unwrap(), Own::File("ABC", 12));
+    assert_eq!(own(&id("rd:ABC:d3")).unwrap(), Own::Dir("ABC", 3));
+    for bad in ["fake:ABC", "rd:ABC:x", "rd::1", "7"] {
+        let error = own(&id(bad)).unwrap_err();
+        assert!(error.to_string().contains("not a Real-Debrid id"), "{bad}");
+    }
+}
+
+#[test]
+fn every_status_has_a_transfer_state() {
+    let states = [
+        ("magnet_conversion", "PREPARING_DOWNLOAD", false),
+        ("waiting_files_selection", "WAITING", false),
+        ("queued", "IN_QUEUE", false),
+        ("downloading", "DOWNLOADING", false),
+        ("compressing", "COMPLETING", false),
+        ("uploading", "COMPLETING", false),
+        ("downloaded", "COMPLETED", false),
+        ("magnet_error", "ERROR", true),
+        ("error", "ERROR", true),
+        ("virus", "ERROR", true),
+        ("dead", "ERROR", true),
+        ("something_new", "IN_QUEUE", false),
+    ];
+    let provider = RealDebrid::with_base_url(TOKEN.into(), "http://rd.invalid");
+    for (status, state, failed) in states {
+        let torrent: Torrent = serde_json::from_str(&listed("T", "name", status, 0)).unwrap();
+        let transfer = provider.as_transfer(&torrent, None).unwrap();
+        assert_eq!(transfer.status, state, "{status}");
+        assert_eq!(transfer.error_message.is_some(), failed, "{status}");
+        assert_eq!(transfer.id.to_string(), "rd:T");
+        assert_eq!(transfer.file_id, None, "{status}: no file without its page");
+        assert_eq!(transfer.percent_done, Some(100));
+        assert_eq!(transfer.down_speed, Some(7));
+    }
+}
+
+#[tokio::test]
+async fn the_account_is_read_and_a_bad_token_is_an_auth_failure() {
+    let mut server = mockito::Server::new_async().await;
+    let user = get(
+        &mut server,
+        "/user",
+        r#"{"id":42,"username":"ada","email":"ada@example.invalid","points":1,"locale":"en","avatar":"https://a.invalid/a.png","type":"premium","premium":100,"expiration":"2027-01-01T00:00:00.000Z"}"#.into(),
+    )
+    .await;
+    let account = rd(&server).account().await.unwrap();
+    user.assert_async().await;
+    assert_eq!(account.username, "ada");
+    assert_eq!(account.user_id, 42);
+    assert!(account.account_active);
+    assert_eq!((account.disk.size, account.disk.used), (0, 0));
+
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("GET", "/user")
+        .with_status(401)
+        .with_body(r#"{"error":"bad_token","error_code":8}"#)
+        .create_async()
+        .await;
+    let error = check_token(TOKEN, Some(&server.url())).await.unwrap_err();
+    assert!(error.is_unauthorized(), "{error}");
+}
+
+#[tokio::test]
+async fn the_token_is_never_in_what_is_printed() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("GET", "/user")
+        .with_status(403)
+        .with_body(r#"{"error":"permission_denied","error_code":9}"#)
+        .create_async()
+        .await;
+    let provider = rd(&server);
+    assert!(!format!("{provider:?}").contains(TOKEN));
+    let error = provider.account().await.unwrap_err();
+    assert!(!format!("{error} {error:?}").contains(TOKEN));
+    // Nothing answers here: the error of a failed connection names no token either
+    let nowhere = RealDebrid::with_base_url(TOKEN.into(), "http://127.0.0.1:1");
+    let error = nowhere.account().await.unwrap_err();
+    assert!(!format!("{error} {error:?}").contains(TOKEN));
+}
+
+#[tokio::test]
+async fn a_magnet_is_added_and_every_file_is_chosen() {
+    let mut server = mockito::Server::new_async().await;
+    let added = server
+        .mock("POST", "/torrents/addMagnet")
+        .match_body(Matcher::UrlEncoded(
+            "magnet".into(),
+            "magnet:?xt=urn:btih:abc".into(),
+        ))
+        .with_status(201)
+        .with_body(
+            r#"{"id":"NEW1","uri":"https://api.real-debrid.com/rest/1.0/torrents/info/NEW1"}"#,
+        )
+        .expect(1)
+        .create_async()
+        .await;
+    get(
+        &mut server,
+        "/torrents/info/NEW1",
+        page("NEW1", "pack", "waiting_files_selection", PACK),
+    )
+    .await;
+    let chosen = server
+        .mock("POST", "/torrents/selectFiles/NEW1")
+        .match_body(Matcher::UrlEncoded("files".into(), "all".into()))
+        .with_status(204)
+        .expect(1)
+        .create_async()
+        .await;
+
+    let transfer = rd(&server)
+        .add_transfer(NewTransfer::link("magnet:?xt=urn:btih:abc", None))
+        .await
+        .unwrap();
+
+    added.assert_async().await;
+    chosen.assert_async().await;
+    assert_eq!(transfer.id.to_string(), "rd:NEW1");
+    assert_eq!(transfer.status, "IN_QUEUE");
+    assert_eq!(transfer.name, "pack");
+}
+
+#[tokio::test]
+async fn a_torrent_file_is_put_and_a_web_link_is_refused() {
+    let mut server = mockito::Server::new_async().await;
+    let put = server
+        .mock("PUT", "/torrents/addTorrent")
+        .match_body(Matcher::Exact("d8:announce0:e".into()))
+        .with_status(201)
+        .with_body(r#"{"id":"NEW2","uri":"u"}"#)
+        .expect(1)
+        .create_async()
+        .await;
+    get(
+        &mut server,
+        "/torrents/info/NEW2",
+        page(
+            "NEW2",
+            "one",
+            "waiting_files_selection",
+            &[(1, "/a.mkv", 9, 0)],
+        ),
+    )
+    .await;
+    // 202: "action already done" is a success too
+    let chosen = server
+        .mock("POST", "/torrents/selectFiles/NEW2")
+        .with_status(202)
+        .expect(1)
+        .create_async()
+        .await;
+    let provider = rd(&server);
+    provider
+        .add_transfer(NewTransfer::torrent(
+            "a.torrent",
+            b"d8:announce0:e".to_vec(),
+            None,
+        ))
+        .await
+        .unwrap();
+    put.assert_async().await;
+    chosen.assert_async().await;
+
+    let error = provider
+        .add_transfer(NewTransfer::link("https://example.invalid/a.torrent", None))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ClientError::Refused(_)), "{error}");
+}
+
+#[tokio::test]
+async fn a_magnet_still_converting_gets_its_files_chosen_on_the_next_list() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("POST", "/torrents/addMagnet")
+        .with_status(201)
+        .with_body(r#"{"id":"SLOW","uri":"u"}"#)
+        .create_async()
+        .await;
+    get(
+        &mut server,
+        "/torrents/info/SLOW",
+        page("SLOW", "slow", "magnet_conversion", &[]),
+    )
+    .await;
+    let chosen = server
+        .mock("POST", "/torrents/selectFiles/SLOW")
+        .with_status(204)
+        .expect(1)
+        .create_async()
+        .await;
+    let provider = rd(&server);
+    let transfer = provider
+        .add_transfer(NewTransfer::link("magnet:?xt=urn:btih:slow", None))
+        .await
+        .unwrap();
+    assert_eq!(transfer.status, "PREPARING_DOWNLOAD");
+
+    // Later: it waits for its files, and so does a torrent someone added on the site
+    get(
+        &mut server,
+        "/torrents",
+        format!(
+            "[{},{}]",
+            listed("SLOW", "slow", "waiting_files_selection", 0),
+            listed("THEIRS", "theirs", "waiting_files_selection", 0)
+        ),
+    )
+    .await;
+    let transfers = provider.list_transfers().await.unwrap();
+    chosen.assert_async().await;
+    assert_eq!(transfers[0].status, "IN_QUEUE", "ours was started");
+    assert_eq!(transfers[1].status, "WAITING", "theirs is left alone");
+    assert!(transfers[1].status_message.is_some());
+}
+
+#[tokio::test]
+async fn the_list_is_read_page_by_page() {
+    let mut server = mockito::Server::new_async().await;
+    let mut page_of = |n: &str, body: String| {
+        server
+            .mock("GET", "/torrents")
+            .match_query(Matcher::AllOf(vec![
+                Matcher::UrlEncoded("page".into(), n.into()),
+                Matcher::UrlEncoded("limit".into(), "2".into()),
+            ]))
+            .with_header("X-Total-Count", "5")
+            .with_body(body)
+            .expect(1)
+            .create()
+    };
+    let item = |id: &str| listed(id, id, "downloading", 0);
+    let pages = [
+        page_of("1", format!("[{},{}]", item("A"), item("B"))),
+        page_of("2", format!("[{},{}]", item("C"), item("D"))),
+        page_of("3", format!("[{}]", item("E"))),
+    ];
+    let transfers = rd(&server)
+        .with_page_size(2)
+        .list_transfers()
+        .await
+        .unwrap();
+    for page in pages {
+        page.assert_async().await;
+    }
+    let ids: Vec<String> = transfers.iter().map(|t| t.id.to_string()).collect();
+    assert_eq!(ids, ["rd:A", "rd:B", "rd:C", "rd:D", "rd:E"]);
+}
+
+#[tokio::test]
+async fn an_account_with_no_torrents_answers_204() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("GET", "/torrents")
+        .match_query(Matcher::Any)
+        .with_status(204)
+        .create_async()
+        .await;
+    let provider = rd(&server);
+    assert!(provider.list_transfers().await.unwrap().is_empty());
+    let root = provider.list_files(0.into()).await.unwrap();
+    assert!(root.files.is_empty());
+    assert!(root.parent.is_folder);
+}
+
+/// One finished pack, one finished single file, one still downloading
+async fn account(server: &mut mockito::ServerGuard) {
+    get(
+        server,
+        "/torrents",
+        format!(
+            "[{},{},{}]",
+            listed("PACK", "Show S01", "downloaded", 3),
+            listed("ONE", "film.mkv", "downloaded", 1),
+            listed("BUSY", "busy", "downloading", 0)
+        ),
+    )
+    .await;
+    get(
+        server,
+        "/torrents/info/PACK",
+        page("PACK", "Show S01", "downloaded", PACK),
+    )
+    .await;
+    get(
+        server,
+        "/torrents/info/ONE",
+        page(
+            "ONE",
+            "film.mkv",
+            "downloaded",
+            &[(1, "/film.mkv", 30, 1), (2, "/film.nfo", 1, 0)],
+        ),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn finished_torrents_are_folders_and_files_with_text_ids() {
+    let mut server = mockito::Server::new_async().await;
+    account(&mut server).await;
+    let provider = rd(&server);
+
+    let root = provider.list_files(0.into()).await.unwrap();
+    let seen: Vec<(String, &str, bool, i64)> = root
+        .files
+        .iter()
+        .map(|f| (f.id.to_string(), f.name.as_str(), f.is_folder, f.size))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("rd:PACK".to_string(), "Show S01", true, 31),
+            ("rd:ONE:1".to_string(), "film.mkv", false, 30),
+        ],
+        "the unfinished torrent has no files, and a file not chosen is not listed"
+    );
+    assert_eq!(root.files[1].file_type, "VIDEO");
+    assert_eq!(root.files[1].parent_id, Some(0.into()));
+
+    // Inside the pack: the folder its paths name, then that folder's files and folder
+    let top = provider.list_files(id("rd:PACK")).await.unwrap();
+    assert_eq!(top.parent.id.to_string(), "rd:PACK");
+    let names: Vec<_> = top
+        .files
+        .iter()
+        .map(|f| (f.id.to_string(), f.name.clone()))
+        .collect();
+    assert_eq!(names, [("rd:PACK:d0".to_string(), "Season 1".to_string())]);
+    let season = provider.list_files(id("rd:PACK:d0")).await.unwrap();
+    let names: Vec<_> = season
+        .files
+        .iter()
+        .map(|f| (f.id.to_string(), f.name.clone(), f.is_folder))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("rd:PACK:d1".to_string(), "Subs".to_string(), true),
+            ("rd:PACK:1".to_string(), "e1.mkv".to_string(), false),
+            ("rd:PACK:2".to_string(), "e2.mkv".to_string(), false),
+        ]
+    );
+    assert_eq!(season.files[1].parent_id, Some(id("rd:PACK:d0")));
+    let srt = provider.file(id("rd:PACK:4")).await.unwrap();
+    assert_eq!(
+        (srt.name.as_str(), srt.parent_id),
+        ("e1.srt", Some(id("rd:PACK:d1")))
+    );
+    assert!(provider
+        .file(id("rd:PACK:3"))
+        .await
+        .unwrap_err()
+        .is_not_found());
+
+    // The walk the sync does finds each file once, under the pack's folders
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    let walk = crate::walk::walk_files(&provider, 2, deadline).await;
+    assert!(walk.complete && walk.errors.is_empty(), "{:?}", walk.errors);
+    let mut walked: Vec<String> = walk
+        .files
+        .iter()
+        .filter(|f| !f.is_folder)
+        .map(|f| f.path.clone())
+        .collect();
+    walked.sort();
+    assert_eq!(
+        walked,
+        [
+            "/Show S01/Season 1/Subs/e1.srt",
+            "/Show S01/Season 1/e1.mkv",
+            "/Show S01/Season 1/e2.mkv",
+            "/film.mkv"
+        ]
+    );
+
+    // The transfers say what each finished torrent left
+    let transfers = provider.list_transfers().await.unwrap();
+    let made: Vec<_> = transfers
+        .iter()
+        .map(|t| {
+            (
+                t.status.as_str(),
+                t.file_id.as_ref().map(ToString::to_string),
+            )
+        })
+        .collect();
+    assert_eq!(
+        made,
+        [
+            ("COMPLETED", Some("rd:PACK".to_string())),
+            ("COMPLETED", Some("rd:ONE:1".to_string())),
+            ("DOWNLOADING", None),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_link_is_the_files_place_among_the_chosen_and_is_asked_each_time() {
+    let mut server = mockito::Server::new_async().await;
+    account(&mut server).await;
+    // The second chosen file (id 2) gets the second link
+    let asked = unrestrict(&mut server, "https://real-debrid.com/d/PACK1", "e2.mkv", 20)
+        .await
+        .expect(2);
+    let provider = rd(&server);
+    let link = provider.download_link(id("rd:PACK:2")).await.unwrap();
+    assert_eq!(link, format!("{}/dl/e2.mkv", server.url()));
+    provider.download_link(id("rd:PACK:2")).await.unwrap();
+    asked.assert_async().await;
+    // The token stays with the API: the download request carries none
+    let request = provider.download_request(&link).unwrap().build().unwrap();
+    assert!(request.headers().get("authorization").is_none());
+    // A folder has no link
+    assert!(provider.download_link(id("rd:PACK")).await.is_err());
+}
+
+#[tokio::test]
+async fn a_link_for_another_file_is_refused_not_downloaded() {
+    let mut server = mockito::Server::new_async().await;
+    account(&mut server).await;
+    // The link for e1.mkv (10 bytes) comes back as e2.mkv (20 bytes)
+    unrestrict(&mut server, "https://real-debrid.com/d/PACK0", "e2.mkv", 20).await;
+    let provider = rd(&server);
+    let error = provider.download_link(id("rd:PACK:1")).await.unwrap_err();
+    assert!(matches!(error, ClientError::Refused(_)), "{error}");
+    let message = error.to_string();
+    assert!(
+        message.contains("e1.mkv") && message.contains("e2.mkv"),
+        "{message}"
+    );
+}
+
+#[tokio::test]
+async fn a_name_written_differently_passes_only_when_the_size_is_one_of_a_kind() {
+    let mut server = mockito::Server::new_async().await;
+    get(
+        &mut server,
+        "/torrents/info/TWIN",
+        page(
+            "TWIN",
+            "twins",
+            "downloaded",
+            &[
+                (1, "/a b.mkv", 10, 1),
+                (2, "/c.mkv", 10, 1),
+                (3, "/d e.mkv", 30, 1),
+            ],
+        ),
+    )
+    .await;
+    // Two files of 10 bytes: the name has to match exactly
+    unrestrict(
+        &mut server,
+        "https://real-debrid.com/d/TWIN0",
+        "a.b.mkv",
+        10,
+    )
+    .await;
+    // One file of 30 bytes: the size says which it is
+    unrestrict(
+        &mut server,
+        "https://real-debrid.com/d/TWIN2",
+        "d.e.mkv",
+        30,
+    )
+    .await;
+    let provider = rd(&server);
+    assert!(provider.download_link(id("rd:TWIN:1")).await.is_err());
+    assert!(provider.download_link(id("rd:TWIN:3")).await.is_ok());
+}
+
+#[tokio::test]
+async fn links_that_do_not_line_up_with_the_files_are_refused() {
+    let mut server = mockito::Server::new_async().await;
+    // Three chosen files and one link (Real-Debrid packed them into one archive)
+    let body = page("RAR", "packed", "downloaded", PACK).replace(
+        r#""links":["https://real-debrid.com/d/RAR0","https://real-debrid.com/d/RAR1","https://real-debrid.com/d/RAR2"]"#,
+        r#""links":["https://real-debrid.com/d/RAR0"]"#,
+    );
+    assert!(body.contains(r#""links":["https://real-debrid.com/d/RAR0"]"#));
+    get(&mut server, "/torrents/info/RAR", body).await;
+    let none = server
+        .mock("POST", "/unrestrict/link")
+        .expect(0)
+        .create_async()
+        .await;
+    let error = rd(&server).download_link(id("rd:RAR:1")).await.unwrap_err();
+    assert!(matches!(error, ClientError::Refused(_)), "{error}");
+    none.assert_async().await;
+}
+
+#[tokio::test]
+async fn permanent_errors_are_not_retried_and_passing_ones_are() {
+    // (status, error_code, permanent)
+    let cases = [
+        (403, 22, true),  // IP address not allowed
+        (503, 24, true),  // file unavailable
+        (451, 35, true),  // infringing file
+        (403, 9, true),   // permission denied
+        (403, 14, true),  // account locked
+        (503, 21, false), // too many active downloads
+        (503, 23, false), // traffic exhausted
+        (503, 36, false), // fair usage limit
+        (503, 25, false), // service unavailable
+    ];
+    for (status, code, permanent) in cases {
+        let mut server = mockito::Server::new_async().await;
+        account(&mut server).await;
+        let asked = server
+            .mock("POST", "/unrestrict/link")
+            .with_status(status)
+            .with_body(format!(r#"{{"error":"e","error_code":{code}}}"#))
+            .expect(1)
+            .create_async()
+            .await;
+        let error = rd(&server)
+            .download_link(id("rd:PACK:1"))
+            .await
+            .unwrap_err();
+        asked.assert_async().await;
+        assert_eq!(
+            matches!(error, ClientError::Refused(_)),
+            permanent,
+            "code {code}: {error}"
+        );
+        let message = error.to_string();
+        assert!(
+            message.contains(&format!("Real-Debrid error {code}")),
+            "{message}"
+        );
+        if !permanent {
+            assert!(message.contains("API error (503"), "{message}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_rate_limited_call_is_sent_again_after_a_pause() {
+    let mut server = mockito::Server::new_async().await;
+    // The first mock is used until it has had its one request: a 429, then the answer
+    let refused = server
+        .mock("GET", "/user")
+        .with_status(429)
+        .with_body(r#"{"error":"too_many_requests","error_code":34}"#)
+        .expect(1)
+        .create_async()
+        .await;
+    let user = get(
+        &mut server,
+        "/user",
+        r#"{"id":1,"username":"ada","type":"free"}"#.into(),
+    )
+    .await;
+    let account = rd(&server).account().await.unwrap();
+    refused.assert_async().await;
+    user.assert_async().await;
+    assert!(!account.account_active, "a free account");
+
+    // Refused every time: given up after the retries, as an error that is tried later
+    let mut server = mockito::Server::new_async().await;
+    let always = server
+        .mock("GET", "/user")
+        .with_status(503)
+        .expect(1 + BUSY_RETRIES as usize)
+        .create_async()
+        .await;
+    let error = rd(&server).account().await.unwrap_err();
+    always.assert_async().await;
+    assert!(error.to_string().contains("API error (503"), "{error}");
+    assert!(!matches!(error, ClientError::Refused(_)));
+}
+
+#[tokio::test]
+async fn requests_wait_their_turn_and_a_refused_one_counts() {
+    let mut server = mockito::Server::new_async().await;
+    let refused = server
+        .mock("GET", "/user")
+        .with_status(429)
+        .expect(1)
+        .create_async()
+        .await;
+    let ok = get(&mut server, "/user", r#"{"id":1,"username":"ada"}"#.into()).await;
+    // Two requests in any 300 ms: the refused one and its second try use the window
+    let window = Duration::from_millis(300);
+    let provider = rd(&server).with_rate_limit(2, window);
+    let started = Instant::now();
+    provider.account().await.unwrap();
+    assert!(started.elapsed() < window, "two requests fit the window");
+    provider.account().await.unwrap();
+    assert!(
+        started.elapsed() >= window,
+        "the third waited for the window: {:?}",
+        started.elapsed()
+    );
+    refused.assert_async().await;
+    ok.expect(2).assert_async().await;
+}
+
+#[tokio::test]
+async fn only_a_whole_torrent_is_deleted() {
+    let mut server = mockito::Server::new_async().await;
+    account(&mut server).await;
+    let pack = server
+        .mock("DELETE", "/torrents/delete/PACK")
+        .with_status(204)
+        .expect(1)
+        .create_async()
+        .await;
+    let one = server
+        .mock("DELETE", "/torrents/delete/ONE")
+        .with_status(204)
+        .expect(1)
+        .create_async()
+        .await;
+    let provider = rd(&server);
+
+    // A one-file torrent goes with its file
+    provider.delete_files(vec![id("rd:ONE:1")]).await.unwrap();
+    one.assert_async().await;
+
+    // A pack stays until its last chosen file is deleted; the file not chosen (3) is
+    // not waited for
+    let error = provider
+        .delete_files(vec![id("rd:PACK:1")])
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ClientError::Refused(_)), "{error}");
+    assert!(error.to_string().contains("other 2 file(s)"), "{error}");
+    assert!(provider.delete_files(vec![id("rd:PACK:4")]).await.is_err());
+    // A folder inside a torrent cannot be deleted
+    assert!(provider.delete_files(vec![id("rd:PACK:d0")]).await.is_err());
+    assert!(!pack.matched_async().await, "not before the last file");
+    provider.delete_files(vec![id("rd:PACK:2")]).await.unwrap();
+    pack.assert_async().await;
+}
+
+#[tokio::test]
+async fn a_torrents_own_id_deletes_it_and_a_gone_torrent_is_done() {
+    let mut server = mockito::Server::new_async().await;
+    let gone = server
+        .mock("DELETE", "/torrents/delete/PACK")
+        .with_status(404)
+        .with_body(r#"{"error":"unknown_ressource","error_code":7}"#)
+        .expect(1)
+        .create_async()
+        .await;
+    rd(&server).delete_files(vec![id("rd:PACK")]).await.unwrap();
+    gone.assert_async().await;
+}
+
+#[tokio::test]
+async fn cancel_removes_an_unfinished_torrent_and_refuses_a_finished_one() {
+    let mut server = mockito::Server::new_async().await;
+    account(&mut server).await;
+    get(
+        &mut server,
+        "/torrents/info/BUSY",
+        page("BUSY", "busy", "downloading", &[(1, "/a.mkv", 9, 1)]),
+    )
+    .await;
+    let busy = server
+        .mock("DELETE", "/torrents/delete/BUSY")
+        .with_status(204)
+        .expect(1)
+        .create_async()
+        .await;
+    let pack = server
+        .mock("DELETE", "/torrents/delete/PACK")
+        .expect(0)
+        .create_async()
+        .await;
+    let provider = rd(&server);
+    provider
+        .cancel_transfers(vec![id("rd:BUSY")])
+        .await
+        .unwrap();
+    busy.assert_async().await;
+    let error = provider
+        .cancel_transfers(vec![id("rd:PACK")])
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ClientError::Refused(_)), "{error}");
+    pack.assert_async().await;
+    // One transfer by id
+    let transfer = provider.transfer(id("rd:PACK")).await.unwrap();
+    assert_eq!(transfer.status, "COMPLETED");
+    assert_eq!(transfer.file_id, Some(id("rd:PACK")));
+}

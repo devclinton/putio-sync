@@ -39,6 +39,11 @@ pub enum ClientError {
         /// The feature in a few plain words
         feature: &'static str,
     },
+
+    /// The provider refused, for a reason that trying again does not change (the file
+    /// is unavailable, this address is not allowed, only a whole torrent can be deleted)
+    #[error("{0}")]
+    Refused(String),
 }
 
 /// Convenience type alias for Results that return `ClientError`

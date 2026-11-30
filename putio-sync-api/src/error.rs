@@ -114,6 +114,10 @@ impl IntoResponse for ApiError {
             ApiError::Client(e) if e.is_not_available() => {
                 (StatusCode::NOT_IMPLEMENTED, e.to_string())
             }
+            // The provider said no, and trying again does not change it
+            ApiError::Client(e @ putio_sync_client::ClientError::Refused(_)) => {
+                (StatusCode::CONFLICT, e.to_string())
+            }
             ApiError::Client(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
             ApiError::NotFound(msg) => (StatusCode::NOT_FOUND, msg.clone()),
             ApiError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg.clone()),

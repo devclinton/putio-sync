@@ -60,6 +60,14 @@ pub async fn execute_daemon(
         .to_path_buf();
     let _trial = start_trial(&config_dir);
 
+    // The daemon and its setup mode talk to Put.io. A config that names another
+    // provider stops here, before its token is sent to the wrong service (069, T018).
+    if let Ok(config) = Config::load(&config_file_path) {
+        if config.provider.info().is_ok() {
+            super::daemon_is_putio_only(&config.provider)?;
+        }
+    }
+
     // Without a usable config, wait in setup mode instead of exiting (feature 013)
     while let Some((base, reasons)) = super::setup_mode::needs_setup(&config_file_path).await {
         if !super::setup_mode::run(&config_file_path, base, reasons).await? {

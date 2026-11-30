@@ -208,10 +208,28 @@ pub async fn execute_server(
     };
 
     // Start download mode thread if enabled
-    let _download_handle = if download {
+    let _download_handle = if !download {
+        None
+    } else if config.provider.name == putio_sync_client::DEFAULT_PROVIDER {
         info!("Starting download mode daemon...");
         Some(spawn_download_daemon(config.clone(), db_path, queue_db))
     } else {
+        // Another provider has no Put.io transfer loop to run. The download manager the
+        // API holds does the work through the provider interface: one task fills the
+        // queue from the provider, the workers empty it (069, T018).
+        warn!(
+            provider = %config.provider.name,
+            "Download mode with an experimental provider: it has not been tested against a real account"
+        );
+        if let Some(db) = &state.database {
+            let _ = queue_db.set(db.clone());
+        }
+        let manager = state.download_manager.clone();
+        let interval = config.sync.interval_secs;
+        tokio::spawn(async move {
+            manager.start_workers().await;
+            manager.run_sync_loop(interval).await;
+        });
         None
     };
 
@@ -419,12 +437,9 @@ fn spawn_download_daemon(
             );
             info!("  Workers: {}", config.download.workers);
 
-            // This loop reads Put.io's transfer list and file details
+            // This loop reads Put.io's transfer list and file details; the caller starts
+            // it for Put.io only
             if config.provider.name != putio_sync_client::DEFAULT_PROVIDER {
-                info!(
-                    provider = %config.provider.name,
-                    "Download daemon not started: it is not available with this provider"
-                );
                 return;
             }
             let client = match putio_sync_core::provider::credentials(&config) {

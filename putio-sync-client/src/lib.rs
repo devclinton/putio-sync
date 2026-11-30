@@ -77,6 +77,7 @@ pub mod oob;
 pub mod path;
 pub mod probe;
 pub mod provider;
+pub mod realdebrid;
 pub mod registry;
 pub mod subtitles;
 #[cfg(any(test, feature = "testing"))]

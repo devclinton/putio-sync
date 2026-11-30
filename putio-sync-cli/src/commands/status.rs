@@ -175,6 +175,19 @@ async fn generate_download_status(config: &Option<Config>) -> Result<DownloadSta
                     .as_secs(),
             );
 
+            // Another provider is asked through the provider interface, so its token
+            // is never sent to Put.io (069, T018)
+            if config.provider.name != putio_sync_client::DEFAULT_PROVIDER {
+                let account = match putio_sync_core::provider::connect(config) {
+                    Ok(provider) => provider.account().await.map_err(|e| e.to_string()),
+                    Err(e) => Err(e.to_string()),
+                };
+                if let Err(e) = account {
+                    debug!("API connectivity test failed: {}", e);
+                    status.api_errors_recent = 1;
+                }
+                return Ok(status);
+            }
             let client = match auth.auth_method {
                 AuthMethod::Token => {
                     if let Some(ref token) = auth.token {
@@ -408,7 +421,22 @@ pub async fn execute_debug(config_path: Option<PathBuf>) -> Result<()> {
 
     if let Some(ref path) = config_file_path {
         if let Ok(config) = Config::load(path) {
-            if let Some(auth) = config.auth {
+            // Another provider is asked through the provider interface, so its token
+            // is never sent to Put.io (069, T018)
+            if config.provider.name != putio_sync_client::DEFAULT_PROVIDER {
+                let account = match putio_sync_core::provider::connect(&config) {
+                    Ok(provider) => provider.account().await.map_err(|e| e.to_string()),
+                    Err(e) => Err(e.to_string()),
+                };
+                match account {
+                    Ok(account) => {
+                        println!("  {}", t!("✅ API connection successful"));
+                        println!("  {}", t!("Account: {0}", account.username));
+                        println!("  {}", t!("Account ID: {0}", account.user_id));
+                    }
+                    Err(e) => println!("  {}", t!("❌ API connection failed: {0}", e)),
+                }
+            } else if let Some(auth) = config.auth {
                 let client = match auth.auth_method {
                     AuthMethod::Token => match auth.token {
                         Some(token) => PutioApiClient::new(token),

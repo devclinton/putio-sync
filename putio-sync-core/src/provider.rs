@@ -21,7 +21,7 @@ use crate::error::{CoreError, CoreResult};
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(default)]
 pub struct CloudProviderConfig {
-    /// The provider to use. Default `putio`, the only one this version has.
+    /// The provider to use: `putio` (the default) or `real-debrid`.
     pub name: String,
 }
 
@@ -129,13 +129,13 @@ mod tests {
 
     #[test]
     fn a_name_this_version_lacks_is_a_config_error_that_lists_the_known_ones() {
-        for name in ["real-debrid", "fake", "PutIO", ""] {
+        for name in ["alldebrid", "fake", "PutIO", ""] {
             let config: Config =
                 toml::from_str(&format!("[provider]\nname = \"{name}\"\n")).unwrap();
             let error = config.validate().unwrap_err().to_string();
             assert!(error.contains("unknown provider"), "{error}");
             assert!(error.contains(&format!("\"{name}\"")), "{error}");
-            assert!(error.contains("supports: putio"), "{error}");
+            assert!(error.contains("supports: putio, real-debrid"), "{error}");
             assert_eq!(config.provider.capabilities(), Capabilities::default());
             assert!(config.provider.require(Feature::Folders).is_err());
             // And it is kept when saved, so the mistake stays visible
@@ -151,12 +151,17 @@ mod tests {
         assert_eq!(provider.name(), "putio");
         assert!(provider.as_putio().is_some());
 
-        config.provider.name = "real-debrid".to_string();
+        config.provider.name = "alldebrid".to_string();
         let error = connect(&config).err().expect("unknown").to_string();
-        assert!(
-            error.contains("unknown provider \"real-debrid\""),
-            "{error}"
-        );
+        assert!(error.contains("unknown provider \"alldebrid\""), "{error}");
+
+        // Real-Debrid takes the same [auth] token and has none of the optional features
+        config.provider.name = "real-debrid".to_string();
+        assert!(config.provider.validate().is_ok());
+        let provider = connect(&config).unwrap();
+        assert_eq!(provider.name(), "real-debrid");
+        assert!(provider.as_putio().is_none());
+        assert!(config.provider.require(Feature::Folders).is_err());
 
         config.provider.name = "putio".to_string();
         config.auth = None;

@@ -35,6 +35,7 @@
 - [Commands](commands.md)
 - [Configuration](configuration.md)
 - [Config reference](config-reference.md)
+- [Real-Debrid (experimental)](real-debrid.md)
 - [Web UI](web-ui.md)
 - [Docker](docker.md)
 
