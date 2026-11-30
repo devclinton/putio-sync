@@ -116,7 +116,7 @@ async fn queued_files_record_their_source() {
 
     let sources = db.sources();
     let episode = sources.get(52).await.unwrap().unwrap();
-    assert_eq!(episode.transfer_id, Some(900));
+    assert_eq!(episode.transfer_id, Some(900.into()));
     assert_eq!(episode.source_type, Some(SourceType::Torrent));
     assert_eq!(episode.tracker_host.as_deref(), Some("tracker.example.org"));
     assert!(episode.is_private);
@@ -183,7 +183,7 @@ async fn pending_release_check_holds_its_transfer() {
             stage: "before",
             state: None,
             lookup: Some("not_found"),
-            transfer_id: Some(900),
+            transfer_id: Some(900.into()),
             ..putio_sync_db::NewCheck::default()
         })
         .await

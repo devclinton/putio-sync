@@ -13,6 +13,7 @@
 //! `arr` and `download` do not depend on this crate: the gate trait lives in core, and the
 //! staging redirect in `download`.
 
+use putio_sync_client::RemoteId;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
@@ -438,7 +439,7 @@ impl Pipeline {
             category,
             source: source.to_string(),
             dir: String::new(),
-            transfer_id: item.transfer_id,
+            transfer_id: item.transfer_id.clone(),
             stage: if gated {
                 Stage::PreDownload
             } else {
@@ -464,7 +465,7 @@ impl Pipeline {
         match self.inner.store.insert_item(&new, &steps).await {
             Ok(true) => {
                 debug!(key = %item.key, gated, "Pipeline item registered");
-                if let (true, Some(id)) = (gated, item.transfer_id) {
+                if let (true, Some(id)) = (gated, item.transfer_id.clone()) {
                     if let Err(e) = self.inner.db.holds().add(id, &item.name).await {
                         warn!(key = %item.key, error = %e, "Could not hold the transfer for its pre-download steps");
                     }
@@ -504,7 +505,7 @@ impl Pipeline {
             category: loc.category,
             source: "sync".to_string(),
             dir: loc.dir.to_string_lossy().into_owned(),
-            transfer_id,
+            transfer_id: transfer_id.map(Into::into),
             stage: Stage::PreProcessing,
             state: ItemState::Running,
         };
@@ -515,8 +516,8 @@ impl Pipeline {
     }
 
     /// Remember which Put.io files an item downloaded, for its History rows (FR-024)
-    async fn link_files(&self, key: &str, paths: &[(i64, PathBuf)]) {
-        let ids: Vec<i64> = paths.iter().map(|(id, _)| *id).collect();
+    async fn link_files(&self, key: &str, paths: &[(RemoteId, PathBuf)]) {
+        let ids: Vec<RemoteId> = paths.iter().map(|(id, _)| id.clone()).collect();
         if let Err(e) = self.inner.store.link_files(key, &ids).await {
             warn!(key = %key, error = %e, "Could not link an item to its files");
         }
@@ -582,7 +583,11 @@ impl Pipeline {
     /// queued and it did not fail. `None` while any are still queued.
     async fn non_transfer_outcome(&self, row: &ItemRow) -> Option<FinishedOutcome> {
         let db = &self.inner.db;
-        let queued = if let Some(id) = row.key.strip_prefix("file:").and_then(|s| s.parse().ok()) {
+        let queued = if let Some(id) = row
+            .key
+            .strip_prefix("file:")
+            .and_then(|s| s.parse::<RemoteId>().ok())
+        {
             db.queue().get_by_file_id(id).await.ok().flatten().is_some()
         } else if let Some(path) = row.key.strip_prefix("folder:") {
             !db.queue()
@@ -664,7 +669,9 @@ impl Pipeline {
 
     /// FR-017: a hold on the item's transfer pauses its steps, and releasing it goes on
     async fn reflect_hold(&self, row: &ItemRow) {
-        let Some(id) = row.transfer_id else { return };
+        let Some(id) = row.transfer_id.clone() else {
+            return;
+        };
         if row.stage <= Stage::Downloading {
             return;
         }

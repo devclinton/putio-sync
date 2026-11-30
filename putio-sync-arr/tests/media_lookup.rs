@@ -120,14 +120,14 @@ async fn adapter(arr_url: &str, dir: &tempfile::TempDir) -> ArrMedia {
             hash: HASH,
             name: "Movie",
             category: "radarr",
-            transfer_id: Some(1),
+            transfer_id: Some(1.into()),
             putio_status: "COMPLETED",
             total_size: 10,
         })
         .await
         .unwrap();
     db.arr()
-        .set_local(HASH, 500, "Movie", &[(501, 10)])
+        .set_local(HASH, 500, "Movie", &[(501.into(), 10)])
         .await
         .unwrap();
     let client = Arc::new(PutioApiClient::with_base_url(

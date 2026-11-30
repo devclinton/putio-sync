@@ -2,6 +2,7 @@
 //! Put.io files of each that the sync accepted
 
 use super::error::{tracked, DbResult};
+use putio_sync_client::RemoteId;
 use putio_sync_telemetry::DbOp;
 use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqlitePool};
@@ -102,9 +103,9 @@ pub struct ArrItem {
     /// Folder below the download folder (`sonarr`, `movies/4k` or empty)
     pub category: String,
     /// Put.io transfer id
-    pub transfer_id: Option<i64>,
+    pub transfer_id: Option<RemoteId>,
     /// Put.io file or folder the transfer produced
-    pub file_id: Option<i64>,
+    pub file_id: Option<RemoteId>,
     /// Its name on disk, under `<target>/<category>`
     pub output_name: Option<String>,
     /// Bytes
@@ -135,7 +136,7 @@ pub struct NewArrItem<'a> {
     /// Normalised category
     pub category: &'a str,
     /// Put.io transfer id; `None` for an item rejected before Put.io (042)
-    pub transfer_id: Option<i64>,
+    pub transfer_id: Option<RemoteId>,
     /// Put.io status at creation
     pub putio_status: &'a str,
     /// Size Put.io reported, 0 while unknown
@@ -207,7 +208,7 @@ impl<'a> ArrRepository<'a> {
         .bind(item.hash)
         .bind(item.name)
         .bind(item.category)
-        .bind(item.transfer_id)
+        .bind(&item.transfer_id)
         .bind(item.putio_status)
         .bind(item.total_size)
         .execute(self.pool)
@@ -229,14 +230,15 @@ impl<'a> ArrRepository<'a> {
     }
 
     /// The item whose Put.io folder or accepted files include `file_id`
-    pub async fn get_by_file_id(&self, file_id: i64) -> DbResult<Option<ArrItem>> {
+    pub async fn get_by_file_id(&self, file_id: impl Into<RemoteId>) -> DbResult<Option<ArrItem>> {
+        let file_id: RemoteId = file_id.into();
         let sql = format!(
             "SELECT {COLUMNS} FROM arr_items WHERE file_id = ? \
              OR hash IN (SELECT hash FROM arr_item_files WHERE file_id = ?) LIMIT 1"
         );
         let row = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
-            .bind(file_id)
-            .bind(file_id)
+            .bind(&file_id)
+            .bind(&file_id)
             .fetch_optional(self.pool)
             .await
             .map_err(tracked(DbOp::Other, "Failed to get arr item by file"))?;
@@ -244,7 +246,7 @@ impl<'a> ArrRepository<'a> {
     }
 
     /// Which of `file_ids` belong to an item, for the UI's "fail and blocklist" (042 US6)
-    pub async fn arr_file_ids(&self, file_ids: &[i64]) -> DbResult<Vec<i64>> {
+    pub async fn arr_file_ids(&self, file_ids: &[RemoteId]) -> DbResult<Vec<RemoteId>> {
         if file_ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -331,9 +333,10 @@ impl<'a> ArrRepository<'a> {
     pub async fn set_transfer(
         &self,
         hash: &str,
-        transfer_id: i64,
+        transfer_id: impl Into<RemoteId>,
         progress: &PutioProgress<'_>,
     ) -> DbResult<bool> {
+        let transfer_id: RemoteId = transfer_id.into();
         let result = sqlx::query(
             r#"
             UPDATE arr_items SET
@@ -342,7 +345,7 @@ impl<'a> ArrRepository<'a> {
             WHERE hash = ?
             "#,
         )
-        .bind(transfer_id)
+        .bind(&transfer_id)
         .bind(progress.status)
         .bind(progress.percent.clamp(0, 100))
         .bind(progress.eta)
@@ -380,10 +383,11 @@ impl<'a> ArrRepository<'a> {
     pub async fn set_local(
         &self,
         hash: &str,
-        file_id: i64,
+        file_id: impl Into<RemoteId>,
         output_name: &str,
-        files: &[(i64, i64)],
+        files: &[(RemoteId, i64)],
     ) -> DbResult<()> {
+        let file_id: RemoteId = file_id.into();
         let mut tx = self
             .pool
             .begin()
@@ -412,7 +416,7 @@ impl<'a> ArrRepository<'a> {
             WHERE hash = ?
             "#,
         )
-        .bind(file_id)
+        .bind(&file_id)
         .bind(output_name)
         .bind(output_name)
         .bind(total)
@@ -427,7 +431,7 @@ impl<'a> ArrRepository<'a> {
     }
 
     /// The accepted files of an item: `(file_id, size)`
-    pub async fn files(&self, hash: &str) -> DbResult<Vec<(i64, i64)>> {
+    pub async fn files(&self, hash: &str) -> DbResult<Vec<(RemoteId, i64)>> {
         let rows =
             sqlx::query("SELECT file_id, size FROM arr_item_files WHERE hash = ? ORDER BY file_id")
                 .bind(hash)
@@ -571,7 +575,7 @@ mod tests {
             hash,
             name: "Show.S01E01",
             category: "sonarr",
-            transfer_id: Some(77),
+            transfer_id: Some(77.into()),
             putio_status: "IN_QUEUE",
             total_size: 0,
         }
@@ -607,7 +611,7 @@ mod tests {
         assert_eq!(item.id, id);
         assert_eq!(item.state, ArrState::Putio);
         assert_eq!(item.blocklist, BlocklistState::None);
-        assert_eq!(item.transfer_id, Some(77));
+        assert_eq!(item.transfer_id, Some(77.into()));
         assert_eq!(repo.get_by_id(id).await.unwrap(), Some(item.clone()));
         assert_eq!(repo.list().await.unwrap(), vec![item]);
         assert!(repo.get_by_hash("nope").await.unwrap().is_none());
@@ -650,15 +654,23 @@ mod tests {
             1000
         );
 
-        repo.set_local(HASH, 500, "Show.S01E01", &[(11, 300), (12, 600)])
-            .await
-            .unwrap();
+        repo.set_local(
+            HASH,
+            500,
+            "Show.S01E01",
+            &[(11.into(), 300), (12.into(), 600)],
+        )
+        .await
+        .unwrap();
         let item = repo.get_by_hash(HASH).await.unwrap().unwrap();
         assert_eq!(item.state, ArrState::Local);
-        assert_eq!(item.file_id, Some(500));
+        assert_eq!(item.file_id, Some(500.into()));
         assert_eq!(item.output_name.as_deref(), Some("Show.S01E01"));
         assert_eq!(item.total_size, 900);
-        assert_eq!(repo.files(HASH).await.unwrap(), vec![(11, 300), (12, 600)]);
+        assert_eq!(
+            repo.files(HASH).await.unwrap(),
+            vec![(11.into(), 300), (12.into(), 600)]
+        );
 
         assert_eq!(repo.local_progress(HASH).await.unwrap(), (0, false));
         let downloads = db.downloads();
@@ -717,7 +729,9 @@ mod tests {
         let other = "fedcba9876543210fedcba9876543210fedcba98";
         repo.insert(&new_item(HASH)).await.unwrap();
         repo.insert(&new_item(other)).await.unwrap();
-        repo.set_local(other, 5, "x", &[(1, 1)]).await.unwrap();
+        repo.set_local(other, 5, "x", &[(1.into(), 1)])
+            .await
+            .unwrap();
 
         let counts = repo.counts_by_state().await.unwrap();
         assert_eq!(

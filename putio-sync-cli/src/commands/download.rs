@@ -334,9 +334,10 @@ async fn run_single_download(
             file.size
         );
 
-        let download_url = client.get_download_url(file.id);
+        let putio_id = file.id.putio()?;
+        let download_url = client.get_download_url(putio_id);
         let download_file = DownloadFile {
-            file_id: file.id,
+            file_id: file.id.clone(),
             filename: file.name.clone(),
             relative_path: file.name.clone(), // For single downloads, use filename as path
             file_size: file.size as u64,
@@ -356,7 +357,7 @@ async fn run_single_download(
 
                     // Delete from Put.io if requested
                     if delete_after_download {
-                        match client.delete_files(vec![file.id]).await {
+                        match client.delete_files(vec![putio_id]).await {
                             Ok(_) => info!("Deleted from Put.io: {}", file.name),
                             Err(e) => warn!("Failed to delete {} from Put.io: {}", file.name, e),
                         }
@@ -567,7 +568,7 @@ async fn list_all_files(client: &PutioApiClient, parent_id: i64) -> Result<Vec<F
 
         for file in response.files {
             if file.file_type == "FOLDER" {
-                folders_to_process.push(file.id);
+                folders_to_process.push(file.id.putio()?);
             }
             all_files.push(file);
         }

@@ -24,6 +24,7 @@ use axum::{
     routing::{get, post, put},
     Json, Router,
 };
+use putio_sync_client::RemoteId;
 use putio_sync_db::models::QueueItem;
 use putio_sync_download::DownloadError;
 use putio_sync_telemetry::PipelineAction;
@@ -37,7 +38,7 @@ pub use crate::AppState;
 #[derive(Debug, Serialize, Deserialize)]
 pub struct QueueItemResponse {
     pub id: i64,
-    pub file_id: i64,
+    pub file_id: RemoteId,
     pub filename: String,
     pub file_size: i64,
     pub relative_path: String,
@@ -52,7 +53,7 @@ pub struct QueueItemResponse {
     /// The Put.io transfer the file came from, when known, so its files can be picked
     /// (feature 070); read-only
     #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
-    pub transfer_id: Option<i64>,
+    pub transfer_id: Option<RemoteId>,
 }
 
 /// Queue response
@@ -79,7 +80,7 @@ pub struct QueueStatsResponse {
 #[derive(Debug, Deserialize)]
 pub struct EnqueueRequest {
     /// Put.io file or folder id
-    pub file_id: i64,
+    pub file_id: RemoteId,
 }
 
 /// Counts from queueing a file or folder, named as the sync outcome names them
@@ -119,11 +120,11 @@ pub fn router() -> Router<AppState> {
 #[derive(Debug, Default, Deserialize)]
 pub struct QueueFilter {
     /// Files of this Put.io transfer
-    pub transfer: Option<i64>,
+    pub transfer: Option<RemoteId>,
     /// Files written into this folder that belong to no transfer
     pub folder: Option<String>,
     /// This one file
-    pub file: Option<i64>,
+    pub file: Option<RemoteId>,
 }
 
 /// Get current download queue
@@ -157,8 +158,8 @@ async fn get_queue(
     let response_items: Vec<QueueItemResponse> = items
         .into_iter()
         .map(|item| QueueItemResponse {
-            transfer_id: transfers.get(&item.file_id).copied(),
-            waiting: queue_state.for_row(&item.status, item.file_id, item.file_size),
+            transfer_id: transfers.get(&item.file_id).cloned(),
+            waiting: queue_state.for_row(&item.status, item.file_id.clone(), item.file_size),
             id: item.id,
             file_id: item.file_id,
             filename: item.filename,
@@ -232,7 +233,7 @@ async fn update_queue(
         .ok_or_else(|| ApiError::InternalError("Database not available".to_string()))?;
 
     // The first item in the list gets the highest priority, as `GET` lists them
-    let order: Vec<i64> = items.iter().map(|item| item.file_id).collect();
+    let order: Vec<RemoteId> = items.iter().map(|item| item.file_id.clone()).collect();
     db.queue()
         .set_order(&order)
         .await
@@ -302,7 +303,7 @@ async fn move_item(
     file_id_str: &str,
     to: Move,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let file_id: i64 = file_id_str
+    let file_id: RemoteId = file_id_str
         .parse()
         .map_err(|_| ApiError::BadRequest("Invalid file ID".to_string()))?;
 
@@ -312,7 +313,7 @@ async fn move_item(
         .ok_or_else(|| ApiError::InternalError("Database not available".to_string()))?;
 
     let queue_repo = db.queue();
-    let mut order: Vec<i64> = queue_repo
+    let mut order: Vec<RemoteId> = queue_repo
         .get_all()
         .await
         .map_err(|e| ApiError::InternalError(format!("Failed to get queue: {}", e)))?
@@ -370,7 +371,7 @@ async fn skip_item(
     State(state): State<AppState>,
     Path(file_id_str): Path<String>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let file_id: i64 = file_id_str
+    let file_id: RemoteId = file_id_str
         .parse()
         .map_err(|_| ApiError::BadRequest("Invalid file ID".to_string()))?;
 
@@ -382,7 +383,7 @@ async fn skip_item(
     let queue_repo = db.queue();
 
     let existing = queue_repo
-        .get_by_file_id(file_id)
+        .get_by_file_id(file_id.clone())
         .await
         .map_err(|e| ApiError::InternalError(format!("Failed to get queue item: {}", e)))?;
     let Some(existing) = existing else {
@@ -407,10 +408,10 @@ async fn pause_item(
     State(state): State<AppState>,
     Path(file_id_str): Path<String>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let file_id: i64 = file_id_str
+    let file_id: RemoteId = file_id_str
         .parse()
         .map_err(|_| ApiError::BadRequest("Invalid file ID".to_string()))?;
-    let item = queued_item(&state, file_id).await?;
+    let item = queued_item(&state, file_id.clone()).await?;
     if item.status != "pending" && item.status != "downloading" {
         return Err(ApiError::Conflict(format!(
             "Item is {}, not pending or downloading",
@@ -419,13 +420,13 @@ async fn pause_item(
     }
     let changed = state
         .download_manager
-        .pause_files(&[file_id])
+        .pause_files(std::slice::from_ref(&file_id))
         .await
         .map_err(|e| ApiError::InternalError(format!("Failed to pause item: {}", e)))?;
     if changed.is_empty() {
         return Err(ApiError::Conflict("Item is no longer running".to_string()));
     }
-    info!(file_id, name = %item.filename, "Paused file");
+    info!(file_id = file_id.log(), name = %item.filename, "Paused file");
     putio_sync_telemetry::pipeline::action(PipelineAction::Pause);
     Ok(Json(SuccessResponse {
         message: format!("Item {} paused", file_id),
@@ -439,13 +440,13 @@ async fn resume_item(
     State(state): State<AppState>,
     Path(file_id_str): Path<String>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let file_id: i64 = file_id_str
+    let file_id: RemoteId = file_id_str
         .parse()
         .map_err(|_| ApiError::BadRequest("Invalid file ID".to_string()))?;
-    let item = queued_item(&state, file_id).await?;
+    let item = queued_item(&state, file_id.clone()).await?;
     let changed = state
         .download_manager
-        .resume_files(&[file_id])
+        .resume_files(std::slice::from_ref(&file_id))
         .await
         .map_err(|e| ApiError::InternalError(format!("Failed to resume item: {}", e)))?;
     if changed.is_empty() {
@@ -454,7 +455,7 @@ async fn resume_item(
             item.status
         )));
     }
-    info!(file_id, name = %item.filename, "Resumed file");
+    info!(file_id = file_id.log(), name = %item.filename, "Resumed file");
     putio_sync_telemetry::pipeline::action(PipelineAction::Resume);
     Ok(Json(SuccessResponse {
         message: format!("Item {} resumed", file_id),
@@ -468,16 +469,16 @@ async fn retry_item(
     State(state): State<AppState>,
     Path(file_id_str): Path<String>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let file_id: i64 = file_id_str
+    let file_id: RemoteId = file_id_str
         .parse()
         .map_err(|_| ApiError::BadRequest("Invalid file ID".to_string()))?;
-    let item = queued_item(&state, file_id).await?;
+    let item = queued_item(&state, file_id.clone()).await?;
     let changed = state
         .database
         .as_ref()
         .ok_or_else(|| ApiError::InternalError("Database not available".to_string()))?
         .queue()
-        .retry_files(&[file_id])
+        .retry_files(std::slice::from_ref(&file_id))
         .await
         .map_err(|e| ApiError::InternalError(format!("Failed to retry item: {}", e)))?;
     if changed.is_empty() {
@@ -487,14 +488,18 @@ async fn retry_item(
         )));
     }
     state.download_manager.wake_workers();
-    info!(file_id, name = %item.filename, "Retrying file");
+    info!(file_id = file_id.log(), name = %item.filename, "Retrying file");
     Ok(Json(SuccessResponse {
         message: format!("Item {} queued again", file_id),
     }))
 }
 
 /// The queue row of `file_id`, or 404
-async fn queued_item(state: &AppState, file_id: i64) -> Result<QueueItem, ApiError> {
+async fn queued_item(
+    state: &AppState,
+    file_id: impl Into<RemoteId>,
+) -> Result<QueueItem, ApiError> {
+    let file_id: RemoteId = file_id.into();
     let db = state
         .database
         .as_ref()

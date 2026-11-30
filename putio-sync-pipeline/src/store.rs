@@ -2,6 +2,7 @@
 //!
 //! Timestamps are SQLite's `YYYY-MM-DD HH:MM:SS` in UTC, as in the other tables.
 
+use putio_sync_client::RemoteId;
 use std::collections::HashMap;
 
 use sqlx::{sqlite::SqliteRow, Row, SqlitePool};
@@ -21,7 +22,7 @@ pub struct ItemRow {
     /// `arr`, `watch` or `sync`
     pub source: String,
     pub dir: String,
-    pub transfer_id: Option<i64>,
+    pub transfer_id: Option<RemoteId>,
     pub stage: Stage,
     pub state: ItemState,
     pub created_at: String,
@@ -37,7 +38,7 @@ pub struct NewItem {
     pub category: Option<String>,
     pub source: String,
     pub dir: String,
-    pub transfer_id: Option<i64>,
+    pub transfer_id: Option<RemoteId>,
     pub stage: Stage,
     pub state: ItemState,
 }
@@ -209,7 +210,7 @@ impl Store {
         .bind(&new.category)
         .bind(&new.source)
         .bind(&new.dir)
-        .bind(new.transfer_id)
+        .bind(&new.transfer_id)
         .bind(new.stage.as_str())
         .bind(new.state.as_str())
         .execute(&mut *tx)
@@ -739,7 +740,7 @@ impl Store {
     }
 
     /// Remember the Put.io files an item downloaded, so History can find the item (FR-024)
-    pub async fn link_files(&self, key: &str, file_ids: &[i64]) -> Result<()> {
+    pub async fn link_files(&self, key: &str, file_ids: &[RemoteId]) -> Result<()> {
         for id in file_ids {
             sqlx::query(
                 "INSERT OR IGNORE INTO pipeline_item_files (item_key, file_id) VALUES (?, ?)",
@@ -800,7 +801,7 @@ mod tests {
             category: Some("sonarr".to_string()),
             source: "arr".to_string(),
             dir: "/data/sonarr/Some.Show.S01E01".to_string(),
-            transfer_id: Some(1),
+            transfer_id: Some(1.into()),
             stage: Stage::PreProcessing,
             state: ItemState::Running,
         }
@@ -1028,7 +1029,10 @@ mod tests {
                 .await
                 .unwrap();
         }
-        store.link_files("transfer:1", &[7, 8, 7]).await.unwrap();
+        store
+            .link_files("transfer:1", &[7.into(), 8.into(), 7.into()])
+            .await
+            .unwrap();
         sqlx::query("UPDATE pipeline_items SET finished_at = datetime('now', '-2 days') WHERE key = 'transfer:1'")
             .execute(&store.pool)
             .await

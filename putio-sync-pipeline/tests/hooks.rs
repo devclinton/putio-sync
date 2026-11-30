@@ -235,7 +235,7 @@ async fn a_pre_download_skip_ends_the_item_and_removes_its_queued_files() {
         .record(
             55,
             &putio_sync_db::models::DownloadSource {
-                transfer_id: Some(5),
+                transfer_id: Some(5.into()),
                 source_type: None,
                 tracker_host: None,
                 is_private: false,

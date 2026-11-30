@@ -1,12 +1,13 @@
 //! Queue-related request and response models
 
+use putio_sync_client::RemoteId;
 use serde::{Deserialize, Serialize};
 
 /// Request to add items to queue
 #[derive(Debug, Deserialize)]
 pub struct AddToQueueRequest {
     /// File IDs to add to queue
-    pub file_ids: Vec<i64>,
+    pub file_ids: Vec<RemoteId>,
     /// Priority (higher = download first)
     #[serde(default)]
     pub priority: i32,
@@ -16,14 +17,14 @@ pub struct AddToQueueRequest {
 #[derive(Debug, Deserialize)]
 pub struct RemoveFromQueueRequest {
     /// File IDs to remove from queue
-    pub file_ids: Vec<i64>,
+    pub file_ids: Vec<RemoteId>,
 }
 
 /// Request to reorder queue items
 #[derive(Debug, Deserialize)]
 pub struct ReorderQueueRequest {
     /// Ordered list of file IDs (first = highest priority)
-    pub file_ids: Vec<i64>,
+    pub file_ids: Vec<RemoteId>,
 }
 
 /// Request to change priority
@@ -37,7 +38,7 @@ pub struct ChangePriorityRequest {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct QueueItemResponse {
     /// File ID
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// File name
     pub name: String,
     /// File size in bytes
@@ -102,7 +103,7 @@ mod tests {
     #[test]
     fn test_queue_item_response_serialization() {
         let response = QueueItemResponse {
-            file_id: 123,
+            file_id: 123.into(),
             name: "test.mkv".to_string(),
             size: 1024000,
             priority: 5,

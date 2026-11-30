@@ -138,7 +138,7 @@ async fn list_recursive(client: &PutioApiClient, folder_id: i64) -> Result<Vec<F
 
         for file in response.files {
             if file.file_type == "FOLDER" {
-                folders_to_process.push(file.id);
+                folders_to_process.push(file.id.putio()?);
             }
             all_files.push(file);
         }
@@ -210,11 +210,11 @@ mod tests {
 
     fn create_test_file(id: i64, name: &str, size: i64, file_type: &str) -> FileEntry {
         FileEntry {
-            id,
+            id: id.into(),
             name: name.to_string(),
             size,
             file_type: file_type.to_string(),
-            parent_id: Some(0),
+            parent_id: Some(0.into()),
             content_type: None,
             created_at: Some("2025-11-06T10:00:00Z".to_string()),
             first_accessed_at: None,

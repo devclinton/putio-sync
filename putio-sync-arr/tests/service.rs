@@ -228,7 +228,7 @@ async fn magnet_add_creates_the_category_folder_and_transfer() {
     assert_eq!(item.hash, HASH);
     assert_eq!(item.name, "Show.S01E01");
     assert_eq!(item.category, "sonarr");
-    assert_eq!(item.transfer_id, Some(TRANSFER));
+    assert_eq!(item.transfer_id, Some(TRANSFER.into()));
     assert_eq!(item.state, ArrState::Putio);
 
     // Same hash again: no Put.io call (each mock expects exactly one)
@@ -386,7 +386,7 @@ async fn lifecycle_putio_local_done_and_restart() {
     assert_eq!(item.state, ArrState::Local);
     assert_eq!(item.output_name.as_deref(), Some("Show.S01E01"));
     assert_eq!(item.total_size, 900);
-    assert_eq!(h.db.arr().files(HASH).await.unwrap(), vec![(1, 900)]);
+    assert_eq!(h.db.arr().files(HASH).await.unwrap(), vec![(1.into(), 900)]);
     assert!(h.db.queue().get_by_file_id(1).await.unwrap().is_some());
     assert!(h.db.queue().get_by_file_id(2).await.unwrap().is_none());
 
@@ -446,13 +446,13 @@ async fn paused_files_hold_and_the_switch_read_as_stopped() {
     );
 
     // Every unfinished file paused: stopped, not failed, not finished
-    h.db.queue().pause_files(&[1]).await.unwrap();
+    h.db.queue().pause_files(&[1.into()]).await.unwrap();
     let t = first_torrent(&service).await;
     assert_eq!(t["status"], 0);
     assert_eq!(t["error"], 0);
     assert_eq!(t["isFinished"], false);
     assert_eq!(t["leftUntilDone"], 450);
-    h.db.queue().resume_files(&[1]).await.unwrap();
+    h.db.queue().resume_files(&[1.into()]).await.unwrap();
     assert_eq!(first_torrent(&service).await["status"], 4);
 
     // The Pause local downloads switch pauses every item
@@ -896,7 +896,7 @@ async fn fake_torrents_never_reach_putio() {
     else {
         panic!("expected a new item");
     };
-    assert_eq!(item.transfer_id, Some(TRANSFER));
+    assert_eq!(item.transfer_id, Some(TRANSFER.into()));
     upload.assert_async().await;
 
     let rows = checks(&h.db).await;
@@ -1142,7 +1142,7 @@ async fn category_with_the_check_off_goes_to_putio() {
     else {
         panic!("expected a new item");
     };
-    assert_eq!(item.transfer_id, Some(TRANSFER));
+    assert_eq!(item.transfer_id, Some(TRANSFER.into()));
     assert!(checks(&h.db).await.is_empty());
     upload.assert_async().await;
 }
@@ -1165,7 +1165,7 @@ async fn dry_run_logs_but_sends_to_putio() {
     else {
         panic!("expected a new item");
     };
-    assert_eq!(item.transfer_id, Some(TRANSFER));
+    assert_eq!(item.transfer_id, Some(TRANSFER.into()));
     assert_eq!(item.state, ArrState::Putio);
     upload.assert_async().await;
 }
@@ -1688,7 +1688,7 @@ async fn held_magnet_found_later_goes_to_putio_after_a_restart() {
     service.release_held(putio_sync_arr::unix_now() + 30).await;
 
     let item = h.db.arr().get_by_hash(&hash).await.unwrap().unwrap();
-    assert_eq!(item.transfer_id, Some(TRANSFER));
+    assert_eq!(item.transfer_id, Some(TRANSFER.into()));
     assert_eq!(item.putio_status.as_deref(), Some("IN_QUEUE"));
     assert_eq!(
         lookups(&h.db).await,
@@ -1760,7 +1760,7 @@ async fn held_magnet_dry_run_goes_to_putio() {
 
     service.release_held(putio_sync_arr::unix_now() + 30).await;
     let item = h.db.arr().get_by_hash(&hash).await.unwrap().unwrap();
-    assert_eq!(item.transfer_id, Some(TRANSFER));
+    assert_eq!(item.transfer_id, Some(TRANSFER.into()));
     assert_eq!(checks(&h.db).await[0].2, "passed");
     assert_eq!(reports(&h.db).await, 0);
     added.assert_async().await;
@@ -1797,7 +1797,7 @@ async fn held_magnet_still_missing_waits_then_runs_out() {
     let added = h.transfer_added().await;
     service.release_held(now + 300).await;
     let item = h.db.arr().get_by_hash(HASH).await.unwrap().unwrap();
-    assert_eq!(item.transfer_id, Some(TRANSFER));
+    assert_eq!(item.transfer_id, Some(TRANSFER.into()));
     assert_eq!(
         lookups(&h.db).await,
         vec![(

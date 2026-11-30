@@ -41,12 +41,13 @@
   `arr_rpc.rs` and `qbit_api.rs`
 - [x] T024 `RemoteId` as number-or-text with its JSON and SQLite forms; the trait's
   methods take it and Put.io answers "not a Put.io id" for a text one. The trait's
-  models (`FileEntry`, `Transfer`) still hold numbers: see T026
+  models (`FileEntry`, `Transfer`) held numbers until T026
 - [x] T025 The eight tables keyed on the row id rebuilt (`Database::migrate_id_keys`);
   `putio-sync-db/tests/id_key_migration.rs` from the previous schema
-- [ ] T026 Models and repositories on `RemoteId`: the trait's models, then
-  `putio-sync-db`, then download, API, *arr, doctor, pipeline, CLI (plan.md, "What is
-  left on numbers")
+- [x] T026 Models and repositories on `RemoteId`: the trait's models, then
+  `putio-sync-db`, then download, API, *arr, doctor, pipeline, CLI. What stays on
+  numbers behind a Put.io edge is listed in plan.md ("Ids, the models and
+  repositories"). Pins: `id_text.rs`, `id_log.rs`, the hook file test in `locate.rs`
 - [ ] T016 Capability gating, with what is off said in the API, UI and CLI
 - [ ] T017 Choosing a provider: config, sign-in, setup, doctor
 - [ ] T018 The first other provider

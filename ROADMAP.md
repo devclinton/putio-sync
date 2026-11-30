@@ -511,9 +511,12 @@ expire.
 
 Step 3, in part: an id can be a number (Put.io's, always) or a text that
 starts with its provider's name, and the eight tables keyed on an id are
-rebuilt so the key takes either. The models and the database code between
-the interface and those tables still hold numbers
-([plan](specs/069-cloud-providers/plan.md)).
+rebuilt so the key takes either. Step 4: the models, the database code, the
+downloader, the API, the Radarr/Sonarr service, the pipeline and the CLI's
+queue commands hold such an id as it is; what is Put.io's own (folders,
+subtitles, DLNA, retrying a transfer) keeps numbers and refuses a text id
+with a plain message ([plan](specs/069-cloud-providers/plan.md)). Next:
+saying what a provider cannot do, then choosing one.
 
 ### 070 Pick files inside a transfer (done)
 

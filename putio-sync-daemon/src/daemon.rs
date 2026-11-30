@@ -6,6 +6,7 @@
 //! - API server (when enabled)
 
 use crate::error::DaemonResult;
+use putio_sync_client::RemoteId;
 use putio_sync_client::{Provider, PutioApiClient};
 use putio_sync_core::cleanup::EmptyFolderCleanup;
 use putio_sync_core::config::PrecheckConfig;
@@ -1019,7 +1020,8 @@ async fn stop_downloads(dm: &Arc<DownloadManager>, db: Option<&Database>, deadli
             if let Some(db) = db {
                 match db.queue().get_downloading().await {
                     Ok(running) => {
-                        let ids: Vec<i64> = running.iter().map(|item| item.file_id).collect();
+                        let ids: Vec<RemoteId> =
+                            running.iter().map(|item| item.file_id.clone()).collect();
                         match db.queue().unclaim_files(&ids).await {
                             Ok(requeued) => {
                                 dm.stop_files(&requeued).await;
@@ -1163,14 +1165,14 @@ pub fn observe_stalls(
     let stalled = tracker.observe(transfers, now);
     putio_sync_telemetry::transfers::set_stalled(stalled);
     for transfer in transfers {
-        if let Some(stall) = tracker.get(transfer.id) {
+        if let Some(stall) = tracker.get(transfer.id.clone()) {
             let stalled_for_secs = now
                 .duration_since(stall.since)
                 .unwrap_or(Duration::ZERO)
                 .as_secs();
-            if tracker.first_report(transfer.id) {
+            if tracker.first_report(transfer.id.clone()) {
                 warn!(
-                    transfer_id = transfer.id,
+                    transfer_id = transfer.id.log(),
                     name = %transfer.name,
                     reason = %stall.reason.label(),
                     stalled_for_secs,
@@ -1178,7 +1180,7 @@ pub fn observe_stalls(
                 );
             } else {
                 debug!(
-                    transfer_id = transfer.id,
+                    transfer_id = transfer.id.log(),
                     name = %transfer.name,
                     reason = %stall.reason.label(),
                     stalled_for_secs,
@@ -1435,7 +1437,7 @@ mod tests {
             .await
             .unwrap()
             .into_iter()
-            .map(|h| h.transfer_id)
+            .filter_map(|h| h.transfer_id.number())
             .collect();
         assert_eq!(left, vec![5]);
     }
@@ -1512,7 +1514,7 @@ mod tests {
             .record(
                 file_id,
                 &putio_sync_db::models::DownloadSource {
-                    transfer_id: Some(transfer_id),
+                    transfer_id: Some(transfer_id.into()),
                     source_type: None,
                     tracker_host: None,
                     is_private: false,

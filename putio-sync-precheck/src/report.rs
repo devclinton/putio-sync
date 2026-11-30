@@ -106,7 +106,7 @@ pub fn tree_files(tree: &FileWalk) -> Vec<ReleaseFile> {
 /// Tracker and private flag are the caller's, from what it recorded.
 pub async fn traits_for(
     client: &dyn Provider,
-    file_id: Option<i64>,
+    file_id: Option<putio_sync_client::RemoteId>,
     known: Vec<ReleaseFile>,
     policy: &Policy,
 ) -> Option<Traits> {

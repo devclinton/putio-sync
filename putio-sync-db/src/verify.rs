@@ -2,6 +2,7 @@
 //! not verify, for History's Verification panel and the doctor.
 
 use super::error::{tracked, DbResult};
+use putio_sync_client::RemoteId;
 use putio_sync_telemetry::DbOp;
 use serde::Serialize;
 use sqlx::{FromRow, SqlitePool};
@@ -65,7 +66,7 @@ pub struct NewProblem {
     pub run_id: Option<i64>,
     /// `download` or `run`
     pub source: String,
-    pub file_id: i64,
+    pub file_id: RemoteId,
     pub name: String,
     pub local_path: Option<String>,
     /// `mismatch`, `missing`, `not_on_putio`, `busy`, `unreadable`, `not_checked` or
@@ -82,7 +83,7 @@ pub struct VerifyProblem {
     pub id: i64,
     pub run_id: Option<i64>,
     pub source: String,
-    pub file_id: i64,
+    pub file_id: RemoteId,
     pub name: String,
     pub local_path: Option<String>,
     pub result: String,
@@ -234,7 +235,7 @@ impl<'a> VerifyRepository<'a> {
         )
         .bind(problem.run_id)
         .bind(&problem.source)
-        .bind(problem.file_id)
+        .bind(&problem.file_id)
         .bind(&problem.name)
         .bind(&problem.local_path)
         .bind(&problem.result)
@@ -248,12 +249,13 @@ impl<'a> VerifyRepository<'a> {
     }
 
     /// The file passed a check: its open problems are fixed; how many
-    pub async fn mark_fixed(&self, file_id: i64) -> DbResult<u64> {
+    pub async fn mark_fixed(&self, file_id: impl Into<RemoteId>) -> DbResult<u64> {
+        let file_id: RemoteId = file_id.into();
         let done = sqlx::query(
             "UPDATE verify_problems SET fixed_at = CURRENT_TIMESTAMP \
              WHERE file_id = ? AND fixed_at IS NULL",
         )
-        .bind(file_id)
+        .bind(&file_id)
         .execute(self.pool)
         .await
         .map_err(tracked(DbOp::Other, "Failed to mark verify problems fixed"))?;
@@ -313,7 +315,7 @@ mod tests {
         NewProblem {
             run_id,
             source: if run_id.is_some() { "run" } else { "download" }.to_string(),
-            file_id,
+            file_id: file_id.into(),
             name: format!("f{file_id}.mkv"),
             local_path: Some(format!("/data/f{file_id}.mkv")),
             result: result.to_string(),

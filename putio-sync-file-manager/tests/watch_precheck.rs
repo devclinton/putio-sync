@@ -293,7 +293,7 @@ async fn pending(f: &Fixture, transfer_id: i64) {
             watch_folder: folder.as_deref(),
             stage: "before",
             lookup: Some("off"),
-            transfer_id: Some(transfer_id),
+            transfer_id: Some(transfer_id.into()),
             ..NewCheck::default()
         })
         .await

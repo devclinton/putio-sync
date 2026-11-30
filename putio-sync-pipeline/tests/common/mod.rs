@@ -88,7 +88,7 @@ pub fn active(key: &str, transfer_id: Option<i64>, stage: Stage, state: State) -
     PipelineItem {
         key: key.to_string(),
         name: format!("name-of-{key}"),
-        transfer_id,
+        transfer_id: transfer_id.map(Into::into),
         stage,
         state,
         held: false,

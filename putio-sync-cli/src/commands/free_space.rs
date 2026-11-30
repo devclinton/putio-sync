@@ -70,7 +70,7 @@ async fn free_space(
     }
 
     println!("\n{}", t!("Deleting files..."));
-    let ids: Vec<i64> = plan.files.iter().map(|f| f.id).collect();
+    let ids: Vec<putio_sync_client::RemoteId> = plan.files.iter().map(|f| f.id.clone()).collect();
     let result = storage.free(Trigger::Manual, &plan.id, &ids).await?;
     print_result(&result);
     if result.failed.is_empty() {

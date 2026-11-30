@@ -2,6 +2,7 @@
 
 use super::error::{tracked, DbResult};
 use super::models::{QueueItem, QueueStatus};
+use putio_sync_client::RemoteId;
 use putio_sync_telemetry::DbOp;
 use sqlx::SqlitePool;
 use tracing::debug;
@@ -22,7 +23,7 @@ impl<'a> QueueRepository<'a> {
     #[allow(clippy::too_many_arguments)]
     pub async fn add(
         &self,
-        file_id: i64,
+        file_id: impl Into<RemoteId>,
         filename: &str,
         file_size: i64,
         download_url: &str,
@@ -30,6 +31,7 @@ impl<'a> QueueRepository<'a> {
         priority: i64,
         status: QueueStatus,
     ) -> DbResult<i64> {
+        let file_id: RemoteId = file_id.into();
         self.add_with_path_kept(
             file_id,
             filename,
@@ -49,7 +51,7 @@ impl<'a> QueueRepository<'a> {
     #[allow(clippy::too_many_arguments)]
     pub async fn add_with_path_kept(
         &self,
-        file_id: i64,
+        file_id: impl Into<RemoteId>,
         filename: &str,
         file_size: i64,
         download_url: &str,
@@ -58,6 +60,7 @@ impl<'a> QueueRepository<'a> {
         status: QueueStatus,
         fixed_path: bool,
     ) -> DbResult<i64> {
+        let file_id: RemoteId = file_id.into();
         debug!(
             "Adding to queue: file_id={}, filename={}, size={}, relative_path={}, priority={}",
             file_id, filename, file_size, relative_path, priority
@@ -74,7 +77,7 @@ impl<'a> QueueRepository<'a> {
                 updated_at = CURRENT_TIMESTAMP
             "#,
         )
-        .bind(file_id)
+        .bind(&file_id)
         .bind(filename)
         .bind(file_size)
         .bind(download_url)
@@ -91,10 +94,15 @@ impl<'a> QueueRepository<'a> {
 
     /// Remember the numbered name a "keep both" download writes to, so a restart
     /// resumes the same file; `None` clears it
-    pub async fn set_save_as(&self, file_id: i64, save_as: Option<&str>) -> DbResult<()> {
+    pub async fn set_save_as(
+        &self,
+        file_id: impl Into<RemoteId>,
+        save_as: Option<&str>,
+    ) -> DbResult<()> {
+        let file_id: RemoteId = file_id.into();
         sqlx::query("UPDATE download_queue SET save_as = ? WHERE file_id = ?")
             .bind(save_as)
-            .bind(file_id)
+            .bind(&file_id)
             .execute(self.pool)
             .await
             .map_err(tracked(DbOp::Queue, "Failed to set queue save_as"))?;
@@ -108,13 +116,14 @@ impl<'a> QueueRepository<'a> {
     #[allow(clippy::too_many_arguments)]
     pub async fn add_redownload(
         &self,
-        file_id: i64,
+        file_id: impl Into<RemoteId>,
         filename: &str,
         file_size: i64,
         download_url: &str,
         relative_path: &str,
         save_as: Option<&str>,
     ) -> DbResult<i64> {
+        let file_id: RemoteId = file_id.into();
         let result = sqlx::query(
             r#"
             INSERT INTO download_queue (file_id, filename, file_size, download_url, relative_path, priority, status, save_as, redownload)
@@ -127,7 +136,7 @@ impl<'a> QueueRepository<'a> {
                 updated_at = CURRENT_TIMESTAMP
             "#,
         )
-        .bind(file_id)
+        .bind(&file_id)
         .bind(filename)
         .bind(file_size)
         .bind(download_url)
@@ -250,8 +259,8 @@ impl<'a> QueueRepository<'a> {
 
     /// `(file_id, status)` of every queue row: one read for a pass that would otherwise
     /// look each file up on its own
-    pub async fn statuses(&self) -> DbResult<Vec<(i64, String)>> {
-        sqlx::query_as::<_, (i64, String)>("SELECT file_id, status FROM download_queue")
+    pub async fn statuses(&self) -> DbResult<Vec<(RemoteId, String)>> {
+        sqlx::query_as::<_, (RemoteId, String)>("SELECT file_id, status FROM download_queue")
             .fetch_all(self.pool)
             .await
             .map_err(tracked(DbOp::Queue, "Failed to read queue statuses"))
@@ -259,7 +268,11 @@ impl<'a> QueueRepository<'a> {
 
     /// The queue rows of one Put.io transfer, through `download_sources`, in queue order
     /// (feature 039, FR-023)
-    pub async fn get_for_transfer(&self, transfer_id: i64) -> DbResult<Vec<QueueItem>> {
+    pub async fn get_for_transfer(
+        &self,
+        transfer_id: impl Into<RemoteId>,
+    ) -> DbResult<Vec<QueueItem>> {
+        let transfer_id: RemoteId = transfer_id.into();
         sqlx::query_as::<_, QueueItem>(
             r#"
             SELECT q.* FROM download_queue q
@@ -268,7 +281,7 @@ impl<'a> QueueRepository<'a> {
             ORDER BY q.priority DESC, q.created_at ASC
             "#,
         )
-        .bind(transfer_id)
+        .bind(&transfer_id)
         .fetch_all(self.pool)
         .await
         .map_err(tracked(
@@ -298,14 +311,18 @@ impl<'a> QueueRepository<'a> {
     }
 
     /// Get a queue item by file_id
-    pub async fn get_by_file_id(&self, file_id: i64) -> DbResult<Option<QueueItem>> {
+    pub async fn get_by_file_id(
+        &self,
+        file_id: impl Into<RemoteId>,
+    ) -> DbResult<Option<QueueItem>> {
+        let file_id: RemoteId = file_id.into();
         let item = sqlx::query_as::<_, QueueItem>(
             r#"
             SELECT * FROM download_queue
             WHERE file_id = ?
             "#,
         )
-        .bind(file_id)
+        .bind(&file_id)
         .fetch_optional(self.pool)
         .await
         .map_err(tracked(DbOp::Queue, "Failed to get queue item by file_id"))?;
@@ -314,7 +331,12 @@ impl<'a> QueueRepository<'a> {
     }
 
     /// Update queue item status
-    pub async fn update_status(&self, file_id: i64, status: QueueStatus) -> DbResult<()> {
+    pub async fn update_status(
+        &self,
+        file_id: impl Into<RemoteId>,
+        status: QueueStatus,
+    ) -> DbResult<()> {
+        let file_id: RemoteId = file_id.into();
         sqlx::query(
             r#"
             UPDATE download_queue
@@ -323,7 +345,7 @@ impl<'a> QueueRepository<'a> {
             "#,
         )
         .bind(status.to_string())
-        .bind(file_id)
+        .bind(&file_id)
         .execute(self.pool)
         .await
         .map_err(tracked(DbOp::Queue, "Failed to update queue status"))?;
@@ -332,7 +354,12 @@ impl<'a> QueueRepository<'a> {
     }
 
     /// Update queue item priority
-    pub async fn update_priority(&self, file_id: i64, priority: i64) -> DbResult<()> {
+    pub async fn update_priority(
+        &self,
+        file_id: impl Into<RemoteId>,
+        priority: i64,
+    ) -> DbResult<()> {
+        let file_id: RemoteId = file_id.into();
         sqlx::query(
             r#"
             UPDATE download_queue
@@ -341,7 +368,7 @@ impl<'a> QueueRepository<'a> {
             "#,
         )
         .bind(priority)
-        .bind(file_id)
+        .bind(&file_id)
         .execute(self.pool)
         .await
         .map_err(tracked(DbOp::Queue, "Failed to update queue priority"))?;
@@ -351,7 +378,7 @@ impl<'a> QueueRepository<'a> {
 
     /// Give the rows in `file_ids` strictly decreasing priorities, so `get_all` and the
     /// workers list them in that order (first = highest priority). One transaction.
-    pub async fn set_order(&self, file_ids: &[i64]) -> DbResult<()> {
+    pub async fn set_order(&self, file_ids: &[RemoteId]) -> DbResult<()> {
         let mut tx = self
             .pool
             .begin()
@@ -379,7 +406,7 @@ impl<'a> QueueRepository<'a> {
 
     /// Pause the `pending` or `downloading` rows among `file_ids` (feature 039). Returns
     /// the ids it changed; the caller stops the running ones.
-    pub async fn pause_files(&self, file_ids: &[i64]) -> DbResult<Vec<i64>> {
+    pub async fn pause_files(&self, file_ids: &[RemoteId]) -> DbResult<Vec<RemoteId>> {
         self.set_status_where(
             file_ids,
             QueueStatus::Paused,
@@ -391,7 +418,7 @@ impl<'a> QueueRepository<'a> {
 
     /// Put the `paused` rows among `file_ids` back to `pending`. Priority and row id are
     /// kept, so queue order is unchanged. Returns the ids it changed.
-    pub async fn resume_files(&self, file_ids: &[i64]) -> DbResult<Vec<i64>> {
+    pub async fn resume_files(&self, file_ids: &[RemoteId]) -> DbResult<Vec<RemoteId>> {
         self.set_status_where(
             file_ids,
             QueueStatus::Pending,
@@ -403,7 +430,7 @@ impl<'a> QueueRepository<'a> {
 
     /// Put the `failed` rows among `file_ids` back to `pending`, keeping queue order.
     /// Returns the ids it changed.
-    pub async fn retry_files(&self, file_ids: &[i64]) -> DbResult<Vec<i64>> {
+    pub async fn retry_files(&self, file_ids: &[RemoteId]) -> DbResult<Vec<RemoteId>> {
         self.set_status_where(
             file_ids,
             QueueStatus::Pending,
@@ -415,7 +442,7 @@ impl<'a> QueueRepository<'a> {
 
     /// Put the `downloading` rows among `file_ids` back to `pending`: the Pause local
     /// downloads switch stops them without pausing them. Returns the ids it changed.
-    pub async fn unclaim_files(&self, file_ids: &[i64]) -> DbResult<Vec<i64>> {
+    pub async fn unclaim_files(&self, file_ids: &[RemoteId]) -> DbResult<Vec<RemoteId>> {
         self.set_status_where(
             file_ids,
             QueueStatus::Pending,
@@ -428,11 +455,11 @@ impl<'a> QueueRepository<'a> {
     /// Set `status` on the rows among `file_ids` that match `condition`, returning their ids
     async fn set_status_where(
         &self,
-        file_ids: &[i64],
+        file_ids: &[RemoteId],
         status: QueueStatus,
         condition: &str,
         context: &'static str,
-    ) -> DbResult<Vec<i64>> {
+    ) -> DbResult<Vec<RemoteId>> {
         if file_ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -441,7 +468,7 @@ impl<'a> QueueRepository<'a> {
             "UPDATE download_queue SET status = ?, updated_at = CURRENT_TIMESTAMP \
              WHERE file_id IN ({placeholders}) AND {condition} RETURNING file_id"
         );
-        let mut query = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql.as_str()))
+        let mut query = sqlx::query_scalar::<_, RemoteId>(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(status.to_string());
         for id in file_ids {
             query = query.bind(id);
@@ -477,14 +504,15 @@ impl<'a> QueueRepository<'a> {
     }
 
     /// Remove item from queue
-    pub async fn remove(&self, file_id: i64) -> DbResult<()> {
+    pub async fn remove(&self, file_id: impl Into<RemoteId>) -> DbResult<()> {
+        let file_id: RemoteId = file_id.into();
         sqlx::query(
             r#"
             DELETE FROM download_queue
             WHERE file_id = ?
             "#,
         )
-        .bind(file_id)
+        .bind(&file_id)
         .execute(self.pool)
         .await
         .map_err(tracked(DbOp::Queue, "Failed to remove from queue"))?;

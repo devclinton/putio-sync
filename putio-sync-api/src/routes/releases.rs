@@ -15,6 +15,7 @@ use axum::{
     routing::{delete, get},
     Json, Router,
 };
+use putio_sync_client::RemoteId;
 use putio_sync_core::rules::RuleSet;
 use putio_sync_db::analytics::RangePreset;
 use putio_sync_db::models::Origin;
@@ -42,7 +43,7 @@ pub fn router() -> Router<AppState> {
 #[derive(Debug, Clone, PartialEq)]
 enum Target {
     Arr(String),
-    File(i64),
+    File(RemoteId),
     History(i64),
     /// A rejection, flagged "Not fake" from History's rejected releases
     Report(i64),
@@ -58,7 +59,7 @@ impl Target {
                 .as_str()
                 .filter(|h| !h.is_empty())
                 .map(|h| Target::Arr(h.to_ascii_lowercase())),
-            "file_id" => value.as_i64().map(Target::File),
+            "file_id" => serde_json::from_value(value.clone()).ok().map(Target::File),
             "history_id" => value.as_i64().map(Target::History),
             "report_id" => value.as_i64().map(Target::Report),
             _ => None,
@@ -89,8 +90,8 @@ pub struct FlagBody {
 #[derive(Debug, Default)]
 struct Release {
     arr: Option<ArrItem>,
-    file_id: Option<i64>,
-    transfer_id: Option<i64>,
+    file_id: Option<RemoteId>,
+    transfer_id: Option<RemoteId>,
     name: String,
     hash: Option<String>,
     source: Option<String>,
@@ -177,7 +178,7 @@ async fn create_flag(
             let policy = policy(&state, &release).await;
             report::traits_for(
                 &state.client,
-                release.file_id,
+                release.file_id.clone(),
                 release.known.clone(),
                 &policy,
             )
@@ -235,7 +236,7 @@ async fn resolve(state: &AppState, db: &Database, target: &Target) -> Result<Rel
                 .ok_or_else(missing)?;
             Ok(from_arr(item, None))
         }
-        Target::File(file_id) => file_release(state, db, *file_id, None).await,
+        Target::File(file_id) => file_release(state, db, file_id.clone(), None).await,
         Target::History(id) => {
             let row = db
                 .history()
@@ -263,8 +264,8 @@ async fn resolve(state: &AppState, db: &Database, target: &Target) -> Result<Rel
                     .with_details("report_id must name a rejection"));
             }
             Ok(Release {
-                file_id: report.file_id,
-                transfer_id: report.transfer_id,
+                file_id: report.file_id.clone(),
+                transfer_id: report.transfer_id.clone(),
                 name: report.name.clone(),
                 hash: report.hash.clone(),
                 source: report.source.clone(),
@@ -278,10 +279,10 @@ async fn resolve(state: &AppState, db: &Database, target: &Target) -> Result<Rel
     }
 }
 
-fn from_arr(item: ArrItem, file_id: Option<i64>) -> Release {
+fn from_arr(item: ArrItem, file_id: Option<RemoteId>) -> Release {
     Release {
-        file_id: file_id.or(item.file_id),
-        transfer_id: item.transfer_id,
+        file_id: file_id.or(item.file_id.clone()),
+        transfer_id: item.transfer_id.clone(),
         name: item.name.clone(),
         hash: Some(item.hash.clone()),
         category: Some(item.category.clone()),
@@ -294,12 +295,13 @@ fn from_arr(item: ArrItem, file_id: Option<i64>) -> Release {
 async fn file_release(
     state: &AppState,
     db: &Database,
-    file_id: i64,
+    file_id: impl Into<RemoteId>,
     name: Option<String>,
 ) -> Result<Release, ApiError> {
+    let file_id: RemoteId = file_id.into();
     if let Some(item) = db
         .arr()
-        .get_by_file_id(file_id)
+        .get_by_file_id(file_id.clone())
         .await
         .map_err(db_error("Failed to look up the item"))?
     {
@@ -307,16 +309,16 @@ async fn file_release(
     }
     let source = db
         .sources()
-        .get(file_id)
+        .get(file_id.clone())
         .await
         .map_err(db_error("Failed to look up the file's source"))?;
     let name = match name {
         Some(name) => name,
-        None => match state.client.file(file_id.into()).await {
+        None => match state.client.file(file_id.clone()).await {
             Ok(file) => file.name,
             Err(_) => db
                 .history()
-                .latest_for_file(file_id)
+                .latest_for_file(file_id.clone())
                 .await
                 .map_err(db_error("Failed to look up the history row"))?
                 .map(|row| row.filename)
@@ -369,7 +371,7 @@ async fn save(
     let check_id = match &release.rejection {
         Some(r) => r.check_id,
         None => repo
-            .latest_check(release.hash.as_deref(), release.transfer_id)
+            .latest_check(release.hash.as_deref(), release.transfer_id.clone())
             .await
             .map_err(db_error("Failed to look up the release check"))?,
     };
@@ -400,8 +402,8 @@ async fn save(
             .as_ref()
             .map(|a| a.hash.as_str())
             .or_else(|| r.and_then(|r| r.arr_hash.as_deref())),
-        file_id: release.file_id,
-        transfer_id: release.transfer_id,
+        file_id: release.file_id.clone(),
+        transfer_id: release.transfer_id.clone(),
         source: release.source.as_deref(),
         category: release.category.as_deref(),
         watch_folder: release.watch_folder.as_deref(),
@@ -471,7 +473,11 @@ async fn list_flags(
         };
         targets.push(match key.as_ref() {
             "arr_hash" => Target::Arr(value.to_ascii_lowercase()),
-            "file_id" => Target::File(number()?),
+            "file_id" => Target::File(
+                value
+                    .parse()
+                    .map_err(|_| bad(&format!("{key} must be a number")))?,
+            ),
             "history_id" => Target::History(number()?),
             "report_id" => Target::Report(number()?),
             _ => return Err(bad(&format!("unknown parameter {key}"))),
@@ -487,7 +493,7 @@ async fn list_flags(
     for target in targets {
         let key = match &target {
             Target::Arr(h) => Some(Match::Arr(h.clone())),
-            Target::File(id) => Some(Match::File(*id)),
+            Target::File(id) => Some(Match::File(id.clone())),
             Target::History(id) => db
                 .history()
                 .get(*id)
@@ -515,7 +521,7 @@ async fn list_flags(
     for (_, key) in &keys {
         match key {
             Match::Arr(h) => arr.push(h.clone()),
-            Match::File(id) => files.push(*id),
+            Match::File(id) => files.push(id.clone()),
             Match::Hash(h) => hashes.push(h.clone()),
             Match::Check(id) => checks.push(*id),
         }
@@ -526,10 +532,10 @@ async fn list_flags(
         .await
         .map_err(db_error("Failed to list flags"))?;
     // Asked-for files an *arr item holds: their flag can also fail and blocklist
-    let asked: Vec<i64> = keys
+    let asked: Vec<RemoteId> = keys
         .iter()
         .filter_map(|(target, _)| match target {
-            Target::File(id) => Some(*id),
+            Target::File(id) => Some(id.clone()),
             _ => None,
         })
         .collect();
@@ -558,7 +564,7 @@ async fn list_flags(
 #[derive(Debug, Clone)]
 enum Match {
     Arr(String),
-    File(i64),
+    File(RemoteId),
     Hash(String),
     Check(i64),
 }
@@ -567,7 +573,7 @@ impl Match {
     fn matches(&self, row: &ReportRow) -> bool {
         match self {
             Match::Arr(h) => row.arr_hash.as_deref() == Some(h),
-            Match::File(id) => row.file_id == Some(*id),
+            Match::File(id) => row.file_id.as_ref() == Some(id),
             Match::Hash(h) => row.hash.as_deref() == Some(h),
             Match::Check(id) => row.check_id == Some(*id),
         }
@@ -658,6 +664,7 @@ fn to_csv(rows: &[ReportRow]) -> String {
     let mut out = COLUMNS.join(",");
     out.push('\n');
     let opt = |v: Option<i64>| v.map(|n| n.to_string()).unwrap_or_default();
+    let id = |v: &Option<RemoteId>| v.as_ref().map(ToString::to_string).unwrap_or_default();
     let text = |v: &Option<String>| v.clone().unwrap_or_default();
     for r in rows {
         let types: Vec<String> = r
@@ -670,8 +677,8 @@ fn to_csv(rows: &[ReportRow]) -> String {
             r.kind.clone(),
             opt(r.check_id),
             text(&r.arr_hash),
-            opt(r.file_id),
-            opt(r.transfer_id),
+            id(&r.file_id),
+            id(&r.transfer_id),
             text(&r.source),
             text(&r.category),
             text(&r.watch_folder),

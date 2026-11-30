@@ -2,6 +2,7 @@
 //! undo them. One row per Put.io file id; a move keeps the id, so the row follows the file.
 
 use super::error::{tracked, DbResult};
+use putio_sync_client::RemoteId;
 use putio_sync_telemetry::DbOp;
 use sqlx::{Row, SqlitePool};
 use std::collections::HashSet;
@@ -43,7 +44,7 @@ impl MoveStatus {
 /// A move to record
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewMove {
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// `tv` (024 adds `movie`)
     pub kind: String,
     pub from_folder: String,
@@ -57,7 +58,7 @@ pub struct NewMove {
 /// One recorded move
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrganiseMove {
-    pub file_id: i64,
+    pub file_id: RemoteId,
     pub kind: String,
     pub from_folder: String,
     pub from_name: String,
@@ -114,7 +115,7 @@ impl<'a> OrganiseMovesRepository<'a> {
             ON CONFLICT(file_id) DO NOTHING
             "#,
         )
-        .bind(m.file_id)
+        .bind(&m.file_id)
         .bind(&m.kind)
         .bind(&m.from_folder)
         .bind(&m.from_name)
@@ -128,10 +129,11 @@ impl<'a> OrganiseMovesRepository<'a> {
     }
 
     /// One move
-    pub async fn get(&self, file_id: i64) -> DbResult<Option<OrganiseMove>> {
+    pub async fn get(&self, file_id: impl Into<RemoteId>) -> DbResult<Option<OrganiseMove>> {
+        let file_id: RemoteId = file_id.into();
         let sql = format!("SELECT {COLUMNS} FROM organise_moves WHERE file_id = ?");
         let row = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
-            .bind(file_id)
+            .bind(&file_id)
             .fetch_optional(self.pool)
             .await
             .map_err(tracked(DbOp::Other, "Failed to get organise move"))?;
@@ -152,7 +154,7 @@ impl<'a> OrganiseMovesRepository<'a> {
     }
 
     /// Ids of files with a move recorded, whatever its state
-    pub async fn ids(&self) -> DbResult<HashSet<i64>> {
+    pub async fn ids(&self) -> DbResult<HashSet<RemoteId>> {
         let rows = sqlx::query("SELECT file_id FROM organise_moves")
             .fetch_all(self.pool)
             .await
@@ -164,10 +166,11 @@ impl<'a> OrganiseMovesRepository<'a> {
     /// so undo puts the file back where it really was.
     pub async fn applied(
         &self,
-        file_id: i64,
+        file_id: impl Into<RemoteId>,
         from_name: &str,
         from_parent_id: i64,
     ) -> DbResult<()> {
+        let file_id: RemoteId = file_id.into();
         sqlx::query(
             r#"
             UPDATE organise_moves SET status = 'applied', from_name = ?, from_parent_id = ?,
@@ -177,7 +180,7 @@ impl<'a> OrganiseMovesRepository<'a> {
         )
         .bind(from_name)
         .bind(from_parent_id)
-        .bind(file_id)
+        .bind(&file_id)
         .execute(self.pool)
         .await
         .map_err(tracked(DbOp::Other, "Failed to update organise move"))?;
@@ -185,36 +188,45 @@ impl<'a> OrganiseMovesRepository<'a> {
     }
 
     /// The move was put back
-    pub async fn undone(&self, file_id: i64) -> DbResult<()> {
+    pub async fn undone(&self, file_id: impl Into<RemoteId>) -> DbResult<()> {
+        let file_id: RemoteId = file_id.into();
         self.set(file_id, MoveStatus::Undone, None).await
     }
 
     /// The move was refused or failed
-    pub async fn failed(&self, file_id: i64, error: &str) -> DbResult<()> {
+    pub async fn failed(&self, file_id: impl Into<RemoteId>, error: &str) -> DbResult<()> {
+        let file_id: RemoteId = file_id.into();
         self.set(file_id, MoveStatus::Failed, Some(error)).await
     }
 
     /// Note an error without changing the state (an undo that could not be made)
-    pub async fn note(&self, file_id: i64, error: &str) -> DbResult<()> {
+    pub async fn note(&self, file_id: impl Into<RemoteId>, error: &str) -> DbResult<()> {
+        let file_id: RemoteId = file_id.into();
         sqlx::query(
             "UPDATE organise_moves SET error = ?, updated_at = CURRENT_TIMESTAMP WHERE file_id = ?",
         )
         .bind(error)
-        .bind(file_id)
+        .bind(&file_id)
         .execute(self.pool)
         .await
         .map_err(tracked(DbOp::Other, "Failed to update organise move"))?;
         Ok(())
     }
 
-    async fn set(&self, file_id: i64, status: MoveStatus, error: Option<&str>) -> DbResult<()> {
+    async fn set(
+        &self,
+        file_id: impl Into<RemoteId>,
+        status: MoveStatus,
+        error: Option<&str>,
+    ) -> DbResult<()> {
+        let file_id: RemoteId = file_id.into();
         sqlx::query(
             "UPDATE organise_moves SET status = ?, error = ?, updated_at = CURRENT_TIMESTAMP \
              WHERE file_id = ?",
         )
         .bind(status.as_str())
         .bind(error)
-        .bind(file_id)
+        .bind(&file_id)
         .execute(self.pool)
         .await
         .map_err(tracked(DbOp::Other, "Failed to update organise move"))?;
@@ -222,7 +234,7 @@ impl<'a> OrganiseMovesRepository<'a> {
     }
 
     /// Forget moves
-    pub async fn remove(&self, file_ids: &[i64]) -> DbResult<u64> {
+    pub async fn remove(&self, file_ids: &[RemoteId]) -> DbResult<u64> {
         let mut removed = 0;
         for chunk in file_ids.chunks(500) {
             let marks = vec!["?"; chunk.len()].join(",");
@@ -249,7 +261,7 @@ mod tests {
 
     fn new_move(file_id: i64) -> NewMove {
         NewMove {
-            file_id,
+            file_id: file_id.into(),
             kind: "tv".to_string(),
             from_folder: "Show.S01.1080p".to_string(),
             from_name: "Show.S01E02.mkv".to_string(),
@@ -310,8 +322,14 @@ mod tests {
         assert!(repo.get(4).await.unwrap().unwrap().by_plugin);
         assert_eq!(repo.list(2).await.unwrap().len(), 2);
         assert_eq!(repo.ids().await.unwrap().len(), 4);
-        assert_eq!(repo.remove(&[1, 2, 99]).await.unwrap(), 2);
-        assert_eq!(repo.ids().await.unwrap(), HashSet::from([3, 4]));
+        assert_eq!(
+            repo.remove(&[1.into(), 2.into(), 99.into()]).await.unwrap(),
+            2
+        );
+        assert_eq!(
+            repo.ids().await.unwrap(),
+            HashSet::from([3.into(), 4.into()])
+        );
         assert!(repo.get(1).await.unwrap().is_none());
     }
 }

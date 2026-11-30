@@ -26,6 +26,11 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   are rebuilt once, when this version first opens the database, so their key can hold
   either; every row is kept, Put.io's ids stay numbers in the database and in the API,
   and an earlier version still opens the database afterwards.
+- Internal, with no change for Put.io: the code between a provider and the database
+  holds such an id as it is (069, step 4), so a provider with text ids can be added.
+  Put.io's ids are the same numbers in the API, events, hooks, plugins, logs and the
+  database. One message differs: `queue pause`, `resume`, `remove` and `priority` given
+  something that is not an id now say `"x" is not an id`.
 - The README is one page (065): what putio-sync is, how to install it, a quick start and
   links. Everything else it held is in the [docs](https://devclinton.github.io/putio-sync/docs/),
   one page per topic, with the same headings; the README keeps an entry for each old

@@ -304,7 +304,7 @@ async fn auto_staging_is_on_when_subtitles_are_configured() {
                 category: Some("tv".to_string()),
                 source: "watch".to_string(),
                 dir: String::new(),
-                transfer_id: Some(1),
+                transfer_id: Some(1.into()),
                 stage: PStage::Downloading,
                 state: ItemState::Running,
             },
@@ -317,7 +317,7 @@ async fn auto_staging_is_on_when_subtitles_are_configured() {
         .record(
             10,
             &DownloadSource {
-                transfer_id: Some(1),
+                transfer_id: Some(1.into()),
                 source_type: None,
                 tracker_host: None,
                 is_private: false,
@@ -329,14 +329,14 @@ async fn auto_staging_is_on_when_subtitles_are_configured() {
         .await
         .unwrap();
     assert_eq!(
-        env.pipeline.redirect(10, "tv/Show").await.as_deref(),
+        env.pipeline.redirect(10.into(), "tv/Show").await.as_deref(),
         Some("tv/.putio-sync-staging/Show")
     );
     let mut config = env.config.clone();
     config.subtitles = subs(&[], &[]);
     config.pipeline.staging = StagingMode::Auto;
     env.pipeline.configure(&config);
-    assert_eq!(env.pipeline.redirect(10, "tv/Show").await, None);
+    assert_eq!(env.pipeline.redirect(10.into(), "tv/Show").await, None);
 }
 
 #[tokio::test]

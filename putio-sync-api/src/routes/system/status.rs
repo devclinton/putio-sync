@@ -9,6 +9,7 @@
 
 use axum::{extract::State, Json};
 use chrono::{DateTime, SecondsFormat, Utc};
+use putio_sync_client::RemoteId;
 use putio_sync_core::config::{AuthMethod, Config};
 use putio_sync_download::pipeline::{summary, Summary};
 use putio_sync_download::{SyncOutcome, SyncStatus};
@@ -98,7 +99,7 @@ pub struct QueueCounts {
 
 #[derive(Debug, Serialize)]
 pub struct ActiveDownloadInfo {
-    pub file_id: i64,
+    pub file_id: RemoteId,
     pub filename: String,
     pub file_size: u64,
     pub bytes_downloaded: u64,

@@ -89,7 +89,11 @@ async fn folders_are_listed_concurrently_but_assembled_in_walk_order() {
     let manager = DownloadManager::new(client, db, config);
 
     let report = manager.enqueue_tree_report(50, false).await.unwrap();
-    let ids: Vec<i64> = report.files.iter().map(|f| f.file_id).collect();
+    let ids: Vec<i64> = report
+        .files
+        .iter()
+        .filter_map(|f| f.file_id.number())
+        .collect();
     // Subfolders in reverse listing order, each with its own subtree straight after it
     assert_eq!(ids, [1, 650, 640, 630, 620, 610, 700, 600]);
     let peak = peak.load(Ordering::SeqCst);

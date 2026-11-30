@@ -3,6 +3,7 @@
 use super::{age, bytes, count, verb, Ctx, STALE_AGE};
 use crate::report::{Finding, FixId, Item, Status};
 use putio_sync_client::PutioApiClient;
+use putio_sync_client::RemoteId;
 use putio_sync_core::msg;
 use putio_sync_db::models::QueueItem;
 use putio_sync_db::Database;
@@ -39,8 +40,9 @@ fn row_label(row: &QueueItem) -> String {
 }
 
 /// Whether Put.io says file `id` is gone: `Some(true)` on a 404, `None` when unsure
-pub(crate) async fn file_gone(client: &PutioApiClient, id: i64) -> Option<bool> {
-    match client.get_file_details(id).await {
+pub(crate) async fn file_gone(client: &PutioApiClient, id: &RemoteId) -> Option<bool> {
+    // Only Put.io is asked here; an id of another provider is left as unsure
+    match client.get_file_details(id.number()?).await {
         Ok(_) => Some(false),
         Err(e) if e.is_not_found() => Some(true),
         Err(_) => None,
@@ -77,13 +79,13 @@ pub(crate) async fn dead_queue_rows(ctx: &Ctx) -> Finding {
             "The account listing did not finish, so missing files can't be told apart."
         ));
     }
-    let seen: HashSet<i64> = walk.files.iter().map(|f| f.id).collect();
+    let seen: HashSet<RemoteId> = walk.files.iter().map(|f| f.id.clone()).collect();
     let mut items = Vec::new();
     let mut unsure = 0;
     for row in rows.iter().filter(|r| !seen.contains(&r.file_id)) {
-        match file_gone(&ctx.client, row.file_id).await {
+        match file_gone(&ctx.client, &row.file_id).await {
             Some(true) => items.push(
-                Item::new(row.file_id, row_label(row))
+                Item::new(row.file_id.clone(), row_label(row))
                     .detail(format!("{} in the queue", row.status))
                     .fix(FixId::DeadQueueRowsRemove),
             ),
@@ -130,21 +132,21 @@ pub(crate) async fn failing_downloads(ctx: &Ctx) -> Finding {
         Err(e) => return Finding::skipped(msg!("Could not read the downloads: {0}", e)),
     };
     // A file queued again is being retried right now
-    let mut seen: HashSet<i64> = match db.queue().claimed().await {
-        Ok(rows) => rows.iter().map(|r| r.file_id).collect(),
+    let mut seen: HashSet<RemoteId> = match db.queue().claimed().await {
+        Ok(rows) => rows.iter().map(|r| r.file_id.clone()).collect(),
         Err(e) => return Finding::skipped(msg!("Could not read the queue: {0}", e)),
     };
     let mut items = Vec::new();
     for row in &failed {
-        seen.insert(row.file_id);
+        seen.insert(row.file_id.clone());
         items.push(
-            Item::new(row.file_id, row_label(row))
+            Item::new(row.file_id.clone(), row_label(row))
                 .detail("failed in the queue")
                 .fix(FixId::FailingDownloadsRequeue),
         );
     }
     for d in failing {
-        if !seen.insert(d.file_id) {
+        if !seen.insert(d.file_id.clone()) {
             continue;
         }
         let detail = if d.status == "failed" {

@@ -39,7 +39,7 @@ async fn queue_file(app: &TestApp, file_id: i64, transfer_id: i64, status: Queue
         .record(
             file_id,
             &DownloadSource {
-                transfer_id: Some(transfer_id),
+                transfer_id: Some(transfer_id.into()),
                 source_type: None,
                 tracker_host: None,
                 is_private: false,
@@ -414,7 +414,7 @@ async fn seed_failed_step(pipeline: &putio_sync_pipeline::Pipeline, key: &str) -
                 category: Some("sonarr".to_string()),
                 source: "arr".to_string(),
                 dir: "/tmp/x".to_string(),
-                transfer_id: Some(9),
+                transfer_id: Some(9.into()),
                 stage: PStage::PostProcessing,
                 state: ItemState::WaitingForOperator,
             },

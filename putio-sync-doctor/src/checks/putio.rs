@@ -108,17 +108,17 @@ pub(crate) async fn transfers(ctx: &Ctx) -> Finding {
     let mut stalled = Vec::new();
     for t in transfers {
         if is_errored(t) {
-            let item = Item::new(t.id, &t.name).fix(FixId::TransfersRetry);
+            let item = Item::new(t.id.clone(), &t.name).fix(FixId::TransfersRetry);
             errored.push(match &t.error_message {
                 Some(msg) if !msg.is_empty() => item.detail(msg.clone()),
                 _ => item,
             });
-        } else if let Some(stall) = ctx.stalls.as_ref().and_then(|s| s.get(t.id)) {
+        } else if let Some(stall) = ctx.stalls.as_ref().and_then(|s| s.get(t.id.clone())) {
             let still = SystemTime::now()
                 .duration_since(stall.since)
                 .unwrap_or_default();
             let detail = format!("no new data for {} ({})", age(still), stall.reason.label());
-            let item = Item::new(t.id, &t.name);
+            let item = Item::new(t.id.clone(), &t.name);
             stalled.push(if t.magnet().is_some() {
                 item.detail(detail).fix(FixId::TransfersReadd)
             } else {
@@ -282,7 +282,7 @@ pub(crate) async fn orphaned_torrents(ctx: &Ctx) -> Finding {
             let stem = &f.name[..f.name.len() - ".torrent".len()];
             !names.contains(&stem.to_lowercase())
         })
-        .map(|f| Item::new(f.id, &f.path).detail(bytes(f.size.max(0) as u64)))
+        .map(|f| Item::new(f.id.clone(), &f.path).detail(bytes(f.size.max(0) as u64)))
         .collect();
     let summary = if items.is_empty() {
         "Every .torrent file belongs to a transfer.".to_string()

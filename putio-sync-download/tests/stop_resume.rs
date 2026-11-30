@@ -218,7 +218,7 @@ async fn pause_stops_a_running_download_and_resume_continues_from_the_partial() 
         .await
         .unwrap();
     let paused_at = Instant::now();
-    manager.stop_files(&[1]).await;
+    manager.stop_files(&[1.into()]).await;
 
     let processed = tokio::time::timeout(Duration::from_secs(5), run)
         .await
@@ -302,7 +302,7 @@ async fn a_stopped_download_frees_its_slot_for_the_next_file() {
         .update_status(1, QueueStatus::Paused)
         .await
         .unwrap();
-    manager.stop_files(&[1]).await;
+    manager.stop_files(&[1.into()]).await;
 
     wait_for(Duration::from_secs(5), "file 2 to start", || {
         requested(&seen, 2)
@@ -313,7 +313,7 @@ async fn a_stopped_download_frees_its_slot_for_the_next_file() {
         .update_status(2, QueueStatus::Paused)
         .await
         .unwrap();
-    manager.stop_files(&[2]).await;
+    manager.stop_files(&[2.into()]).await;
     manager.shutdown_all_workers().await;
     assert_eq!(
         db.queue().get_by_file_id(1).await.unwrap().unwrap().status,

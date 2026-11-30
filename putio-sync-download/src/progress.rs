@@ -1,12 +1,13 @@
 //! Progress tracking for downloads
 
+use putio_sync_client::RemoteId;
 use std::time::{Duration, Instant};
 
 /// Progress update for a download
 #[derive(Debug, Clone)]
 pub struct DownloadProgress {
     /// File ID
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// Filename
     pub filename: String,
     /// Bytes downloaded so far
@@ -23,7 +24,8 @@ pub struct DownloadProgress {
 
 impl DownloadProgress {
     /// Create a new progress tracker
-    pub fn new(file_id: i64, filename: String, total_bytes: u64) -> Self {
+    pub fn new(file_id: impl Into<RemoteId>, filename: String, total_bytes: u64) -> Self {
+        let file_id: RemoteId = file_id.into();
         Self {
             file_id,
             filename,
@@ -111,10 +113,10 @@ pub trait ProgressCallback: Send + Sync {
     fn on_overall_progress(&self, progress: &OverallProgress);
 
     /// Called when a file download starts
-    fn on_file_start(&self, file_id: i64, filename: &str, size: u64);
+    fn on_file_start(&self, file_id: RemoteId, filename: &str, size: u64);
 
     /// Called when a file download completes
-    fn on_file_complete(&self, file_id: i64, filename: &str, success: bool);
+    fn on_file_complete(&self, file_id: RemoteId, filename: &str, success: bool);
 }
 
 /// A progress tracker that calculates speed and ETA

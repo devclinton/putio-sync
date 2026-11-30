@@ -150,7 +150,7 @@ mod tests {
             hash: "abc".into(),
             name: "Show.S01E01".into(),
             category: "sonarr".into(),
-            transfer_id: Some(1),
+            transfer_id: Some(1.into()),
             file_id: None,
             output_name: None,
             total_size: 1000,

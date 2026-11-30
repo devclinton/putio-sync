@@ -96,7 +96,7 @@ async fn seeded_range_totals_and_filters() {
         .record(
             1,
             &DownloadSource {
-                transfer_id: Some(5),
+                transfer_id: Some(5.into()),
                 source_type: Some(SourceType::Torrent),
                 tracker_host: Some("tracker.example.org".into()),
                 is_private: true,

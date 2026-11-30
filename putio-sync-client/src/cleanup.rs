@@ -170,11 +170,11 @@ struct Walk {
 }
 
 impl Walk {
-    fn node(&self, parent_path: &str, entry: &FileEntry) -> Node {
+    fn node(&self, parent_path: &str, id: i64, entry: &FileEntry) -> Node {
         let path = format!("{}/{}", parent_path, entry.name);
         let age = entry.created_at.as_deref().and_then(|c| age(c, self.now));
         let user = self.keep.as_ref().and_then(|k| k.reason(&path[1..]));
-        let keep = if self.protected.contains(&entry.id) {
+        let keep = if self.protected.contains(&id) {
             Some(Keep::Protected)
         } else if let Some(reason) = user {
             Some(Keep::User(reason))
@@ -185,7 +185,7 @@ impl Walk {
             }
         };
         Node {
-            id: entry.id,
+            id,
             path,
             age_hours: age.map_or(0, |a| a.as_secs() / 3600),
             keep,
@@ -225,7 +225,7 @@ impl PutioApiClient {
                 .transfers
                 .iter()
                 .filter(|t| !FINISHED_TRANSFER_STATUSES.contains(&t.status.as_str()))
-                .map(|t| t.save_parent_id),
+                .filter_map(|t| t.save_parent_id.number()),
         );
 
         let root = self.list_files(0).await?;
@@ -307,7 +307,12 @@ impl PutioApiClient {
                     empty = false;
                     continue;
                 }
-                let child = walk.node(&node.path, entry);
+                // Not one of Put.io's ids: kept, and not descended into
+                let Some(id) = entry.id.number() else {
+                    empty = false;
+                    continue;
+                };
+                let child = walk.node(&node.path, id, entry);
                 match self.visit(&mut *walk, child, depth + 1).await {
                     Some(subtree) => deletable.push(subtree),
                     None => empty = false,

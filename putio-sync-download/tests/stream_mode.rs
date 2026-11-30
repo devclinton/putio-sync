@@ -264,7 +264,7 @@ async fn the_arr_and_an_explicit_queue_download_anyway() {
         .files
         .iter()
         .filter(|f| f.decision == TreeDecision::Queued)
-        .map(|f| f.file_id)
+        .map(|f| f.file_id.clone())
         .collect();
     assert_eq!(movies, [11, 12, 16]);
     // "Download" on the Put.io page

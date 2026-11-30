@@ -146,11 +146,11 @@ async fn events_for(rx: &mut broadcast::Receiver<Arc<Event>>, file_id: i64) -> V
                 return;
             };
             let (id, last) = match &event.payload {
-                Payload::VerifyPassed(e) => (e.file_id, false),
-                Payload::VerifyFailed(e) => (e.file_id, false),
-                Payload::VerifyRedownload(e) => (e.file_id, false),
-                Payload::DownloadFinished(e) => (e.file_id, true),
-                Payload::DownloadFailed(e) => (e.file_id, true),
+                Payload::VerifyPassed(e) => (e.file_id.clone(), false),
+                Payload::VerifyFailed(e) => (e.file_id.clone(), false),
+                Payload::VerifyRedownload(e) => (e.file_id.clone(), false),
+                Payload::DownloadFinished(e) => (e.file_id.clone(), true),
+                Payload::DownloadFailed(e) => (e.file_id.clone(), true),
                 _ => continue,
             };
             if id == file_id {

@@ -18,6 +18,7 @@ use axum::{
     Json, Router,
 };
 use putio_sync_client::require_putio;
+use putio_sync_client::RemoteId;
 
 // Re-export AppState from parent
 pub use crate::AppState;
@@ -52,9 +53,9 @@ const SEARCH_LIMIT: u32 = 50;
 /// One put.io match for the command palette
 #[derive(Debug, serde::Serialize)]
 struct PutioHit {
-    id: i64,
+    id: RemoteId,
     name: String,
-    parent_id: i64,
+    parent_id: RemoteId,
     is_folder: bool,
     size: u64,
 }
@@ -80,7 +81,7 @@ async fn search(
         .into_iter()
         .map(|f| PutioHit {
             id: f.id,
-            parent_id: f.parent_id.unwrap_or(0),
+            parent_id: f.parent_id.unwrap_or_default(),
             is_folder: f.is_folder,
             size: u64::try_from(f.size).unwrap_or(0),
             name: f.name,
@@ -94,7 +95,7 @@ async fn search(
 /// GET /putio/files/:id
 async fn get_file(
     State(state): State<AppState>,
-    Path(file_id): Path<i64>,
+    Path(file_id): Path<RemoteId>,
 ) -> Result<Json<FileResponse>, ApiError> {
     files::get_file(&state.client, file_id).await.map(Json)
 }
@@ -107,9 +108,12 @@ async fn get_file(
 /// Without a database (dev mode) there is no queue to check.
 async fn delete_file(
     State(state): State<AppState>,
-    Path(file_id): Path<i64>,
+    Path(file_id): Path<RemoteId>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    if !queued_names(&state, &[file_id]).await?.is_empty() {
+    if !queued_names(&state, std::slice::from_ref(&file_id))
+        .await?
+        .is_empty()
+    {
         return Err(
             ApiError::Conflict("File is queued or downloading".to_string())
                 .with_details("Skip or cancel it first"),
@@ -154,12 +158,12 @@ async fn delete_many(
 
 /// Names of the files among `file_ids` the queue still needs: pending, downloading or
 /// paused (R11). Without a database (dev mode) there is no queue to check.
-async fn queued_names(state: &AppState, file_ids: &[i64]) -> Result<Vec<String>, ApiError> {
+async fn queued_names(state: &AppState, file_ids: &[RemoteId]) -> Result<Vec<String>, ApiError> {
     let Some(db) = &state.database else {
         return Ok(Vec::new());
     };
     let mut names = Vec::new();
-    for &file_id in file_ids {
+    for file_id in file_ids {
         let row =
             db.queue().get_by_file_id(file_id).await.map_err(|e| {
                 ApiError::InternalError(format!("Failed to check the queue: {}", e))
@@ -176,10 +180,10 @@ async fn queued_names(state: &AppState, file_ids: &[i64]) -> Result<Vec<String>,
 /// GET /putio/files/:id/download
 async fn get_download_url(
     State(state): State<AppState>,
-    Path(file_id): Path<i64>,
+    Path(file_id): Path<RemoteId>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     // Return the Put.io download URL (from the shared client, so it follows its base URL)
-    let url = state.client.download_link(file_id.into()).await?;
+    let url = state.client.download_link(file_id.clone()).await?;
     Ok(Json(serde_json::json!({
         "download_url": url,
         "file_id": file_id

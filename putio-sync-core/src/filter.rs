@@ -258,11 +258,11 @@ mod tests {
         extension: Option<&str>,
     ) -> FileEntry {
         FileEntry {
-            id: 1,
+            id: 1.into(),
             name: name.to_string(),
             size,
             file_type: file_type.to_string(),
-            parent_id: Some(0),
+            parent_id: Some(0.into()),
             content_type: None,
             created_at: Some("2025-11-01T10:00:00Z".to_string()),
             first_accessed_at: None,

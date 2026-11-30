@@ -9,6 +9,7 @@
 use crate::manager::DownloadConfig;
 use futures_util::future::BoxFuture;
 use putio_sync_client::PutioApiClient;
+use putio_sync_client::RemoteId;
 use putio_sync_db::Database;
 use putio_sync_telemetry::{self as telemetry, Mp4Request};
 use std::sync::Arc;
@@ -20,7 +21,7 @@ pub const STEPS_PER_PASS: usize = 20;
 /// A file stream mode keeps on Put.io
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArrivedFile {
-    pub file_id: i64,
+    pub file_id: RemoteId,
     pub name: String,
     /// Put.io folder path relative to the synced root
     pub folder: String,
@@ -75,23 +76,23 @@ pub async fn run_pending(db: &Database, steps: &[Arc<dyn ArrivedStep>], limit: u
             }
             let Some(step) = steps.iter().find(|s| s.name() == name) else {
                 // A step no longer registered or turned off: drop it
-                debug!(file_id = file.file_id, step = %name, "Step not registered; dropped");
-                if let Err(e) = repo.finish_step(file.file_id, name).await {
-                    warn!(file_id = file.file_id, error = %e, "Failed to update streamed file");
+                debug!(file_id = file.file_id.log(), step = %name, "Step not registered; dropped");
+                if let Err(e) = repo.finish_step(file.file_id.clone(), name).await {
+                    warn!(file_id = file.file_id.log(), error = %e, "Failed to update streamed file");
                 }
                 continue;
             };
             ran += 1;
             match step.run(&file).await {
                 StepResult::Done => {
-                    if let Err(e) = repo.finish_step(file.file_id, name).await {
-                        warn!(file_id = file.file_id, error = %e, "Failed to update streamed file");
+                    if let Err(e) = repo.finish_step(file.file_id.clone(), name).await {
+                        warn!(file_id = file.file_id.log(), error = %e, "Failed to update streamed file");
                     }
                 }
                 StepResult::Retry(reason) => {
-                    warn!(file_id = file.file_id, step = %name, reason = %reason, "Step failed; retried next sync");
-                    if let Err(e) = repo.retry_step(file.file_id, &reason).await {
-                        warn!(file_id = file.file_id, error = %e, "Failed to update streamed file");
+                    warn!(file_id = file.file_id.log(), step = %name, reason = %reason, "Step failed; retried next sync");
+                    if let Err(e) = repo.retry_step(file.file_id.clone(), &reason).await {
+                        warn!(file_id = file.file_id.log(), error = %e, "Failed to update streamed file");
                     }
                     continue 'files;
                 }
@@ -129,7 +130,11 @@ impl Mp4Step {
         if !Self::wants(&file.name) {
             return StepResult::Done;
         }
-        let status = match self.client.mp4_status(file.file_id).await {
+        // MP4 versions are Put.io's own: a file of another provider has none to ask for
+        let Some(id) = file.file_id.number() else {
+            return StepResult::Done;
+        };
+        let status = match self.client.mp4_status(id).await {
             Ok(status) => status,
             Err(e) if e.is_not_found() => return gone(file),
             Err(e) => {
@@ -139,13 +144,13 @@ impl Mp4Step {
         };
         if status.is_ready() || status.in_progress() {
             telemetry::sync::stream_mp4_request(Mp4Request::Ready);
-            debug!(file_id = file.file_id, status = %status.status, "MP4 version exists or is on its way");
+            debug!(file_id = file.file_id.log(), status = %status.status, "MP4 version exists or is on its way");
             return StepResult::Done;
         }
-        match self.client.request_mp4(file.file_id).await {
+        match self.client.request_mp4(id).await {
             Ok(()) => {
                 telemetry::sync::stream_mp4_request(Mp4Request::Requested);
-                info!(file_id = file.file_id, name = %file.name, "Asked Put.io for an MP4 version");
+                info!(file_id = file.file_id.log(), name = %file.name, "Asked Put.io for an MP4 version");
                 StepResult::Done
             }
             Err(e) if e.is_not_found() => gone(file),
@@ -159,7 +164,7 @@ impl Mp4Step {
 
 fn gone(file: &ArrivedFile) -> StepResult {
     telemetry::sync::stream_mp4_request(Mp4Request::Gone);
-    info!(file_id = file.file_id, name = %file.name, "File gone from Put.io; no MP4 version asked for");
+    info!(file_id = file.file_id.log(), name = %file.name, "File gone from Put.io; no MP4 version asked for");
     StepResult::Done
 }
 

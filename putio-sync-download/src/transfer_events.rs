@@ -4,6 +4,7 @@
 //! of the latest list is stored in `daemon_flags`, so a restart does not send the events
 //! again; with no stored map the first list is the baseline and sends nothing.
 
+use putio_sync_client::RemoteId;
 use std::collections::BTreeMap;
 
 /// How far a transfer has got, as far as events go
@@ -57,14 +58,14 @@ pub enum TransferChange {
 #[derive(Debug, Default)]
 pub struct TransferEvents {
     /// `None` until a first list (or a stored map) sets the baseline
-    seen: Option<BTreeMap<i64, TransferClass>>,
+    seen: Option<BTreeMap<RemoteId, TransferClass>>,
 }
 
 impl TransferEvents {
     /// The tracker from the stored map; `None` or unreadable text means no baseline yet
     pub fn from_stored(stored: Option<&str>) -> TransferEvents {
         let seen = stored
-            .and_then(|text| serde_json::from_str::<BTreeMap<i64, String>>(text).ok())
+            .and_then(|text| serde_json::from_str::<BTreeMap<RemoteId, String>>(text).ok())
             .map(|map| {
                 map.into_iter()
                     .filter_map(|(id, code)| Some((id, TransferClass::from_code(&code)?)))
@@ -75,19 +76,22 @@ impl TransferEvents {
 
     /// The map to store
     pub fn to_stored(&self) -> String {
-        let map: BTreeMap<i64, String> = self
+        let map: BTreeMap<RemoteId, String> = self
             .seen
             .iter()
             .flatten()
-            .map(|(id, class)| (*id, class.code().to_string()))
+            .map(|(id, class)| (id.clone(), class.code().to_string()))
             .collect();
         serde_json::to_string(&map).unwrap_or_else(|_| "{}".to_string())
     }
 
     /// Take a fresh list of (transfer id, class): the events due, in list order, and
     /// whether the stored map changed. Transfers gone from the list are forgotten.
-    pub fn observe(&mut self, list: &[(i64, TransferClass)]) -> (Vec<(i64, TransferChange)>, bool) {
-        let latest: BTreeMap<i64, TransferClass> = list.iter().copied().collect();
+    pub fn observe(
+        &mut self,
+        list: &[(RemoteId, TransferClass)],
+    ) -> (Vec<(RemoteId, TransferChange)>, bool) {
+        let latest: BTreeMap<RemoteId, TransferClass> = list.iter().cloned().collect();
         let Some(seen) = self.seen.as_ref() else {
             self.seen = Some(latest);
             return (Vec::new(), true);
@@ -96,19 +100,21 @@ impl TransferEvents {
         for (id, class) in list {
             match (seen.get(id), class) {
                 (None, class) => {
-                    changes.push((*id, TransferChange::Added));
+                    changes.push((id.clone(), TransferChange::Added));
                     match class {
-                        TransferClass::Finished => changes.push((*id, TransferChange::Finished)),
-                        TransferClass::Failed => changes.push((*id, TransferChange::Failed)),
+                        TransferClass::Finished => {
+                            changes.push((id.clone(), TransferChange::Finished))
+                        }
+                        TransferClass::Failed => changes.push((id.clone(), TransferChange::Failed)),
                         TransferClass::Active => {}
                     }
                 }
                 (Some(TransferClass::Active), TransferClass::Finished)
                 | (Some(TransferClass::Failed), TransferClass::Finished) => {
-                    changes.push((*id, TransferChange::Finished))
+                    changes.push((id.clone(), TransferChange::Finished))
                 }
                 (Some(TransferClass::Active), TransferClass::Failed) => {
-                    changes.push((*id, TransferChange::Failed))
+                    changes.push((id.clone(), TransferChange::Failed))
                 }
                 _ => {}
             }
@@ -159,45 +165,60 @@ mod tests {
     #[test]
     fn the_first_list_without_a_stored_map_is_the_baseline() {
         let mut t = TransferEvents::from_stored(None);
-        let (changes, changed) = t.observe(&[(1, Active), (2, Done)]);
+        let (changes, changed) = t.observe(&[(1.into(), Active), (2.into(), Done)]);
         assert!(changes.is_empty());
         assert!(changed);
-        assert_eq!(t.observe(&[(1, Active), (2, Done)]), (vec![], false));
+        assert_eq!(
+            t.observe(&[(1.into(), Active), (2.into(), Done)]),
+            (vec![], false)
+        );
     }
 
     #[test]
     fn transitions_send_their_events() {
         let mut t = TransferEvents::from_stored(Some("{}"));
-        assert_eq!(t.observe(&[(1, Active)]), (vec![(1, Added)], true));
-        assert_eq!(t.observe(&[(1, Done)]), (vec![(1, Finished)], true));
         assert_eq!(
-            t.observe(&[(1, Done), (2, Err)]),
-            (vec![(2, Added), (2, Failed)], true)
+            t.observe(&[(1.into(), Active)]),
+            (vec![(1.into(), Added)], true)
+        );
+        assert_eq!(
+            t.observe(&[(1.into(), Done)]),
+            (vec![(1.into(), Finished)], true)
+        );
+        assert_eq!(
+            t.observe(&[(1.into(), Done), (2.into(), Err)]),
+            (vec![(2.into(), Added), (2.into(), Failed)], true)
         );
         // A failed transfer that is retried and finishes
-        assert_eq!(t.observe(&[(1, Done), (2, Active)]), (vec![], true));
         assert_eq!(
-            t.observe(&[(1, Done), (2, Done)]),
-            (vec![(2, Finished)], true)
+            t.observe(&[(1.into(), Done), (2.into(), Active)]),
+            (vec![], true)
+        );
+        assert_eq!(
+            t.observe(&[(1.into(), Done), (2.into(), Done)]),
+            (vec![(2.into(), Finished)], true)
         );
         let mut u = TransferEvents::from_stored(Some(r#"{"3":"x"}"#));
-        assert_eq!(u.observe(&[(3, Done)]), (vec![(3, Finished)], true));
         assert_eq!(
-            u.observe(&[(4, Done)]),
-            (vec![(4, Added), (4, Finished)], true)
+            u.observe(&[(3.into(), Done)]),
+            (vec![(3.into(), Finished)], true)
+        );
+        assert_eq!(
+            u.observe(&[(4.into(), Done)]),
+            (vec![(4.into(), Added), (4.into(), Finished)], true)
         );
         // A finished one never fails or comes back as added
-        assert_eq!(u.observe(&[(4, Err)]), (vec![], true));
+        assert_eq!(u.observe(&[(4.into(), Err)]), (vec![], true));
     }
 
     #[test]
     fn the_stored_map_round_trips_and_forgets_removed_transfers() {
         let mut t = TransferEvents::from_stored(Some("{}"));
-        t.observe(&[(1, Active), (2, Done), (3, Err)]);
+        t.observe(&[(1.into(), Active), (2.into(), Done), (3.into(), Err)]);
         let stored = t.to_stored();
         assert_eq!(stored, r#"{"1":"a","2":"f","3":"x"}"#);
         let mut again = TransferEvents::from_stored(Some(&stored));
-        assert_eq!(again.observe(&[(2, Done)]), (vec![], true));
+        assert_eq!(again.observe(&[(2.into(), Done)]), (vec![], true));
         assert_eq!(again.to_stored(), r#"{"2":"f"}"#);
         assert!(TransferEvents::from_stored(Some("not json")).seen.is_none());
     }

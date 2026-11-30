@@ -2,6 +2,7 @@
 
 use super::error::{tracked, DbResult};
 use super::models::{Download, DownloadStatus};
+use putio_sync_client::RemoteId;
 use putio_sync_telemetry::DbOp;
 use sqlx::SqlitePool;
 use tracing::debug;
@@ -28,12 +29,13 @@ impl<'a> DownloadRepository<'a> {
     /// * `status` - Download status
     pub async fn insert(
         &self,
-        file_id: i64,
+        file_id: impl Into<RemoteId>,
         filename: &str,
         file_size: i64,
         local_path: &str,
         status: DownloadStatus,
     ) -> DbResult<i64> {
+        let file_id: RemoteId = file_id.into();
         debug!(
             "Inserting download: file_id={}, filename={}, size={}",
             file_id, filename, file_size
@@ -45,7 +47,7 @@ impl<'a> DownloadRepository<'a> {
             VALUES (?, ?, ?, ?, ?)
             "#,
         )
-        .bind(file_id)
+        .bind(&file_id)
         .bind(filename)
         .bind(file_size)
         .bind(local_path)
@@ -60,13 +62,14 @@ impl<'a> DownloadRepository<'a> {
     /// Insert a new download record with retry count
     pub async fn insert_with_retry_count(
         &self,
-        file_id: i64,
+        file_id: impl Into<RemoteId>,
         filename: &str,
         file_size: i64,
         local_path: &str,
         status: DownloadStatus,
         retry_count: i64,
     ) -> DbResult<i64> {
+        let file_id: RemoteId = file_id.into();
         debug!(
             "Inserting download: file_id={}, filename={}, size={}, retries={}",
             file_id, filename, file_size, retry_count
@@ -78,7 +81,7 @@ impl<'a> DownloadRepository<'a> {
             VALUES (?, ?, ?, ?, ?, ?)
             "#,
         )
-        .bind(file_id)
+        .bind(&file_id)
         .bind(filename)
         .bind(file_size)
         .bind(local_path)
@@ -92,10 +95,15 @@ impl<'a> DownloadRepository<'a> {
     }
 
     /// Point a file's downloads at a new path (feature 038: a staged item moved into place)
-    pub async fn set_local_path(&self, file_id: i64, local_path: &str) -> DbResult<()> {
+    pub async fn set_local_path(
+        &self,
+        file_id: impl Into<RemoteId>,
+        local_path: &str,
+    ) -> DbResult<()> {
+        let file_id: RemoteId = file_id.into();
         sqlx::query("UPDATE downloads SET local_path = ? WHERE file_id = ?")
             .bind(local_path)
-            .bind(file_id)
+            .bind(&file_id)
             .execute(self.pool)
             .await
             .map_err(tracked(DbOp::History, "Failed to move a download's path"))?;
@@ -103,7 +111,11 @@ impl<'a> DownloadRepository<'a> {
     }
 
     /// Find a download by file ID only
-    pub async fn find_by_file_id(&self, file_id: i64) -> DbResult<Option<Download>> {
+    pub async fn find_by_file_id(
+        &self,
+        file_id: impl Into<RemoteId>,
+    ) -> DbResult<Option<Download>> {
+        let file_id: RemoteId = file_id.into();
         let download = sqlx::query_as::<_, Download>(
             r#"
             SELECT * FROM downloads
@@ -112,7 +124,7 @@ impl<'a> DownloadRepository<'a> {
             LIMIT 1
             "#,
         )
-        .bind(file_id)
+        .bind(&file_id)
         .fetch_optional(self.pool)
         .await
         .map_err(tracked(DbOp::History, "Failed to find download"))?;
@@ -135,17 +147,18 @@ impl<'a> DownloadRepository<'a> {
     /// Find a download by file ID, filename, and size
     pub async fn find_by_file(
         &self,
-        file_id: i64,
+        file_id: impl Into<RemoteId>,
         filename: &str,
         file_size: i64,
     ) -> DbResult<Option<Download>> {
+        let file_id: RemoteId = file_id.into();
         let download = sqlx::query_as::<_, Download>(
             r#"
             SELECT * FROM downloads
             WHERE file_id = ? AND filename = ? AND file_size = ?
             "#,
         )
-        .bind(file_id)
+        .bind(&file_id)
         .bind(filename)
         .bind(file_size)
         .fetch_optional(self.pool)
@@ -226,8 +239,8 @@ impl<'a> DownloadRepository<'a> {
 
     /// `(file_id, file_size, local_path)` of every completed download, the storage
     /// planner's record of what is safely on disk (feature 033)
-    pub async fn completed(&self) -> DbResult<Vec<(i64, i64, String)>> {
-        sqlx::query_as::<_, (i64, i64, String)>(
+    pub async fn completed(&self) -> DbResult<Vec<(RemoteId, i64, String)>> {
+        sqlx::query_as::<_, (RemoteId, i64, String)>(
             "SELECT file_id, file_size, local_path FROM downloads WHERE status = 'completed' ORDER BY id",
         )
         .fetch_all(self.pool)
@@ -254,13 +267,14 @@ impl<'a> DownloadRepository<'a> {
     }
 
     /// A verify run found the file matching (feature 034)
-    pub async fn touch_verified(&self, file_id: i64, method: &str) -> DbResult<()> {
+    pub async fn touch_verified(&self, file_id: impl Into<RemoteId>, method: &str) -> DbResult<()> {
+        let file_id: RemoteId = file_id.into();
         sqlx::query(
             "UPDATE downloads SET verify = ?, verified_at = CURRENT_TIMESTAMP \
              WHERE file_id = ? AND status = 'completed'",
         )
         .bind(method)
-        .bind(file_id)
+        .bind(&file_id)
         .execute(self.pool)
         .await
         .map_err(tracked(DbOp::History, "Failed to set download verified_at"))?;
@@ -320,7 +334,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             repo.completed().await.unwrap(),
-            vec![(1, 10, "/d/a.mkv".to_string())]
+            vec![(1.into(), 10, "/d/a.mkv".to_string())]
         );
     }
 

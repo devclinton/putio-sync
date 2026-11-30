@@ -1,5 +1,6 @@
 //! Database models for SQLite storage
 
+use putio_sync_client::RemoteId;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 
@@ -52,7 +53,7 @@ pub struct QueueItem {
     /// Primary key
     pub id: i64,
     /// Put.io file ID
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// Original filename
     pub filename: String,
     /// File size in bytes
@@ -127,7 +128,7 @@ pub struct Download {
     /// Primary key
     pub id: i64,
     /// Put.io file ID
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// Original filename
     pub filename: String,
     /// File size in bytes
@@ -195,7 +196,7 @@ pub struct DownloadHistory {
     /// Primary key
     pub id: i64,
     /// Put.io file ID
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// Original filename
     pub filename: String,
     /// File size in bytes
@@ -351,7 +352,7 @@ impl std::str::FromStr for Origin {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DownloadSource {
     /// The Put.io transfer the file was matched to
-    pub transfer_id: Option<i64>,
+    pub transfer_id: Option<RemoteId>,
     /// The transfer's kind; `None` when no transfer matched
     pub source_type: Option<SourceType>,
     /// The tracker's host name, lower case

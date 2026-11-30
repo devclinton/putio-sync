@@ -13,6 +13,7 @@ use crate::arrived::{ArrivedFile, ArrivedStep, StepResult};
 use crate::error::DownloadResult;
 use crate::manager::{hook_file, DownloadConfig, DownloadManager};
 use futures_util::future::BoxFuture;
+use putio_sync_client::RemoteId;
 use putio_sync_client::{require_putio, ClientResult, Provider, PutioApiClient};
 use putio_sync_core::config::SyncMode;
 use putio_sync_core::organise::{
@@ -37,7 +38,7 @@ const SCAN_LIMIT: i64 = 10_000;
 /// What happened to one id of a batch
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct MoveOutcome {
-    pub file_id: i64,
+    pub file_id: RemoteId,
     /// `applied`, `undone`, `dismissed`, `failed`, `missing` (no such move) or `skipped`
     /// (not in a state the action takes)
     pub status: &'static str,
@@ -45,8 +46,19 @@ pub struct MoveOutcome {
     pub error: Option<String>,
 }
 
+/// Moves and renames are Put.io's own calls: the number of a Put.io id, or why not
+fn putio_id(id: &RemoteId) -> Result<i64, String> {
+    id.putio().map_err(|e| e.to_string())
+}
+
+/// The folder a Put.io file is in; the root when it names none
+fn parent_of(file: &putio_sync_client::FileEntry) -> Result<i64, String> {
+    file.parent_id.as_ref().map_or(Ok(0), putio_id)
+}
+
 impl MoveOutcome {
-    fn new(file_id: i64, status: &'static str) -> Self {
+    fn new(file_id: impl Into<RemoteId>, status: &'static str) -> Self {
+        let file_id: RemoteId = file_id.into();
         Self {
             file_id,
             status,
@@ -54,7 +66,8 @@ impl MoveOutcome {
         }
     }
 
-    fn failed(file_id: i64, error: String) -> Self {
+    fn failed(file_id: impl Into<RemoteId>, error: String) -> Self {
+        let file_id: RemoteId = file_id.into();
         Self {
             file_id,
             status: "failed",
@@ -165,7 +178,7 @@ impl Organiser {
         let repo = self.db.organise_moves();
         let recorded = repo
             .plan(&NewMove {
-                file_id: file.file_id,
+                file_id: file.file_id.clone(),
                 kind: kind.as_str().to_string(),
                 from_folder: file.folder.clone(),
                 from_name: file.name.clone(),
@@ -178,15 +191,15 @@ impl Organiser {
             return Ok(None);
         }
         count(kind, OrganiseResult::Planned);
-        info!(file_id = file.file_id, from = %file.name, to = %join_folder(&[&folder, &name]), by_plugin, "Planned a move on Put.io");
-        Ok(repo.get(file.file_id).await?)
+        info!(file_id = file.file_id.log(), from = %file.name, to = %join_folder(&[&folder, &name]), by_plugin, "Planned a move on Put.io");
+        Ok(repo.get(file.file_id.clone()).await?)
     }
 
     /// The plugins' folder and name for `file`, as a stream-mode file
     async fn ask_plugins(&self, file: &ArrivedFile) -> Option<(Option<String>, Option<String>)> {
         let manager = self.manager.upgrade()?;
         let asked = hook_file(
-            file.file_id,
+            file.file_id.clone(),
             &file.name,
             file.size.max(0) as u64,
             &file.folder,
@@ -227,13 +240,13 @@ impl Organiser {
     }
 
     /// Make planned, failed or undone moves
-    pub async fn apply(&self, file_ids: &[i64]) -> Vec<MoveOutcome> {
+    pub async fn apply(&self, file_ids: &[RemoteId]) -> Vec<MoveOutcome> {
         let _busy = self.busy.lock().await;
         let config = self.download_config().await;
         let mut folders = HashMap::new();
         let mut outcomes = Vec::new();
-        for &id in file_ids.iter().take(MAX_BATCH) {
-            outcomes.push(match self.db.organise_moves().get(id).await {
+        for id in file_ids.iter().take(MAX_BATCH) {
+            outcomes.push(match self.db.organise_moves().get(id.clone()).await {
                 Ok(Some(m)) if m.status == MoveStatus::Applied => MoveOutcome::new(id, "skipped"),
                 Ok(Some(m)) => match self.apply_one(&m, config.as_ref(), &mut folders).await {
                     Ok(()) => MoveOutcome::new(id, "applied"),
@@ -247,11 +260,11 @@ impl Organiser {
     }
 
     /// Put applied moves back
-    pub async fn undo(&self, file_ids: &[i64]) -> Vec<MoveOutcome> {
+    pub async fn undo(&self, file_ids: &[RemoteId]) -> Vec<MoveOutcome> {
         let _busy = self.busy.lock().await;
         let mut outcomes = Vec::new();
-        for &id in file_ids.iter().take(MAX_BATCH) {
-            outcomes.push(match self.db.organise_moves().get(id).await {
+        for id in file_ids.iter().take(MAX_BATCH) {
+            outcomes.push(match self.db.organise_moves().get(id.clone()).await {
                 Ok(Some(m)) if m.status == MoveStatus::Applied => match self.undo_one(&m).await {
                     Ok(()) => MoveOutcome::new(id, "undone"),
                     Err(message) => MoveOutcome::failed(id, message),
@@ -265,14 +278,14 @@ impl Organiser {
     }
 
     /// Forget moves that are not applied; an applied move is undone first
-    pub async fn dismiss(&self, file_ids: &[i64]) -> Vec<MoveOutcome> {
+    pub async fn dismiss(&self, file_ids: &[RemoteId]) -> Vec<MoveOutcome> {
         let _busy = self.busy.lock().await;
         let repo = self.db.organise_moves();
         let mut outcomes = Vec::new();
-        for &id in file_ids.iter().take(MAX_BATCH) {
-            outcomes.push(match repo.get(id).await {
+        for id in file_ids.iter().take(MAX_BATCH) {
+            outcomes.push(match repo.get(id.clone()).await {
                 Ok(Some(m)) if m.status == MoveStatus::Applied => MoveOutcome::new(id, "skipped"),
-                Ok(Some(_)) => match repo.remove(&[id]).await {
+                Ok(Some(_)) => match repo.remove(std::slice::from_ref(id)).await {
                     Ok(_) => MoveOutcome::new(id, "dismissed"),
                     Err(e) => MoveOutcome::failed(id, e.to_string()),
                 },
@@ -303,18 +316,18 @@ impl Organiser {
         let repo = self.db.organise_moves();
         match &result {
             Ok((name, parent)) => {
-                if let Err(e) = repo.applied(m.file_id, name, *parent).await {
-                    warn!(file_id = m.file_id, error = %e, "Failed to record an applied move");
+                if let Err(e) = repo.applied(m.file_id.clone(), name, *parent).await {
+                    warn!(file_id = m.file_id.log(), error = %e, "Failed to record an applied move");
                 }
                 count(kind, OrganiseResult::Applied);
-                info!(file_id = m.file_id, to = %join_folder(&[&m.to_folder, &m.to_name]), "Moved on Put.io");
+                info!(file_id = m.file_id.log(), to = %join_folder(&[&m.to_folder, &m.to_name]), "Moved on Put.io");
             }
             Err(f) => {
-                if let Err(e) = repo.failed(m.file_id, f.message()).await {
-                    warn!(file_id = m.file_id, error = %e, "Failed to record a failed move");
+                if let Err(e) = repo.failed(m.file_id.clone(), f.message()).await {
+                    warn!(file_id = m.file_id.log(), error = %e, "Failed to record a failed move");
                 }
                 count(kind, OrganiseResult::Failed);
-                warn!(file_id = m.file_id, error = %f.message(), "Move on Put.io failed");
+                warn!(file_id = m.file_id.log(), error = %f.message(), "Move on Put.io failed");
             }
         }
         result.map(|_| ())
@@ -339,31 +352,32 @@ impl Organiser {
             }
             None => return Err(Failure::Transient("the sync is not running".to_string())),
         }
-        let file = match self.client.file(m.file_id.into()).await {
+        let file = match self.client.file(m.file_id.clone()).await {
             Ok(file) => file,
             Err(e) if e.is_not_found() => {
                 return Err(Failure::Refused("no longer on Put.io".to_string()))
             }
             Err(e) => return Err(Failure::Transient(e.to_string())),
         };
-        let from_parent = file.parent_id.unwrap_or(0);
+        let file_id = putio_id(&m.file_id).map_err(Failure::Refused)?;
+        let from_parent = parent_of(&file).map_err(Failure::Refused)?;
         let to_parent = self.ensure_folder(&m.to_folder, folders).await?;
         if from_parent == to_parent && file.name == m.to_name {
             return Ok((file.name, from_parent));
         }
-        self.check_free(to_parent, &m.to_name, m.file_id).await?;
+        self.check_free(to_parent, &m.to_name, &m.file_id).await?;
         let renamed = file.name != m.to_name;
         if renamed {
             putio
-                .rename_file(m.file_id, &m.to_name)
+                .rename_file(file_id, &m.to_name)
                 .await
                 .map_err(|e| Failure::Transient(format!("rename: {e}")))?;
         }
         if from_parent != to_parent {
-            if let Err(e) = putio.move_files(&[m.file_id], to_parent).await {
+            if let Err(e) = putio.move_files(&[file_id], to_parent).await {
                 if renamed {
-                    if let Err(back) = putio.rename_file(m.file_id, &file.name).await {
-                        warn!(file_id = m.file_id, error = %back, "Could not take a rename back");
+                    if let Err(back) = putio.rename_file(file_id, &file.name).await {
+                        warn!(file_id = m.file_id.log(), error = %back, "Could not take a rename back");
                     }
                 }
                 return Err(Failure::Transient(format!("move: {e}")));
@@ -379,19 +393,19 @@ impl Organiser {
         let result = self.unmake_move(m).await;
         match &result {
             Ok(()) => {
-                if let Err(e) = repo.undone(m.file_id).await {
-                    warn!(file_id = m.file_id, error = %e, "Failed to record an undone move");
+                if let Err(e) = repo.undone(m.file_id.clone()).await {
+                    warn!(file_id = m.file_id.log(), error = %e, "Failed to record an undone move");
                 }
                 count(kind, OrganiseResult::Undone);
-                info!(file_id = m.file_id, to = %join_folder(&[&m.from_folder, &m.from_name]), "Move undone on Put.io");
+                info!(file_id = m.file_id.log(), to = %join_folder(&[&m.from_folder, &m.from_name]), "Move undone on Put.io");
             }
             Err(message) => {
                 // The file stays where the move put it
-                if let Err(e) = repo.note(m.file_id, message).await {
-                    warn!(file_id = m.file_id, error = %e, "Failed to record an undo error");
+                if let Err(e) = repo.note(m.file_id.clone(), message).await {
+                    warn!(file_id = m.file_id.log(), error = %e, "Failed to record an undo error");
                 }
                 count(kind, OrganiseResult::Failed);
-                warn!(file_id = m.file_id, error = %message, "Undo on Put.io failed");
+                warn!(file_id = m.file_id.log(), error = %message, "Undo on Put.io failed");
             }
         }
         result
@@ -414,27 +428,28 @@ impl Organiser {
                 Err(e) => return Err(e.to_string()),
             }
         }
-        let file = match self.client.file(m.file_id.into()).await {
+        let file = match self.client.file(m.file_id.clone()).await {
             Ok(file) => file,
             Err(e) if e.is_not_found() => return Err("no longer on Put.io".to_string()),
             Err(e) => return Err(e.to_string()),
         };
-        self.check_free(parent, &m.from_name, m.file_id)
+        let file_id = putio_id(&m.file_id)?;
+        self.check_free(parent, &m.from_name, &m.file_id)
             .await
             .map_err(|f| f.message().to_string())?;
-        let moved = file.parent_id.unwrap_or(0) != parent;
+        let moved = parent_of(&file)? != parent;
         if moved {
             putio
-                .move_files(&[m.file_id], parent)
+                .move_files(&[file_id], parent)
                 .await
                 .map_err(|e| format!("move: {e}"))?;
         }
         if file.name != m.from_name {
-            if let Err(e) = putio.rename_file(m.file_id, &m.from_name).await {
+            if let Err(e) = putio.rename_file(file_id, &m.from_name).await {
                 if moved {
-                    let to = file.parent_id.unwrap_or(0);
-                    if let Err(back) = putio.move_files(&[m.file_id], to).await {
-                        warn!(file_id = m.file_id, error = %back, "Could not take a move back");
+                    let to = parent_of(&file).unwrap_or(0);
+                    if let Err(back) = putio.move_files(&[file_id], to).await {
+                        warn!(file_id = m.file_id.log(), error = %back, "Could not take a move back");
                     }
                 }
                 return Err(format!("rename: {e}"));
@@ -464,7 +479,7 @@ impl Organiser {
                 .await
                 .map_err(|e| Failure::Transient(format!("list \"{so_far}\": {e}")))?;
             parent = match listing.files.iter().find(|f| f.name == part) {
-                Some(f) if f.is_folder => f.id,
+                Some(f) if f.is_folder => putio_id(&f.id).map_err(Failure::Refused)?,
                 Some(_) => {
                     return Err(Failure::Refused(format!(
                         "\"{so_far}\" on Put.io is a file, not a folder"
@@ -477,6 +492,8 @@ impl Organiser {
                         .await
                         .map_err(|e| Failure::Transient(format!("make \"{so_far}\": {e}")))?
                         .id
+                        .putio()
+                        .map_err(|e| Failure::Refused(e.to_string()))?
                 }
             };
             cache.insert(so_far.clone(), parent);
@@ -485,7 +502,13 @@ impl Organiser {
     }
 
     /// Refuse when another file in `parent` already has `name`
-    async fn check_free(&self, parent: i64, name: &str, file_id: i64) -> Result<(), Failure> {
+    async fn check_free(
+        &self,
+        parent: i64,
+        name: &str,
+        file_id: impl Into<RemoteId>,
+    ) -> Result<(), Failure> {
+        let file_id: RemoteId = file_id.into();
         let listing = self
             .client
             .list_files(parent.into())
@@ -522,8 +545,13 @@ impl Organiser {
             Ok(()) | Err(Failure::Refused(_)) => StepResult::Done,
             Err(Failure::Transient(message)) => {
                 // Planned again so the retry applies it; the error stays for the page
-                if let Err(e) = self.db.organise_moves().remove(&[m.file_id]).await {
-                    warn!(file_id = m.file_id, error = %e, "Failed to reset a move for retry");
+                if let Err(e) = self
+                    .db
+                    .organise_moves()
+                    .remove(std::slice::from_ref(&m.file_id))
+                    .await
+                {
+                    warn!(file_id = m.file_id.log(), error = %e, "Failed to reset a move for retry");
                 }
                 StepResult::Retry(message)
             }

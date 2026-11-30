@@ -36,7 +36,7 @@ async fn failed_and_claimed_split_queue_rows_by_status() {
         .await
         .unwrap()
         .iter()
-        .map(|i| i.file_id)
+        .filter_map(|i| i.file_id.number())
         .collect();
     assert_eq!(failed, vec![4]);
     let mut claimed: Vec<i64> = q
@@ -44,7 +44,7 @@ async fn failed_and_claimed_split_queue_rows_by_status() {
         .await
         .unwrap()
         .iter()
-        .map(|i| i.file_id)
+        .filter_map(|i| i.file_id.number())
         .collect();
     claimed.sort();
     assert_eq!(claimed, vec![1, 2, 3]);
@@ -90,7 +90,7 @@ async fn failing_downloads_are_failed_or_retried_often() {
         .await
         .unwrap()
         .iter()
-        .map(|r| r.file_id)
+        .filter_map(|r| r.file_id.number())
         .collect();
     assert_eq!(ids, vec![2, 3]);
 }

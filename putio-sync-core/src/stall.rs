@@ -9,7 +9,7 @@
 //! sends another only after it moves and stalls again.
 
 use crate::events::{self, Payload, TransferStuck};
-use putio_sync_client::Transfer;
+use putio_sync_client::{RemoteId, Transfer};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
@@ -67,10 +67,10 @@ struct Record {
 pub struct StallTracker {
     /// Whole seconds; changed live by [`StallTracker::set_threshold`]
     threshold_secs: std::sync::atomic::AtomicU64,
-    records: Mutex<HashMap<i64, Record>>,
+    records: Mutex<HashMap<RemoteId, Record>>,
     /// Stalled transfers already announced at warn level; dropped once a transfer is no
     /// longer stalled or has left the list
-    announced: Mutex<std::collections::HashSet<i64>>,
+    announced: Mutex<std::collections::HashSet<RemoteId>>,
 }
 
 impl Default for StallTracker {
@@ -139,7 +139,7 @@ impl StallTracker {
                     stall: None,
                 },
             };
-            seen.insert(transfer.id, record);
+            seen.insert(transfer.id.clone(), record);
         }
         *records = seen;
         let stalled = records.values().filter(|r| r.stall.is_some()).count();
@@ -156,16 +156,16 @@ impl StallTracker {
 
     /// `true` the first time it is called for a stall of transfer `id`; `false` while
     /// the same stall goes on. Used to log a stall once, not on every poll.
-    pub fn first_report(&self, id: i64) -> bool {
+    pub fn first_report(&self, id: impl Into<RemoteId>) -> bool {
         self.announced
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(id)
+            .insert(id.into())
     }
 
     /// The verdict for transfer `id`, if it is stalled
-    pub fn get(&self, id: i64) -> Option<Stall> {
-        self.lock().get(&id).and_then(|r| r.stall)
+    pub fn get(&self, id: impl Into<RemoteId>) -> Option<Stall> {
+        self.lock().get(&id.into()).and_then(|r| r.stall)
     }
 
     /// Number of transfers stalled at the last [`observe`](Self::observe)
@@ -173,7 +173,7 @@ impl StallTracker {
         self.lock().values().filter(|r| r.stall.is_some()).count()
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<i64, Record>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<RemoteId, Record>> {
         // A panic while holding the lock leaves plain data behind; keep using it
         self.records.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -181,7 +181,7 @@ impl StallTracker {
 
 fn stuck_event(transfer: &Transfer, stall: Stall) -> TransferStuck {
     TransferStuck {
-        transfer_id: transfer.id,
+        transfer_id: transfer.id.clone(),
         name: transfer.name.clone(),
         reason: stall.reason.label(),
         stalled_since: stall.since.into(),
@@ -344,7 +344,7 @@ mod tests {
         tracker.observe(&others, at(0));
         assert_eq!(tracker.observe(&others, at(48)), 0);
         for t in &others {
-            assert_eq!(tracker.get(t.id), None, "{}", t.status);
+            assert_eq!(tracker.get(t.id.clone()), None, "{}", t.status);
         }
     }
 

@@ -352,7 +352,7 @@ async fn two_files_for_one_path_are_written_one_after_the_other() {
     let _one = full_body(&mut s.server, 1, vec![1u8; SIZE], 1).await;
     let _two = full_body(&mut s.server, 2, vec![2u8; SIZE], 1).await;
     let file = |id: i64| DownloadFile {
-        file_id: id,
+        file_id: id.into(),
         filename: "movie.mkv".to_string(),
         relative_path: String::new(),
         file_size: SIZE as u64,

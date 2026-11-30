@@ -80,6 +80,7 @@ pub use verify::{NewProblem, RunCounts, VerifyProblem, VerifyRepository, VerifyR
 pub use whats_new::WhatsNewRepository;
 
 use crate::error::tracked;
+use putio_sync_client::RemoteId;
 use putio_sync_telemetry::DbOp;
 use sqlx::sqlite::{
     SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous,
@@ -343,7 +344,7 @@ impl Database {
     /// queued file, the files of `transfer_ids`, and files done within `retention_hours`
     pub async fn pipeline_files(
         &self,
-        transfer_ids: &[i64],
+        transfer_ids: &[RemoteId],
         retention_hours: u64,
     ) -> DbResult<Vec<pipeline::PipelineFile>> {
         pipeline::pipeline_files(&self.pool, transfer_ids, retention_hours).await
@@ -353,8 +354,8 @@ impl Database {
     /// FR-024); the newest item when a file has several
     pub async fn pipeline_item_keys(
         &self,
-        file_ids: &[i64],
-    ) -> DbResult<std::collections::HashMap<i64, String>> {
+        file_ids: &[RemoteId],
+    ) -> DbResult<std::collections::HashMap<RemoteId, String>> {
         let mut out = std::collections::HashMap::new();
         if file_ids.is_empty() {
             return Ok(out);
@@ -365,7 +366,7 @@ impl Database {
              JOIN pipeline_items i ON i.key = f.item_key \
              WHERE f.file_id IN ({marks}) ORDER BY i.created_at, i.rowid"
         );
-        let mut query = sqlx::query_as::<_, (i64, String)>(sqlx::AssertSqlSafe(sql.as_str()));
+        let mut query = sqlx::query_as::<_, (RemoteId, String)>(sqlx::AssertSqlSafe(sql.as_str()));
         for id in file_ids {
             query = query.bind(id);
         }
@@ -379,8 +380,8 @@ impl Database {
     /// `arr:<category>` for Radarr/Sonarr releases, else `watch` or `manual`
     pub async fn transfer_origins(
         &self,
-        transfer_ids: &[i64],
-    ) -> DbResult<std::collections::HashMap<i64, String>> {
+        transfer_ids: &[RemoteId],
+    ) -> DbResult<std::collections::HashMap<RemoteId, String>> {
         pipeline::transfer_origins(&self.pool, transfer_ids).await
     }
 

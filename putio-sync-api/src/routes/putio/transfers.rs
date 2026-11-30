@@ -21,7 +21,7 @@
 
 use crate::error::ApiError;
 use crate::handlers::transfers;
-use crate::handlers::unique_ids;
+use crate::handlers::{putio_id, unique_ids};
 use crate::models::transfers::{
     AddTransferRequest, CancelTransfersRequest, ChoiceRequest, ChoiceSavedResponse, ChoiceView,
     ClearRequest, ClearResponse, Others, PreviewFile, PreviewRequest, PreviewResponse,
@@ -36,6 +36,7 @@ use axum::{
 };
 use base64::Engine;
 use putio_sync_client::require_putio;
+use putio_sync_client::RemoteId;
 use putio_sync_db::models::{Origin, TransferOrigin};
 use putio_sync_db::Choice;
 use putio_sync_download::waiting::code;
@@ -75,13 +76,13 @@ async fn list_transfers(
     if let Some(db) = state.database.as_ref() {
         match db.choices().all().await {
             Ok(choices) => {
-                let pending: HashMap<i64, bool> = choices
+                let pending: HashMap<RemoteId, bool> = choices
                     .into_iter()
                     .map(|c| (c.transfer_id, c.pending))
                     .collect();
                 for transfer in &mut listed.items {
                     transfer.choice = pending
-                        .get(&transfer.id)
+                        .get(&(transfer.id).clone())
                         .map(|pending| if *pending { "pending" } else { "chosen" }.to_string());
                 }
             }
@@ -116,11 +117,11 @@ async fn add_transfer(
     if let Some(choice) = choice {
         // Saved at once: the transfer's files must not be queued before the choice exists
         let choice = Choice {
-            transfer_id: transfer.id,
+            transfer_id: transfer.id.clone(),
             ..choice
         };
         if let Err(e) = state.download_manager.set_choice(choice).await {
-            warn!(transfer_id = transfer.id, error = %e, "Failed to save the file choice of a new transfer");
+            warn!(transfer_id = transfer.id.log(), error = %e, "Failed to save the file choice of a new transfer");
             return Err(ApiError::InternalError(format!(
                 "The transfer was added, but its file choice was not saved: {e}"
             )));
@@ -133,10 +134,10 @@ async fn add_transfer(
         };
         if let Err(e) = db
             .sources()
-            .record_transfer_origin(transfer.id, &origin)
+            .record_transfer_origin(transfer.id.clone(), &origin)
             .await
         {
-            warn!(transfer_id = transfer.id, error = %e, "Failed to record transfer origin");
+            warn!(transfer_id = transfer.id.log(), error = %e, "Failed to record transfer origin");
         }
     }
     Ok(Json(transfer))
@@ -147,7 +148,7 @@ async fn add_transfer(
 /// GET /putio/transfers/:id
 async fn get_transfer(
     State(state): State<AppState>,
-    Path(transfer_id): Path<i64>,
+    Path(transfer_id): Path<RemoteId>,
 ) -> Result<Json<TransferResponse>, ApiError> {
     transfers::get_transfer(&state.client, &state.stall_tracker, transfer_id)
         .await
@@ -159,7 +160,7 @@ async fn get_transfer(
 /// DELETE /putio/transfers/:id
 async fn remove_transfer(
     State(state): State<AppState>,
-    Path(transfer_id): Path<i64>,
+    Path(transfer_id): Path<RemoteId>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
     transfers::remove_transfer(&state.client, transfer_id)
         .await
@@ -171,9 +172,9 @@ async fn remove_transfer(
 /// POST /putio/transfers/:id/retry
 async fn retry_transfer(
     State(state): State<AppState>,
-    Path(transfer_id): Path<i64>,
+    Path(transfer_id): Path<RemoteId>,
 ) -> Result<Json<TransferResponse>, ApiError> {
-    transfers::retry_transfer(require_putio(&state.client)?, transfer_id)
+    transfers::retry_transfer(require_putio(&state.client)?, putio_id(&transfer_id)?)
         .await
         .map(Json)
 }
@@ -183,9 +184,9 @@ async fn retry_transfer(
 /// POST /putio/transfers/:id/readd
 async fn readd_transfer(
     State(state): State<AppState>,
-    Path(transfer_id): Path<i64>,
+    Path(transfer_id): Path<RemoteId>,
 ) -> Result<Json<ReaddResponse>, ApiError> {
-    transfers::readd_transfer(require_putio(&state.client)?, transfer_id)
+    transfers::readd_transfer(require_putio(&state.client)?, putio_id(&transfer_id)?)
         .await
         .map(Json)
 }
@@ -193,7 +194,7 @@ async fn readd_transfer(
 /// The ids of a bulk request body; a bad body or an empty list is 400
 fn bulk_ids(
     request: Result<Json<CancelTransfersRequest>, JsonRejection>,
-) -> Result<Vec<i64>, ApiError> {
+) -> Result<Vec<RemoteId>, ApiError> {
     let Json(request) = request.map_err(|rejection| ApiError::BadRequest(rejection.body_text()))?;
     unique_ids(request.transfer_ids)
 }
@@ -218,7 +219,10 @@ async fn retry_transfers(
     State(state): State<AppState>,
     request: Result<Json<CancelTransfersRequest>, JsonRejection>,
 ) -> Result<Json<RetryManyResponse>, ApiError> {
-    let ids = bulk_ids(request)?;
+    let ids = bulk_ids(request)?
+        .iter()
+        .map(putio_id)
+        .collect::<Result<Vec<i64>, ApiError>>()?;
     transfers::retry_transfers(require_putio(&state.client)?, ids)
         .await
         .map(Json)
@@ -243,7 +247,8 @@ const MAX_CHOICE_FILES: usize = 20_000;
 const MAX_CHOICE_PATH: usize = 2048;
 
 /// A request body as a stored choice; a bad path is 400
-fn choice_of(transfer_id: i64, request: ChoiceRequest) -> Result<Choice, ApiError> {
+fn choice_of(transfer_id: impl Into<RemoteId>, request: ChoiceRequest) -> Result<Choice, ApiError> {
+    let transfer_id: RemoteId = transfer_id.into();
     let pending = request.pending;
     if pending && (request.others != Others::Skip || !request.files.is_empty()) {
         return Err(ApiError::BadRequest(
@@ -309,26 +314,30 @@ async fn preview_torrent(
 /// GET /putio/transfers/:id/files
 async fn transfer_files(
     State(state): State<AppState>,
-    Path(transfer_id): Path<i64>,
+    Path(transfer_id): Path<RemoteId>,
 ) -> Result<Json<TransferFilesResponse>, ApiError> {
     let db = state.database.as_ref().ok_or_else(|| {
         ApiError::ServiceUnavailable("File choices need the database".to_string())
     })?;
     let listed = state
         .download_manager
-        .transfer_files(transfer_id)
+        .transfer_files(transfer_id.clone())
         .await
         .map_err(download_error)?;
     let internal = |e: putio_sync_db::DbError| ApiError::InternalError(e.to_string());
-    let choice = db.choices().get(transfer_id).await.map_err(internal)?;
-    let queue: HashMap<i64, String> = db
+    let choice = db
+        .choices()
+        .get(transfer_id.clone())
+        .await
+        .map_err(internal)?;
+    let queue: HashMap<RemoteId, String> = db
         .queue()
         .statuses()
         .await
         .map_err(internal)?
         .into_iter()
         .collect();
-    let done: HashSet<i64> = db
+    let done: HashSet<RemoteId> = db
         .downloads()
         .completed()
         .await
@@ -379,7 +388,7 @@ async fn transfer_files(
 /// PUT /putio/transfers/:id/choice `{"others": "skip", "files": [{"path": "a.mkv", "wanted": true}]}`
 async fn set_choice(
     State(state): State<AppState>,
-    Path(transfer_id): Path<i64>,
+    Path(transfer_id): Path<RemoteId>,
     request: Result<Json<ChoiceRequest>, JsonRejection>,
 ) -> Result<Json<ChoiceSavedResponse>, ApiError> {
     let Json(request) = request.map_err(|rejection| ApiError::BadRequest(rejection.body_text()))?;
@@ -405,7 +414,7 @@ async fn set_choice(
 /// DELETE /putio/transfers/:id/choice
 async fn clear_choice(
     State(state): State<AppState>,
-    Path(transfer_id): Path<i64>,
+    Path(transfer_id): Path<RemoteId>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
     if state.database.is_none() {
         return Err(ApiError::ServiceUnavailable(

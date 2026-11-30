@@ -21,11 +21,11 @@ const MOVIE: i64 = 12;
 
 fn entry(id: i64, name: &str, parent: i64, folder: bool) -> FileEntry {
     FileEntry {
-        id,
+        id: id.into(),
         name: name.to_string(),
         size: if folder { 0 } else { SIZE as i64 },
         file_type: if folder { "FOLDER" } else { "VIDEO" }.to_string(),
-        parent_id: Some(parent),
+        parent_id: Some(parent.into()),
         content_type: None,
         created_at: None,
         first_accessed_at: None,
@@ -71,7 +71,7 @@ impl Fake {
         let files = self.files.lock().unwrap();
         files
             .iter()
-            .find(|f| Some(f.id) == id.number())
+            .find(|f| Some(f.id.clone()) == id.number().map(Into::into))
             .cloned()
             // What the Put.io client says for a 404, which callers look for
             .ok_or_else(|| ClientError::ApiError("Resource not found.".to_string()))
@@ -116,7 +116,7 @@ impl Provider for Fake {
                 .lock()
                 .unwrap()
                 .iter()
-                .filter(|f| f.parent_id == parent.number())
+                .filter(|f| f.parent_id == parent.number().map(Into::into))
                 .cloned()
                 .collect();
             Ok(FilesListResponse {
@@ -151,7 +151,10 @@ impl Provider for Fake {
         self.called("delete_files");
         Box::pin(async move {
             let ids: Vec<i64> = ids.iter().filter_map(RemoteId::number).collect();
-            self.files.lock().unwrap().retain(|f| !ids.contains(&f.id));
+            self.files
+                .lock()
+                .unwrap()
+                .retain(|f| !ids.iter().any(|id| f.id == *id));
             self.deleted.lock().unwrap().extend(ids);
             Ok(())
         })

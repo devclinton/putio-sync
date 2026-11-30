@@ -7,6 +7,7 @@
 
 use crate::files::{crc_equal, valid_crc32, Crc32, HASH_BLOCK};
 use crate::manager::{sanitize_filename, DownloadManager};
+use putio_sync_client::RemoteId;
 use putio_sync_core::events::{self, Payload};
 use putio_sync_core::redact;
 use putio_sync_db::{NewProblem, RunCounts};
@@ -163,7 +164,7 @@ struct Remote {
 enum Lookup {
     /// One walk of the account; `complete` false when it was cut short
     Walk {
-        files: HashMap<i64, Remote>,
+        files: HashMap<RemoteId, Remote>,
         complete: bool,
     },
     /// One `get_file_details` call per file
@@ -232,9 +233,9 @@ impl Verifier<'_> {
             }
         };
         // The newest row of each file id
-        let mut by_id: HashMap<i64, putio_sync_db::models::Download> = HashMap::new();
+        let mut by_id: HashMap<RemoteId, putio_sync_db::models::Download> = HashMap::new();
         for row in rows {
-            by_id.insert(row.file_id, row);
+            by_id.insert(row.file_id.clone(), row);
         }
         let mut files: Vec<_> = by_id.into_values().collect();
         if let Some(paths) = &request.paths {
@@ -522,14 +523,14 @@ impl Run<'_> {
                     ))
                 }
             },
-            Lookup::Details => match self.details(row.file_id).await {
+            Lookup::Details => match self.details(row.file_id.clone()).await {
                 Ok(remote) => remote,
                 Err(outcome) => return Ok(outcome),
             },
         };
         let remote = if remote.crc32.is_none() && matches!(lookup, Lookup::Walk { .. }) {
             // The listing had no CRC32: ask once for this file (R5)
-            match self.details(row.file_id).await {
+            match self.details(row.file_id.clone()).await {
                 Ok(details) => details,
                 Err(_) => remote,
             }
@@ -567,8 +568,9 @@ impl Run<'_> {
 
     // The Err is always a small `Problem`, made once per file
     #[allow(clippy::result_large_err)]
-    async fn details(&self, file_id: i64) -> Result<Remote, Outcome> {
-        match self.manager.client.file(file_id.into()).await {
+    async fn details(&self, file_id: impl Into<RemoteId>) -> Result<Remote, Outcome> {
+        let file_id: RemoteId = file_id.into();
+        match self.manager.client.file(file_id).await {
             Ok(file) => Ok(Remote {
                 size: file.size.max(0) as u64,
                 crc32: valid_crc32(file.crc32.as_deref()),
@@ -591,7 +593,7 @@ impl Run<'_> {
             return true;
         }
         matches!(
-            self.db.queue().get_by_file_id(row.file_id).await,
+            self.db.queue().get_by_file_id(row.file_id.clone()).await,
             Ok(Some(item)) if item.status == "downloading"
         )
     }
@@ -656,9 +658,9 @@ impl Run<'_> {
                 let _ = self
                     .db
                     .downloads()
-                    .touch_verified(row.file_id, method)
+                    .touch_verified(row.file_id.clone(), method)
                     .await;
-                let _ = self.db.verify().mark_fixed(row.file_id).await;
+                let _ = self.db.verify().mark_fixed(row.file_id.clone()).await;
             }
             Outcome::Problem(result, detail) => {
                 self.counts.add(result);
@@ -676,7 +678,7 @@ impl Run<'_> {
                 telemetry::verify::record_run_file("mismatch");
                 telemetry::verify::record_check("run", method, false);
                 warn!(
-                    file_id = row.file_id,
+                    file_id = row.file_id.log(),
                     name = %name,
                     method,
                     expected = expected.as_deref().unwrap_or(""),
@@ -686,7 +688,7 @@ impl Run<'_> {
                 let queued = !self.report_only && self.requeue(row, &remote).await;
                 self.problem(row, &name, "mismatch", &detail, queued).await;
                 events::emit(Payload::VerifyFailed(events::VerifyFailed {
-                    file_id: row.file_id,
+                    file_id: row.file_id.clone(),
                     name: name.clone(),
                     relative_path: relative_path.clone(),
                     local_path: row.local_path.clone(),
@@ -701,7 +703,7 @@ impl Run<'_> {
                     let max = self.manager.config.read().await.verify.max_redownloads;
                     telemetry::verify::record_redownload("run");
                     events::emit(Payload::VerifyRedownload(events::VerifyRedownload {
-                        file_id: row.file_id,
+                        file_id: row.file_id.clone(),
                         name,
                         relative_path,
                         size_bytes: row.file_size.max(0) as u64,
@@ -725,7 +727,7 @@ impl Run<'_> {
         let problem = NewProblem {
             run_id: Some(self.run_id),
             source: "run".to_string(),
-            file_id: row.file_id,
+            file_id: row.file_id.clone(),
             name: name.to_string(),
             local_path: Some(row.local_path.clone()),
             result: result.to_string(),
@@ -753,7 +755,7 @@ impl Run<'_> {
             .unwrap_or_default();
         let save_as = (saved != sanitize_filename(&remote.name)).then_some(saved.as_str());
         let kept =
-            putio_sync_client::link_to_keep(self.manager.client.as_ref(), row.file_id.into());
+            putio_sync_client::link_to_keep(self.manager.client.as_ref(), row.file_id.clone());
         let link = match kept.await {
             Ok(link) => link,
             Err(e) => {
@@ -765,7 +767,7 @@ impl Run<'_> {
             .db
             .queue()
             .add_redownload(
-                row.file_id,
+                row.file_id.clone(),
                 &remote.name,
                 remote.size as i64,
                 &link,

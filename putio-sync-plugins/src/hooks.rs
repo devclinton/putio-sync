@@ -148,7 +148,7 @@ impl PluginsService {
                     tracing::warn!(
                         plugin = %slot.name(),
                         hook = hook.as_str(),
-                        file_id = file.id,
+                        file_id = file.id.log(),
                         error = %error,
                         "Sync hook failed; the built-in rule applies"
                     );

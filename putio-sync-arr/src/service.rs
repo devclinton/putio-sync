@@ -1,6 +1,7 @@
 //! The download client's items: adding them to Put.io, following them to disk, removing
 //! them, and asking the *arr to blocklist the ones that fail
 
+use putio_sync_client::RemoteId;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -332,7 +333,7 @@ impl ArrService {
 
     /// The step still due for `item`, if the pipeline has one
     fn gated(&self, item: &ArrItem) -> Option<String> {
-        let id = item.transfer_id?;
+        let id = item.transfer_id.clone()?;
         let gate = self.gate.read().unwrap().clone()?;
         gate.pending(&format!("transfer:{id}"))
     }
@@ -592,12 +593,12 @@ impl ArrService {
             hash: &hash,
             name: &name,
             category: &category,
-            transfer_id: Some(transfer.id),
+            transfer_id: Some(transfer.id.clone()),
             putio_status: &transfer.status,
             total_size: transfer.size.unwrap_or(0),
         })
         .await?;
-        info!(hash = %hash, name = %name, transfer_id = transfer.id, "arr item added");
+        info!(hash = %hash, name = %name, transfer_id = transfer.id.log(), "arr item added");
         if let Some(checked) = checked {
             // A magnet missed in the caches waits for its check on Put.io
             let (state, total) = match &checked.outcome {
@@ -871,7 +872,7 @@ impl ArrService {
                     eta: None,
                     size: transfer.size,
                 };
-                repo.set_transfer(&held.hash, transfer.id, &progress)
+                repo.set_transfer(&held.hash, transfer.id.clone(), &progress)
                     .await?;
                 let settle = |state, lookup, cache, total, reason| HeldSettle {
                     state,
@@ -879,7 +880,7 @@ impl ArrService {
                     lookup_cache: cache,
                     total_size: total,
                     reason,
-                    transfer_id: Some(transfer.id),
+                    transfer_id: Some(transfer.id.clone()),
                 };
                 let (result, settled) = match &end {
                     HoldEnd::Found { cache, total } => {
@@ -902,7 +903,7 @@ impl ArrService {
                     let written = match settled {
                         Some(settle) => releases.settle_held(id, &settle).await,
                         // Checked on Put.io once its files are there (042 US3)
-                        None => releases.set_check_transfer(id, transfer.id).await,
+                        None => releases.set_check_transfer(id, transfer.id.clone()).await,
                     };
                     if let Err(e) = written {
                         warn!(hash = %held.hash, error = %e, "Failed to settle held release check");
@@ -915,7 +916,7 @@ impl ArrService {
                 info!(
                     hash = %held.hash,
                     name = %item.name,
-                    transfer_id = transfer.id,
+                    transfer_id = transfer.id.log(),
                     result = result.as_str(),
                     attempts = held.attempts,
                     "Held magnet sent to Put.io"
@@ -1215,7 +1216,9 @@ impl ArrService {
                 .files
                 .iter()
                 .find(|f| f.file_type == "FOLDER" && f.name == segment)
-                .map(|f| f.id);
+                .map(|f| f.id.putio())
+                .transpose()
+                .map_err(refused)?;
             parent = match existing {
                 Some(id) => id,
                 None => {
@@ -1230,6 +1233,8 @@ impl ArrService {
                         .await
                         .map_err(refused)?
                         .id
+                        .putio()
+                        .map_err(refused)?
                 }
             };
         }
@@ -1274,11 +1279,11 @@ impl ArrService {
         if needs_putio {
             match self.client.list_transfers().await {
                 Ok(listing) => {
-                    let transfers: HashMap<i64, _> =
-                        listing.into_iter().map(|t| (t.id, t)).collect();
+                    let transfers: HashMap<RemoteId, _> =
+                        listing.into_iter().map(|t| (t.id.clone(), t)).collect();
                     let pending = self.pending_checks().await;
                     for item in items.iter().filter(|i| follows_putio(i)) {
-                        let check = item.transfer_id.and_then(|id| pending.get(&id));
+                        let check = item.transfer_id.as_ref().and_then(|id| pending.get(id));
                         if let Err(e) = self.follow_transfer(item, &transfers, check).await {
                             warn!(hash = %item.hash, error = %e, "Failed to update arr item");
                         }
@@ -1301,7 +1306,7 @@ impl ArrService {
     }
 
     /// Checks waiting for Put.io, by transfer id. One query when there are none.
-    async fn pending_checks(&self) -> HashMap<i64, PendingCheck> {
+    async fn pending_checks(&self) -> HashMap<RemoteId, PendingCheck> {
         let releases = self.db.releases();
         let pending = match releases.has_pending().await {
             Ok(false) => return HashMap::new(),
@@ -1311,7 +1316,7 @@ impl ArrService {
         match pending {
             Ok(checks) => checks
                 .into_iter()
-                .filter_map(|c| Some((c.transfer_id?, c)))
+                .filter_map(|c| Some((c.transfer_id.clone()?, c)))
                 .collect(),
             Err(e) => {
                 warn!(error = %e, "Failed to list pending release checks");
@@ -1325,11 +1330,11 @@ impl ArrService {
     async fn follow_transfer(
         &self,
         item: &ArrItem,
-        transfers: &HashMap<i64, putio_sync_client::Transfer>,
+        transfers: &HashMap<RemoteId, putio_sync_client::Transfer>,
         check: Option<&PendingCheck>,
     ) -> Result<(), ArrError> {
         let repo = self.db.arr();
-        let Some(transfer) = item.transfer_id.and_then(|id| transfers.get(&id)) else {
+        let Some(transfer) = item.transfer_id.clone().and_then(|id| transfers.get(&id)) else {
             if let Some(check) = check {
                 self.check_gone(item, check).await;
             }
@@ -1376,10 +1381,13 @@ impl ArrService {
             return self.fail(item, "transfer cancelled on Put.io").await;
         }
 
-        match transfer.file_id {
+        match transfer.file_id.clone() {
             Some(file_id) if putio::is_finished(transfer) => {
                 if let Some(check) = check {
-                    if !self.check_on_putio(item, transfer, file_id, check).await? {
+                    if !self
+                        .check_on_putio(item, transfer, file_id.clone(), check)
+                        .await?
+                    {
                         return Ok(());
                     }
                 }
@@ -1396,9 +1404,10 @@ impl ArrService {
         &self,
         item: &ArrItem,
         transfer: &putio_sync_client::Transfer,
-        file_id: i64,
+        file_id: impl Into<RemoteId>,
         check: &PendingCheck,
     ) -> Result<bool, ArrError> {
+        let file_id: RemoteId = file_id.into();
         let releases = self.db.releases();
         let putio_bytes = putio::putio_bytes(transfer);
         let policy = self
@@ -1422,7 +1431,7 @@ impl ArrService {
                 hash,
                 &item.name,
                 transfer,
-                file_id,
+                &file_id,
                 &policy,
                 source,
             )
@@ -1446,7 +1455,7 @@ impl ArrService {
                     check_id: Some(check.id),
                     arr_hash: Some(&item.hash),
                     file_id: Some(file_id),
-                    transfer_id: Some(transfer.id),
+                    transfer_id: Some(transfer.id.clone()),
                     source: Some(source.as_str()),
                     category: Some(&item.category),
                     stage: Some(Stage::Putio.as_str()),
@@ -1493,8 +1502,17 @@ impl ArrService {
     }
 
     /// Queue a finished transfer's files and record which ones the item waits for
-    async fn move_to_local(&self, item: &ArrItem, file_id: i64) -> Result<(), ArrError> {
-        let report = match self.downloads.enqueue_tree_report(file_id, true).await {
+    async fn move_to_local(
+        &self,
+        item: &ArrItem,
+        file_id: impl Into<RemoteId>,
+    ) -> Result<(), ArrError> {
+        let file_id: RemoteId = file_id.into();
+        let report = match self
+            .downloads
+            .enqueue_tree_report(file_id.clone(), true)
+            .await
+        {
             Ok(report) => report,
             Err(e) => {
                 // Stays on Put.io; the next refresh tries again
@@ -1511,11 +1529,11 @@ impl ArrService {
             return Ok(());
         }
 
-        let accepted: Vec<(i64, i64)> = report
+        let accepted: Vec<(RemoteId, i64)> = report
             .files
             .iter()
             .filter(|f| f.decision.accepted())
-            .map(|f| (f.file_id, f.size))
+            .map(|f| (f.file_id.clone(), f.size))
             .collect();
         if accepted.is_empty() {
             let mut blocked: Vec<String> = report
@@ -1609,10 +1627,10 @@ impl ArrService {
                 hash = %item.hash,
                 name = %item.name,
                 transfer_id = ?item.transfer_id,
-                file_id,
+                file_id = file_id.log(),
                 "Deleting an arr item flagged fake from Put.io"
             );
-            if let Err(e) = self.client.delete_files(vec![file_id.into()]).await {
+            if let Err(e) = self.client.delete_files(vec![file_id]).await {
                 warn!(hash = %item.hash, error = %error_chain(&e), "Failed to delete Put.io files");
             }
         }
@@ -1647,11 +1665,15 @@ impl ArrService {
     }
 
     /// The item whose Put.io folder or accepted files include `file_id` (feature 050)
-    pub(crate) async fn item_for_file(&self, file_id: i64) -> Option<putio_sync_db::ArrItem> {
-        match self.db.arr().get_by_file_id(file_id).await {
+    pub(crate) async fn item_for_file(
+        &self,
+        file_id: impl Into<RemoteId>,
+    ) -> Option<putio_sync_db::ArrItem> {
+        let file_id: RemoteId = file_id.into();
+        match self.db.arr().get_by_file_id(file_id.clone()).await {
             Ok(item) => item,
             Err(e) => {
-                warn!(file_id, error = %e, "Failed to look up the arr item of a file");
+                warn!(file_id = file_id.log(), error = %e, "Failed to look up the arr item of a file");
                 None
             }
         }
@@ -1738,7 +1760,7 @@ impl ArrService {
     pub async fn snapshots(&self, ids: Option<&[ItemId]>) -> Result<Vec<Snapshot>, ArrError> {
         let repo = self.db.arr();
         let items = repo.list().await?;
-        let speeds: HashMap<i64, f64> = self
+        let speeds: HashMap<RemoteId, f64> = self
             .downloads
             .get_active_downloads()
             .await
@@ -1757,14 +1779,14 @@ impl ArrService {
             let mut paused = nas_paused;
             if !paused {
                 // Held on Put.io, or every file still to download is paused (039)
-                if let Some(id) = item.transfer_id {
+                if let Some(id) = item.transfer_id.clone() {
                     paused = self.db.holds().is_held(id).await?;
                 }
                 if !paused && item.state == ArrState::Local {
                     let mut unfinished = 0;
                     let mut paused_files = 0;
                     for (id, _) in &files {
-                        if let Some(row) = self.db.queue().get_by_file_id(*id).await? {
+                        if let Some(row) = self.db.queue().get_by_file_id(id.clone()).await? {
                             unfinished += 1;
                             paused_files += i32::from(row.status == "paused");
                         }
@@ -1885,14 +1907,18 @@ impl ArrService {
             }
         }
 
-        if let Some(transfer_id) = item.transfer_id {
-            if let Err(e) = self.client.cancel_transfers(vec![transfer_id.into()]).await {
+        if let Some(transfer_id) = &item.transfer_id {
+            if let Err(e) = self
+                .client
+                .cancel_transfers(vec![transfer_id.clone()])
+                .await
+            {
                 warn!(hash = %item.hash, error = %error_chain(&e), "Failed to cancel Put.io transfer");
             }
         }
-        if let Some(file_id) = item.file_id {
+        if let Some(file_id) = &item.file_id {
             if item.state == ArrState::Done || delete_local {
-                if let Err(e) = self.client.delete_files(vec![file_id.into()]).await {
+                if let Err(e) = self.client.delete_files(vec![file_id.clone()]).await {
                     warn!(hash = %item.hash, error = %error_chain(&e), "Failed to delete Put.io files");
                 }
             }
@@ -1900,20 +1926,22 @@ impl ArrService {
 
         let queue = self.db.queue();
         for (file_id, _) in repo.files(&item.hash).await? {
-            match queue.get_by_file_id(file_id).await {
+            match queue.get_by_file_id(file_id.clone()).await {
                 Ok(Some(row)) if row.status == "completed" => {}
                 Ok(Some(row)) => {
                     if row.status == "downloading" {
-                        if let Err(e) = self.downloads.cancel_download(file_id).await {
-                            warn!(file_id, error = %e, "Failed to cancel download");
+                        if let Err(e) = self.downloads.cancel_download(file_id.clone()).await {
+                            warn!(file_id = file_id.log(), error = %e, "Failed to cancel download");
                         }
                     }
-                    if let Err(e) = queue.remove(file_id).await {
-                        warn!(file_id, error = %e, "Failed to drop queued download");
+                    if let Err(e) = queue.remove(file_id.clone()).await {
+                        warn!(file_id = file_id.log(), error = %e, "Failed to drop queued download");
                     }
                 }
                 Ok(None) => {}
-                Err(e) => warn!(file_id, error = %e, "Failed to look up queued download"),
+                Err(e) => {
+                    warn!(file_id = file_id.log(), error = %e, "Failed to look up queued download")
+                }
             }
         }
 

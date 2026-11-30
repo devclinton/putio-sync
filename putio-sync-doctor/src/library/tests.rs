@@ -10,10 +10,10 @@ const TARGET: &str = "/dl";
 
 fn file(id: i64, parent: i64, path: &str, size: i64) -> WalkedFile {
     WalkedFile {
-        id,
+        id: id.into(),
         name: path.rsplit('/').next().unwrap().to_string(),
         size,
-        parent_id: parent,
+        parent_id: parent.into(),
         path: path.to_string(),
         is_folder: false,
         extension: None,
@@ -42,7 +42,7 @@ fn walk(files: Vec<WalkedFile>) -> FileWalk {
 fn done(file_id: i64, name: &str, size: i64) -> Download {
     Download {
         id: file_id,
-        file_id,
+        file_id: file_id.into(),
         filename: name.to_string(),
         file_size: size,
         local_path: format!("{TARGET}/{name}"),
@@ -58,7 +58,7 @@ fn done(file_id: i64, name: &str, size: i64) -> Download {
 fn queued(file_id: i64, status: &str) -> QueueItem {
     QueueItem {
         id: file_id,
-        file_id,
+        file_id: file_id.into(),
         filename: "q".to_string(),
         file_size: 1,
         download_url: String::new(),
@@ -78,7 +78,7 @@ fn problem(file_id: i64, result: &str, queued: bool) -> VerifyProblem {
         id: file_id,
         run_id: None,
         source: "run".to_string(),
-        file_id,
+        file_id: file_id.into(),
         name: "p".to_string(),
         local_path: None,
         result: result.to_string(),
@@ -96,8 +96,8 @@ fn arr(hash: &str, state: ArrState, root: Option<i64>, age: i64) -> ArrEntry {
             hash: hash.to_string(),
             name: format!("Item {hash}"),
             category: "radarr".to_string(),
-            transfer_id: Some(1),
-            file_id: root,
+            transfer_id: Some(1.into()),
+            file_id: root.map(Into::into),
             output_name: Some(format!("out-{hash}")),
             total_size: 10,
             putio_status: None,
@@ -149,7 +149,11 @@ fn disk(files: &[(&str, u64)]) -> impl Fn(&Path) -> Local {
 }
 
 fn kinds(library: &Library) -> Vec<(Kind, Option<i64>)> {
-    library.rows.iter().map(|r| (r.kind, r.file_id)).collect()
+    library
+        .rows
+        .iter()
+        .map(|r| (r.kind, r.file_id.as_ref().and_then(|id| id.number())))
+        .collect()
 }
 
 #[test]
@@ -190,11 +194,11 @@ fn files_left_out_on_purpose_are_not_reported() {
             ..FolderRule::default()
         });
     });
-    input.decided.insert(4);
-    input.streamed.insert(5);
+    input.decided.insert(4.into());
+    input.streamed.insert(5.into());
     input.choices.push(Choice {
-        transfer_id: 7,
-        root_file_id: Some(20),
+        transfer_id: 7.into(),
+        root_file_id: Some(20.into()),
         others_wanted: false,
         pending: false,
         files: HashMap::new(),
@@ -218,8 +222,8 @@ fn a_file_a_choice_wants_is_listed_even_where_a_rule_skips_the_folder() {
         });
     });
     input.choices.push(Choice {
-        transfer_id: 7,
-        root_file_id: Some(20),
+        transfer_id: 7.into(),
+        root_file_id: Some(20.into()),
         others_wanted: true,
         pending: false,
         files: HashMap::new(),
@@ -256,7 +260,7 @@ fn files_on_their_way_are_in_progress() {
         queued(2, "downloading"),
         queued(3, "paused"),
     ];
-    input.gated.insert(30);
+    input.gated.insert(30.into());
     input.arr.push(arr("aa", ArrState::Local, Some(40), 60));
     let library = compare(input, disk(&[]));
     assert_eq!(kinds(&library), vec![]);
@@ -314,7 +318,7 @@ fn failed_and_short_downloads_are_incomplete() {
         .iter()
         .map(|r| {
             (
-                r.file_id.unwrap(),
+                r.file_id.as_ref().unwrap().number().unwrap(),
                 r.kind,
                 r.reason.unwrap(),
                 r.fix.unwrap(),
@@ -380,7 +384,7 @@ fn gone_from_put_io_needs_a_whole_listing_a_local_copy_and_no_other_cause() {
         rows(
             &whole,
             &|i| {
-                i.freed.insert(1);
+                i.freed.insert(1.into());
             },
             true
         ),
@@ -397,7 +401,7 @@ fn gone_from_put_io_needs_a_whole_listing_a_local_copy_and_no_other_cause() {
     assert_eq!(rows(&cut, &|_| {}, true), vec![]);
     let mut failed = walk(vec![]);
     failed.errors.push(putio_sync_client::WalkError {
-        folder_id: 5,
+        folder_id: 5.into(),
         path: "/X".to_string(),
         error: "boom".to_string(),
     });
@@ -429,7 +433,7 @@ fn a_copy_left_on_put_io_is_offered_for_deletion_only_when_it_is_safe() {
         kinds(&rows(
             true,
             &|i| {
-                i.deferred.insert(1);
+                i.deferred.insert(1.into());
             },
             10
         )),
@@ -440,7 +444,7 @@ fn a_copy_left_on_put_io_is_offered_for_deletion_only_when_it_is_safe() {
         kinds(&rows(
             true,
             &|i| {
-                i.streamed.insert(1);
+                i.streamed.insert(1.into());
             },
             10
         )),

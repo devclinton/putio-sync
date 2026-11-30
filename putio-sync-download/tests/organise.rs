@@ -172,7 +172,7 @@ fn tv(apply: OrganiseApply) -> OrganiseConfig {
 
 fn release() -> ArrivedFile {
     ArrivedFile {
-        file_id: FILE,
+        file_id: FILE.into(),
         name: RELEASE.to_string(),
         folder: "Show.Name.S02E05.1080p".to_string(),
         size: 100,
@@ -209,7 +209,7 @@ async fn a_preview_pass_plans_and_writes_nothing() {
 
     // Not an episode: nothing planned
     let readme = ArrivedFile {
-        file_id: 6,
+        file_id: 6.into(),
         name: "README.txt".to_string(),
         ..release()
     };
@@ -234,7 +234,7 @@ async fn apply_makes_the_folders_then_renames_and_moves() {
     let s = setup(&server, SyncMode::Stream, tv(OrganiseApply::Preview)).await;
     s.organiser.plan(&release()).await.unwrap().unwrap();
 
-    let out = s.organiser.apply(&[FILE, 999]).await;
+    let out = s.organiser.apply(&[FILE.into(), 999.into()]).await;
     assert_eq!(out[0].status, "applied", "{:?}", out[0].error);
     assert_eq!(out[1].status, "missing");
     r.assert_async().await;
@@ -245,9 +245,12 @@ async fn apply_makes_the_folders_then_renames_and_moves() {
     assert_eq!(moved.from_name, RELEASE);
 
     // Applying again does nothing
-    assert_eq!(s.organiser.apply(&[FILE]).await[0].status, "skipped");
+    assert_eq!(s.organiser.apply(&[FILE.into()]).await[0].status, "skipped");
     // An applied move is not dismissed
-    assert_eq!(s.organiser.dismiss(&[FILE]).await[0].status, "skipped");
+    assert_eq!(
+        s.organiser.dismiss(&[FILE.into()]).await[0].status,
+        "skipped"
+    );
 }
 
 #[tokio::test]
@@ -262,7 +265,7 @@ async fn a_name_already_taken_fails_and_changes_nothing() {
     let s = setup(&server, SyncMode::Stream, tv(OrganiseApply::Preview)).await;
     s.organiser.plan(&release()).await.unwrap();
 
-    let out = s.organiser.apply(&[FILE]).await;
+    let out = s.organiser.apply(&[FILE.into()]).await;
     assert_eq!(out[0].status, "failed");
     assert!(out[0].error.as_deref().unwrap().contains("already exists"));
     r.assert_async().await;
@@ -271,7 +274,10 @@ async fn a_name_already_taken_fails_and_changes_nothing() {
     assert_eq!(failed.status, MoveStatus::Failed);
 
     // A failed move can be dismissed
-    assert_eq!(s.organiser.dismiss(&[FILE]).await[0].status, "dismissed");
+    assert_eq!(
+        s.organiser.dismiss(&[FILE.into()]).await[0].status,
+        "dismissed"
+    );
     assert!(s.organiser.list().await.unwrap().is_empty());
 }
 
@@ -282,7 +288,7 @@ async fn a_target_outside_stream_mode_is_refused() {
     let s = setup(&server, SyncMode::Download, tv(OrganiseApply::Preview)).await;
     s.organiser.plan(&release()).await.unwrap();
 
-    let out = s.organiser.apply(&[FILE]).await;
+    let out = s.organiser.apply(&[FILE.into()]).await;
     assert_eq!(out[0].status, "failed");
     assert!(out[0]
         .error
@@ -301,7 +307,7 @@ async fn a_file_gone_from_put_io_fails() {
     let s = setup(&server, SyncMode::Stream, tv(OrganiseApply::Preview)).await;
     s.organiser.plan(&release()).await.unwrap();
 
-    let out = s.organiser.apply(&[FILE]).await;
+    let out = s.organiser.apply(&[FILE.into()]).await;
     assert_eq!(out[0].status, "failed");
     assert_eq!(out[0].error.as_deref(), Some("no longer on Put.io"));
     r.assert_async().await;
@@ -312,7 +318,7 @@ async fn a_file_gone_from_put_io_fails() {
 async fn applied(s: &Setup) {
     let repo = s.db.organise_moves();
     repo.plan(&NewMove {
-        file_id: FILE,
+        file_id: FILE.into(),
         kind: "tv".to_string(),
         from_folder: "Show.Name.S02E05.1080p".to_string(),
         from_name: RELEASE.to_string(),
@@ -336,7 +342,7 @@ async fn undo_moves_and_renames_back() {
     let s = setup(&server, SyncMode::Stream, tv(OrganiseApply::Preview)).await;
     applied(&s).await;
 
-    let out = s.organiser.undo(&[FILE, 999]).await;
+    let out = s.organiser.undo(&[FILE.into(), 999.into()]).await;
     assert_eq!(out[0].status, "undone", "{:?}", out[0].error);
     assert_eq!(out[1].status, "missing");
     m.assert_async().await;
@@ -344,8 +350,11 @@ async fn undo_moves_and_renames_back() {
     let undone = s.db.organise_moves().get(FILE).await.unwrap().unwrap();
     assert_eq!(undone.status, MoveStatus::Undone);
     // Undoing twice does nothing; an undone move can be dismissed
-    assert_eq!(s.organiser.undo(&[FILE]).await[0].status, "skipped");
-    assert_eq!(s.organiser.dismiss(&[FILE]).await[0].status, "dismissed");
+    assert_eq!(s.organiser.undo(&[FILE.into()]).await[0].status, "skipped");
+    assert_eq!(
+        s.organiser.dismiss(&[FILE.into()]).await[0].status,
+        "dismissed"
+    );
 }
 
 #[tokio::test]
@@ -356,7 +365,7 @@ async fn undo_with_the_old_folder_gone_changes_nothing() {
     let s = setup(&server, SyncMode::Stream, tv(OrganiseApply::Preview)).await;
     applied(&s).await;
 
-    let out = s.organiser.undo(&[FILE]).await;
+    let out = s.organiser.undo(&[FILE.into()]).await;
     assert_eq!(out[0].status, "failed");
     assert!(out[0].error.as_deref().unwrap().contains("is gone"));
     r.assert_async().await;
@@ -449,7 +458,7 @@ async fn plugin_answers_win_unless_turned_off() {
 
     // Even a file the built-in reader skips
     let readme = ArrivedFile {
-        file_id: 6,
+        file_id: 6.into(),
         name: "README.txt".to_string(),
         ..release()
     };
@@ -479,7 +488,7 @@ fn movies() -> OrganiseConfig {
 
 fn film(file_id: i64, name: &str, folder: &str) -> ArrivedFile {
     ArrivedFile {
-        file_id,
+        file_id: file_id.into(),
         name: name.to_string(),
         folder: folder.to_string(),
         size: 100,
@@ -522,7 +531,7 @@ async fn a_film_is_planned_and_applied_and_a_sample_is_not() {
     assert_eq!(moves[0].to_folder, "Movies/Movie Name (2019)");
     assert_eq!(moves[0].to_name, FILM_TARGET);
 
-    let out = s.organiser.apply(&[FILE]).await;
+    let out = s.organiser.apply(&[FILE.into()]).await;
     assert_eq!(out[0].status, "applied", "{:?}", out[0].error);
     r.assert_async().await;
     m.assert_async().await;
@@ -539,7 +548,7 @@ async fn a_film_move_is_undone() {
     let s = setup(&server, SyncMode::Stream, movies()).await;
     let repo = s.db.organise_moves();
     repo.plan(&NewMove {
-        file_id: FILE,
+        file_id: FILE.into(),
         kind: "movie".to_string(),
         from_folder: "Movie.Name.2019.1080p.BluRay-GRP".to_string(),
         from_name: FILM.to_string(),
@@ -551,7 +560,7 @@ async fn a_film_move_is_undone() {
     .unwrap();
     repo.applied(FILE, FILM, RELEASE_FOLDER).await.unwrap();
 
-    let out = s.organiser.undo(&[FILE]).await;
+    let out = s.organiser.undo(&[FILE.into()]).await;
     assert_eq!(out[0].status, "undone", "{:?}", out[0].error);
     m.assert_async().await;
     r.assert_async().await;

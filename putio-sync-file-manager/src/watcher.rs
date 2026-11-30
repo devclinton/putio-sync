@@ -580,13 +580,13 @@ impl TorrentWatchCore {
                     };
                     if let Err(e) = db
                         .sources()
-                        .record_transfer_origin(transfer.id, &origin)
+                        .record_transfer_origin(transfer.id.clone(), &origin)
                         .await
                     {
-                        warn!(transfer_id = transfer.id, error = %e, "Failed to record transfer origin");
+                        warn!(transfer_id = transfer.id.log(), error = %e, "Failed to record transfer origin");
                     }
                     if let Some((check, outcome)) = &check {
-                        record_upload_check(db, check, outcome, transfer.id).await;
+                        record_upload_check(db, check, outcome, transfer.id.clone()).await;
                     }
 
                     let (checksum, magnet_link) = if self.is_magnet_file(path) {
@@ -1013,7 +1013,7 @@ impl TorrentWatchCore {
                 .context("read the upload folder on Put.io")?
                 .file;
             names.push(entry.name);
-            next = entry.parent_id;
+            next = entry.parent_id.and_then(|parent| parent.number());
         }
         names.reverse();
         let path = names.join("/");
@@ -1049,8 +1049,15 @@ impl TorrentWatchCore {
         if pending.is_empty() {
             return;
         }
-        let transfers: HashMap<i64, Transfer> = match client.list_transfers().await {
-            Ok(listing) => listing.transfers.into_iter().map(|t| (t.id, t)).collect(),
+        let transfers: HashMap<putio_sync_client::RemoteId, Transfer> = match client
+            .list_transfers()
+            .await
+        {
+            Ok(listing) => listing
+                .transfers
+                .into_iter()
+                .map(|t| (t.id.clone(), t))
+                .collect(),
             Err(e) => {
                 warn!(error = %error_chain(&e), "Failed to list Put.io transfers for release checks");
                 return;
@@ -1058,10 +1065,11 @@ impl TorrentWatchCore {
         };
 
         for check in &pending {
-            match check.transfer_id.and_then(|id| transfers.get(&id)) {
+            match check.transfer_id.as_ref().and_then(|id| transfers.get(id)) {
                 Some(transfer) if !putio_check::is_gone(transfer) => {
                     if let Some(file_id) = transfer
                         .file_id
+                        .clone()
                         .filter(|_| putio_check::is_finished(transfer))
                     {
                         self.check_transfer(precheck, client, db, check, transfer, file_id)
@@ -1095,12 +1103,12 @@ impl TorrentWatchCore {
         db: &Database,
         check: &PendingCheck,
         transfer: &Transfer,
-        file_id: i64,
+        file_id: putio_sync_client::RemoteId,
     ) {
         let releases = db.releases();
         let bytes = putio_check::putio_bytes(transfer);
         let folder = match self
-            .folder_path(client, Some(transfer.save_parent_id))
+            .folder_path(client, transfer.save_parent_id.number())
             .await
         {
             Ok(folder) => folder,
@@ -1120,7 +1128,7 @@ impl TorrentWatchCore {
                     hash,
                     &check.name,
                     transfer,
-                    file_id,
+                    &file_id,
                     &policy,
                     source,
                 )
@@ -1147,7 +1155,7 @@ impl TorrentWatchCore {
                     kind: ReportKind::Rejected,
                     check_id: Some(check.id),
                     file_id: Some(file_id),
-                    transfer_id: Some(transfer.id),
+                    transfer_id: Some(transfer.id.clone()),
                     source: Some(source.as_str()),
                     watch_folder: check.watch_folder.as_deref(),
                     stage: Some(Stage::Putio.as_str()),
@@ -1452,7 +1460,7 @@ async fn record_upload_check(
     db: &Database,
     check: &WatchCheck,
     outcome: &Outcome,
-    transfer_id: i64,
+    transfer_id: putio_sync_client::RemoteId,
 ) {
     let (state, total) = match outcome {
         Outcome::Passed(meta) => (

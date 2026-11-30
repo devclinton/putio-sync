@@ -144,9 +144,15 @@ pub async fn execute_delete(
         io::stdout().flush()?;
 
         let result = if file.is_folder && recursive {
-            client.delete_folder_recursive(file.id).await
+            match file.id.putio() {
+                Ok(id) => client.delete_folder_recursive(id).await,
+                Err(e) => Err(e),
+            }
         } else {
-            client.delete_files(vec![file.id]).await
+            match file.id.putio() {
+                Ok(id) => client.delete_files(vec![id]).await,
+                Err(e) => Err(e),
+            }
         };
 
         match result {
@@ -343,11 +349,11 @@ mod tests {
     fn test_filter_files_with_pattern() {
         let files = vec![
             FileEntry {
-                id: 1,
+                id: 1.into(),
                 name: "file1.txt".to_string(),
                 size: 1024,
                 file_type: "FILE".to_string(),
-                parent_id: Some(0),
+                parent_id: Some(0.into()),
                 content_type: Some("text/plain".to_string()),
                 created_at: Some("2025-01-01T00:00:00Z".to_string()),
                 first_accessed_at: None,
@@ -360,11 +366,11 @@ mod tests {
                 sort_by: None,
             },
             FileEntry {
-                id: 2,
+                id: 2.into(),
                 name: "file2.mkv".to_string(),
                 size: 2048,
                 file_type: "VIDEO".to_string(),
-                parent_id: Some(0),
+                parent_id: Some(0.into()),
                 content_type: Some("video/x-matroska".to_string()),
                 created_at: Some("2025-01-02T00:00:00Z".to_string()),
                 first_accessed_at: None,
@@ -391,11 +397,11 @@ mod tests {
     fn test_filter_files_with_date() {
         let files = vec![
             FileEntry {
-                id: 1,
+                id: 1.into(),
                 name: "old_file.txt".to_string(),
                 size: 1024,
                 file_type: "FILE".to_string(),
-                parent_id: Some(0),
+                parent_id: Some(0.into()),
                 content_type: Some("text/plain".to_string()),
                 created_at: Some("2024-12-01T00:00:00Z".to_string()),
                 first_accessed_at: None,
@@ -408,11 +414,11 @@ mod tests {
                 sort_by: None,
             },
             FileEntry {
-                id: 2,
+                id: 2.into(),
                 name: "new_file.txt".to_string(),
                 size: 2048,
                 file_type: "FILE".to_string(),
-                parent_id: Some(0),
+                parent_id: Some(0.into()),
                 content_type: Some("text/plain".to_string()),
                 created_at: Some("2025-02-01T00:00:00Z".to_string()),
                 first_accessed_at: None,

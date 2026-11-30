@@ -151,7 +151,13 @@ async fn report_lists_each_decision() {
     let mut decisions: Vec<_> = report
         .files
         .iter()
-        .map(|f| (f.file_id, f.relative_path.as_str(), f.decision.clone()))
+        .map(|f| {
+            (
+                f.file_id.number().unwrap(),
+                f.relative_path.as_str(),
+                f.decision.clone(),
+            )
+        })
         .collect();
     decisions.sort_by_key(|d| d.0);
     assert_eq!(

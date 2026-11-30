@@ -21,13 +21,13 @@ fn video() -> Policy {
 fn walked(path: &str, size: i64, is_folder: bool) -> WalkedFile {
     let name = path.rsplit('/').next().unwrap().to_string();
     WalkedFile {
-        id: 1,
+        id: 1.into(),
         extension: (!is_folder)
             .then(|| name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()))
             .flatten(),
         name,
         size,
-        parent_id: 0,
+        parent_id: 0.into(),
         path: path.to_string(),
         is_folder,
         created_at: None,
@@ -94,7 +94,7 @@ fn an_incomplete_walk_is_not_judged() {
     );
     let mut tree = walk(vec![walked("/Show", 0, true)]);
     tree.errors.push(WalkError {
-        folder_id: 1,
+        folder_id: 1.into(),
         path: "/Show".to_string(),
         error: "500".to_string(),
     });

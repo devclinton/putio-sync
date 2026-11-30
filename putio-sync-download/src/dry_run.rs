@@ -5,6 +5,7 @@
 use crate::error::{DownloadError, DownloadResult};
 use crate::manager::DownloadConfig;
 use putio_sync_client::Provider;
+use putio_sync_client::RemoteId;
 use putio_sync_core::rules::{sanitize_name, Decision, Effective};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -72,7 +73,7 @@ pub async fn dry_run(
     let mut report = DryRunReport::default();
     let mut samples: Vec<DryRunItem> = Vec::new();
     let mut folders: HashMap<String, Effective> = HashMap::new();
-    let mut pending = vec![(0_i64, String::new())];
+    let mut pending = vec![(RemoteId::from(0), String::new())];
 
     while let Some((folder_id, folder_path)) = pending.pop() {
         let left = deadline.saturating_duration_since(Instant::now());
@@ -80,7 +81,7 @@ pub async fn dry_run(
             report.partial = true;
             break;
         }
-        let listing = match tokio::time::timeout(left, client.list_files(folder_id.into())).await {
+        let listing = match tokio::time::timeout(left, client.list_files(folder_id)).await {
             Ok(listing) => listing.map_err(DownloadError::ClientError)?,
             Err(_) => {
                 report.partial = true;
@@ -95,7 +96,7 @@ pub async fn dry_run(
                 } else {
                     format!("{folder_path}/{name}")
                 };
-                pending.push((file.id, path));
+                pending.push((file.id.clone(), path));
                 continue;
             }
             report.files_seen += 1;

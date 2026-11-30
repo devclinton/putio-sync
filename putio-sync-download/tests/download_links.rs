@@ -183,11 +183,11 @@ struct Expiring {
 
 fn expiring_file() -> FileEntry {
     FileEntry {
-        id: FILE,
+        id: FILE.into(),
         name: "film.mkv".to_string(),
         size: BODY.len() as i64,
         file_type: "VIDEO".to_string(),
-        parent_id: Some(0),
+        parent_id: Some(0.into()),
         content_type: None,
         created_at: None,
         first_accessed_at: None,
@@ -233,7 +233,7 @@ impl Provider for Expiring {
     fn list_files(&self, parent: RemoteId) -> BoxFuture<'_, ClientResult<FilesListResponse>> {
         Box::pin(async move {
             let mut root = expiring_file();
-            (root.id, root.is_folder) = (0, true);
+            (root.id, root.is_folder) = (0.into(), true);
             let files = if parent.number() == Some(0) {
                 vec![expiring_file()]
             } else {

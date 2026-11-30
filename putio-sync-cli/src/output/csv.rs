@@ -17,7 +17,7 @@ pub fn format_csv(files: &[FileEntry]) -> String {
             escape_csv(&file.name),
             file.size,
             file.file_type,
-            file.parent_id.unwrap_or(0),
+            file.parent_id.clone().unwrap_or(0.into()),
             file.created_at.as_deref().unwrap_or("")
         ));
     }
@@ -35,11 +35,11 @@ mod tests {
 
     fn create_test_file(id: i64, name: &str) -> FileEntry {
         FileEntry {
-            id,
+            id: id.into(),
             name: name.to_string(),
             size: 1024,
             file_type: "FILE".to_string(),
-            parent_id: Some(0),
+            parent_id: Some(0.into()),
             content_type: None,
             created_at: Some("2025-11-06T10:00:00Z".to_string()),
             first_accessed_at: None,

@@ -46,7 +46,7 @@ fn service(dir: &Path, settings: Vec<PluginSettings>) -> PluginsService {
 
 fn file() -> HookFile {
     HookFile {
-        id: 7,
+        id: 7.into(),
         name: "sample.mkv".to_string(),
         size: 1024,
         extension: "mkv".to_string(),
@@ -174,7 +174,7 @@ async fn failures_in_a_row_pause_the_hooks() {
         assert_eq!(plugins.filter(&file()).await, None);
     }
     let mut ok = file();
-    ok.id = 0;
+    ok.id = 0.into();
     assert!(plugins.filter(&ok).await.is_some());
     for _ in 1..MAX_FAILURES {
         assert_eq!(plugins.filter(&file()).await, None);

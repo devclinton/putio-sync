@@ -16,6 +16,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use putio_sync_client::RemoteId;
 use putio_sync_core::config::Config;
 use putio_sync_core::organise::OrganiseConfig;
 use putio_sync_db::OrganiseMove;
@@ -34,7 +35,7 @@ pub struct OrganiseBody {
 /// One move as the Put.io page shows it
 #[derive(Debug, Serialize)]
 pub struct MoveView {
-    pub file_id: i64,
+    pub file_id: RemoteId,
     pub kind: String,
     pub from_folder: String,
     pub from_name: String,
@@ -66,7 +67,7 @@ impl From<OrganiseMove> for MoveView {
 /// POST /organise/apply|undo|dismiss
 #[derive(Debug, Deserialize)]
 pub struct FileIds {
-    pub file_ids: Vec<i64>,
+    pub file_ids: Vec<RemoteId>,
 }
 
 /// The reply: what happened to each id
@@ -126,7 +127,7 @@ fn organiser(state: &AppState) -> Result<&Arc<Organiser>, ApiError> {
     })
 }
 
-fn ids(body: Result<Json<FileIds>, JsonRejection>) -> Result<Vec<i64>, ApiError> {
+fn ids(body: Result<Json<FileIds>, JsonRejection>) -> Result<Vec<RemoteId>, ApiError> {
     let FileIds { file_ids } = super::settings::body(body)?;
     if file_ids.is_empty() || file_ids.len() > putio_sync_download::organise::MAX_BATCH {
         return Err(ApiError::BadRequest(format!(

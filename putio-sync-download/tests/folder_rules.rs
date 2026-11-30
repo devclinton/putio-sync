@@ -156,7 +156,7 @@ async fn queued(db: &Database) -> Vec<i64> {
         .await
         .unwrap()
         .into_iter()
-        .map(|item| item.file_id)
+        .filter_map(|item| item.file_id.number())
         .collect();
     ids.sort();
     ids
@@ -229,7 +229,7 @@ async fn a_file_queued_later_loses_its_decision() {
         .await
         .unwrap()
         .iter()
-        .map(|d| d.file_id)
+        .filter_map(|d| d.file_id.number())
         .collect();
     assert_eq!(left, vec![13], "only setup.exe is still blocked");
     drop(server);

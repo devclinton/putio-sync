@@ -444,7 +444,7 @@ async fn queue_filters_by_transfer() {
             .record(
                 file_id,
                 &DownloadSource {
-                    transfer_id: Some(transfer_id),
+                    transfer_id: Some(transfer_id.into()),
                     source_type: None,
                     tracker_host: None,
                     is_private: false,

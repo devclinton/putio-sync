@@ -216,7 +216,7 @@ async fn switch_on_stops_running_files_and_requeues_them_pending() {
             .unwrap();
     }
     // File 3 was paused on its own before the switch
-    db.queue().pause_files(&[3]).await.unwrap();
+    db.queue().pause_files(&[3.into()]).await.unwrap();
 
     let worker = manager.clone();
     let run = tokio::spawn(async move { worker.process_queue().await });
@@ -269,7 +269,7 @@ async fn switch_off_lets_workers_claim_again_without_touching_rows() {
         .add(2, "file2.mkv", SIZE as i64, "", "", 1, QueueStatus::Pending)
         .await
         .unwrap();
-    db.queue().pause_files(&[2]).await.unwrap();
+    db.queue().pause_files(&[2.into()]).await.unwrap();
     manager.set_nas_paused(true).await.unwrap();
     assert!(!manager.process_queue().await.unwrap());
 
@@ -279,7 +279,7 @@ async fn switch_off_lets_workers_claim_again_without_touching_rows() {
     let after = db.queue().get_all().await.unwrap();
     let rows = |list: &[putio_sync_db::models::QueueItem]| {
         list.iter()
-            .map(|r| (r.file_id, r.status.clone(), r.priority))
+            .map(|r| (r.file_id.clone(), r.status.clone(), r.priority))
             .collect::<Vec<_>>()
     };
     assert_eq!(rows(&before), rows(&after), "switching off touches no row");
@@ -292,8 +292,8 @@ async fn switch_off_lets_workers_claim_again_without_touching_rows() {
     })
     .await;
     assert_eq!(status_of(&db, 2).await, "paused");
-    db.queue().pause_files(&[1]).await.unwrap();
-    manager.stop_files(&[1]).await;
+    db.queue().pause_files(&[1.into()]).await.unwrap();
+    manager.stop_files(&[1.into()]).await;
     tokio::time::timeout(Duration::from_secs(5), run)
         .await
         .expect("the download stops")
