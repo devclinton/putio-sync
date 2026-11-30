@@ -82,7 +82,12 @@ fn magnet_attr(hash: &str) -> String {
 
 /// An app whose `[search]` points at `server`; no public cache is ever asked
 async fn app_for(server: &mockito::ServerGuard) -> TestApp {
-    let url = format!("{}/1/api", server.url());
+    app_at(server, "/1/api").await
+}
+
+/// The same, with the feed at `path` of `server`
+async fn app_at(server: &mockito::ServerGuard, path: &str) -> TestApp {
+    let url = format!("{}{path}", server.url());
     test_app_with(move |config| {
         config.search = SearchConfig {
             url,
@@ -97,8 +102,16 @@ async fn app_for(server: &mockito::ServerGuard) -> TestApp {
 
 /// Serve `body` for every search of `server`, and say nothing of Put.io's token there
 async fn serve_feed(server: &mut mockito::ServerGuard, body: String) -> mockito::Mock {
+    serve_feed_at(server, "/1/api", body).await
+}
+
+async fn serve_feed_at(
+    server: &mut mockito::ServerGuard,
+    path: &str,
+    body: String,
+) -> mockito::Mock {
     server
-        .mock("GET", "/1/api")
+        .mock("GET", path)
         .match_query(Matcher::AllOf(vec![
             Matcher::UrlEncoded("t".into(), "search".into()),
             Matcher::UrlEncoded("apikey".into(), KEY.into()),
@@ -341,8 +354,10 @@ async fn a_failing_server_is_a_502_in_our_own_words() {
 #[tokio::test]
 async fn searches_are_rate_limited_per_server() {
     let mut server = mockito::Server::new_async().await;
-    let _feed = serve_feed(&mut server, feed(&[])).await;
-    let app = app_for(&server).await;
+    // The count is kept for the whole program by feed address, and mockito hands a
+    // server that one test is done with to the next, so this feed has a path of its own
+    let _feed = serve_feed_at(&mut server, "/limited/api", feed(&[])).await;
+    let app = app_at(&server, "/limited/api").await;
     for _ in 0..20 {
         assert_eq!(app.get("/search?q=x").await.status(), StatusCode::OK);
     }
