@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use putio_sync_client::{error_chain, require_putio, NewTransfer, Provider};
+use putio_sync_client::{error_chain, putio_for, Feature, NewTransfer, Provider};
 use putio_sync_core::config::{normalize_arr_category, ArrServer, ArrSettings, PrecheckConfig};
 use putio_sync_core::pipeline_gate::PipelineGate;
 use putio_sync_core::rules::RuleSet;
@@ -1227,7 +1227,7 @@ impl ArrService {
                         parent, "Creating Put.io folder for arr category"
                     );
                     // Making a folder is Put.io's own
-                    require_putio(&self.client)
+                    putio_for(&self.client, Feature::Folders)
                         .map_err(refused)?
                         .create_folder(segment, parent)
                         .await

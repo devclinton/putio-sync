@@ -14,6 +14,12 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Changed
 
+- New config key `[provider] name` says which cloud provider the install uses (069, step
+  5). `putio` is the default and the only provider today, so nothing changes and an
+  existing config file needs no edit. Any other name is a config error at startup, and a
+  change needs a restart. `GET /status` now lists the provider and what it can do under
+  `provider`. What a provider cannot do is switched off and said so (the API answers
+  `501`); Put.io can do all of it.
 - Internal, with no change in behaviour: the downloader, the API, the Radarr/Sonarr
   service, storage and the pre-check reach Put.io through a provider interface (069, step
   1), the groundwork for other cloud providers. Put.io is the only provider.

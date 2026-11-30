@@ -66,7 +66,11 @@ async fn build(config_path: Option<PathBuf>) -> Result<Doctor> {
     };
     let config =
         Config::load(&path).with_context(|| format!("Could not load {}", path.display()))?;
-    let client = Arc::new(build_client(&config)?);
+    // The doctor runs on any provider and skips the checks that provider has nothing for
+    let client: Arc<dyn putio_sync_client::Provider> = match config.provider.info()?.name {
+        putio_sync_client::DEFAULT_PROVIDER => Arc::new(build_client(&config)?),
+        _ => putio_sync_core::provider::connect(&config)?,
+    };
     // Not `prepare`: the doctor only looks, and reports a database left in the download folder
     let db_path = putio_sync_core::database::path_for(&config, Some(&path));
     let db = if db_path.is_file() {

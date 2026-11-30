@@ -31,6 +31,7 @@ pub async fn execute_delete(
 
     // Load configuration
     let config = load_config(config_path)?;
+    crate::commands::putio_only(&config.provider, &[putio_sync_client::Feature::Folders])?;
 
     // Create API client
     let auth = config

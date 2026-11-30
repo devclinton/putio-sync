@@ -87,6 +87,28 @@ pub(crate) fn server_reload(
     Ok(config)
 }
 
+/// Stop a command the chosen provider cannot run (feature 069), before it signs in or
+/// reads anything. A command asks for the features it needs; every command that calls
+/// this is also still written against Put.io, so any other provider is refused too. An
+/// unknown `[provider] name` is the config error it is everywhere else.
+pub(crate) fn putio_only(
+    provider: &putio_sync_core::provider::CloudProviderConfig,
+    needs: &[putio_sync_client::Feature],
+) -> anyhow::Result<()> {
+    let info = provider.info()?;
+    let has_all = needs.iter().all(|f| info.capabilities.has(*f));
+    if has_all && info.name == putio_sync_client::DEFAULT_PROVIDER {
+        return Ok(());
+    }
+    Err(anyhow::anyhow!(
+        "{}",
+        t!(
+            "This command is not available with the provider in use ({0}).",
+            info.label
+        )
+    ))
+}
+
 /// The error for a missing OAuth token, with the next step (the same for every command)
 pub(crate) fn missing_token() -> anyhow::Error {
     anyhow::anyhow!(

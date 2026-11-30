@@ -961,6 +961,7 @@
  "Not a Radarr or Sonarr server": "Không phải là máy chủ Radarr hoặc Sonarr",
  "Not a valid .torrent": "Không phải là .torrent hợp lệ",
  "Not answering": "Không trả lời",
+ "Not available with this provider.": "Không có sẵn với nhà cung cấp này.",
  "Not available yet. It fills in after the first sync.": "Chưa có. Sẽ được điền sau lần đồng bộ đầu tiên.",
  "Not checked": "Chưa kiểm tra",
  "Not checked yet.": "Chưa được kiểm tra.",

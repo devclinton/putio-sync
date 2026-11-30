@@ -252,10 +252,10 @@ mod sqlite {
 
 /// What a provider can do beyond the core operations
 ///
-/// `Default` is a provider that can do none of it. Nothing is switched on or off by
-/// these flags yet: with one provider there is nothing to gate. They are here so each
-/// later provider says what it lacks in one place.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// `Default` is a provider that can do none of it. A feature that needs one of these
+/// checks it first with [`require`] or [`putio_for`] and says "not available" when the
+/// provider lacks it; the API reports the whole set so the UI can hide what is off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
 pub struct Capabilities {
     /// Files live in folders that can be listed, made and deleted
     pub folders: bool,
@@ -390,6 +390,129 @@ pub trait Provider: Send + Sync + 'static {
     fn as_putio(&self) -> Option<&PutioApiClient> {
         None
     }
+}
+
+/// A feature that only some providers have: one per [`Capabilities`] flag a user can
+/// run into
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Feature {
+    /// Folders: browsing, making and removing them
+    Folders,
+    /// Moving and renaming files and folders
+    MoveRename,
+    /// Saving a transfer into a chosen folder
+    SaveIntoFolder,
+    /// The provider's own subtitle lookup
+    SubtitleLookup,
+    /// The provider's MP4 conversion
+    Mp4Conversion,
+    /// Searching files by name
+    Search,
+    /// Retrying or adding again a failed transfer
+    RetryTransfer,
+    /// Clearing finished transfers from the list
+    CleanTransfers,
+    /// A call from the provider when a transfer finishes
+    TransferCallback,
+    /// Uploading a file to the account
+    Upload,
+}
+
+impl Feature {
+    /// Every feature, in the order of the [`Capabilities`] fields
+    pub const ALL: [Feature; 10] = [
+        Feature::Folders,
+        Feature::MoveRename,
+        Feature::SaveIntoFolder,
+        Feature::SubtitleLookup,
+        Feature::Mp4Conversion,
+        Feature::Search,
+        Feature::RetryTransfer,
+        Feature::CleanTransfers,
+        Feature::TransferCallback,
+        Feature::Upload,
+    ];
+
+    /// The name of the [`Capabilities`] field, which is also the key in the API
+    pub fn key(self) -> &'static str {
+        match self {
+            Feature::Folders => "folders",
+            Feature::MoveRename => "move_rename",
+            Feature::SaveIntoFolder => "save_into_folder",
+            Feature::SubtitleLookup => "subtitle_lookup",
+            Feature::Mp4Conversion => "mp4_conversion",
+            Feature::Search => "search",
+            Feature::RetryTransfer => "retry_transfer",
+            Feature::CleanTransfers => "clean_transfers",
+            Feature::TransferCallback => "transfer_callback",
+            Feature::Upload => "upload",
+        }
+    }
+
+    /// The feature in a few plain words, for an error message or a log line
+    pub fn label(self) -> &'static str {
+        match self {
+            Feature::Folders => "Folders",
+            Feature::MoveRename => "Moving and renaming",
+            Feature::SaveIntoFolder => "Saving into a chosen folder",
+            Feature::SubtitleLookup => "Subtitle lookup",
+            Feature::Mp4Conversion => "MP4 conversion",
+            Feature::Search => "Search",
+            Feature::RetryTransfer => "Retrying a transfer",
+            Feature::CleanTransfers => "Clearing finished transfers",
+            Feature::TransferCallback => "Transfer callbacks",
+            Feature::Upload => "Uploading a file",
+        }
+    }
+}
+
+impl Capabilities {
+    /// Whether the provider has `feature`
+    pub fn has(&self, feature: Feature) -> bool {
+        match feature {
+            Feature::Folders => self.folders,
+            Feature::MoveRename => self.move_rename,
+            Feature::SaveIntoFolder => self.save_into_folder,
+            Feature::SubtitleLookup => self.subtitle_lookup,
+            Feature::Mp4Conversion => self.mp4_conversion,
+            Feature::Search => self.search,
+            Feature::RetryTransfer => self.retry_transfer,
+            Feature::CleanTransfers => self.clean_transfers,
+            Feature::TransferCallback => self.transfer_callback,
+            Feature::Upload => self.upload,
+        }
+    }
+
+    /// `Ok` when the provider called `provider` has `feature`, else
+    /// [`ClientError::NotAvailable`]
+    pub fn require(&self, provider: &'static str, feature: Feature) -> ClientResult<()> {
+        if self.has(feature) {
+            Ok(())
+        } else {
+            Err(ClientError::NotAvailable {
+                provider,
+                feature: feature.label(),
+            })
+        }
+    }
+}
+
+/// `Ok` when `provider` has `feature`, else [`ClientError::NotAvailable`]. Asked before
+/// any work is done, so a feature a provider lacks is refused at once.
+pub fn require(provider: &dyn Provider, feature: Feature) -> ClientResult<()> {
+    provider.capabilities().require(provider.name(), feature)
+}
+
+/// The Put.io client for a feature that is still written against Put.io: `feature` is
+/// checked first, so a provider without it gets [`ClientError::NotAvailable`]. A
+/// provider that has the feature but is not Put.io gets the same answer until the
+/// feature is written for it.
+pub fn putio_for(provider: &dyn Provider, feature: Feature) -> ClientResult<&PutioApiClient> {
+    require(provider, feature)?;
+    provider.as_putio().ok_or(ClientError::NotAvailable {
+        provider: provider.name(),
+        feature: feature.label(),
+    })
 }
 
 /// The Put.io client behind `provider`, or an error for a feature only Put.io has

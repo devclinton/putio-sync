@@ -59,6 +59,16 @@ pub async fn execute_login(
     no_browser: bool,
     config_path: Option<PathBuf>,
 ) -> Result<()> {
+    // This is Put.io's sign-in. A config that names another provider is told so
+    // before a browser opens (feature 069); no config yet means Put.io.
+    let existing = config_path
+        .clone()
+        .or_else(|| Config::default_path().ok())
+        .filter(|path| path.exists())
+        .and_then(|path| Config::load(&path).ok());
+    if let Some(config) = &existing {
+        crate::commands::putio_only(&config.provider, &[])?;
+    }
     println!("\n{}\n", t!("=== Put.io OAuth Token Helper ==="));
     println!(
         "{}",

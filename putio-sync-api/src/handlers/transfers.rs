@@ -8,7 +8,7 @@ use crate::models::transfers::{
 use crate::models::{ListResponse, SuccessResponse};
 use base64::Engine;
 use putio_sync_client::RemoteId;
-use putio_sync_client::{require_putio, NewTransfer, Provider, PutioApiClient, ReaddError};
+use putio_sync_client::{putio_for, Feature, NewTransfer, Provider, PutioApiClient, ReaddError};
 use putio_sync_core::stall::StallTracker;
 use std::time::SystemTime;
 
@@ -63,6 +63,14 @@ pub async fn add_transfer(
     client: &dyn Provider,
     request: AddTransferRequest,
 ) -> ApiResult<TransferResponse> {
+    // Asked before anything is sent or stored: a folder to save into, and a .torrent
+    // file to upload, are features a provider may lack (feature 069)
+    if request.parent_id != 0 {
+        putio_sync_client::require(client, Feature::SaveIntoFolder)?;
+    }
+    if request.url.is_none() && request.file_data.is_some() {
+        putio_for(client, Feature::Upload)?;
+    }
     // Add transfer based on what's provided
     let transfer = if let Some(url) = request.url {
         // Add via URL (magnet link or torrent URL)
@@ -85,7 +93,7 @@ pub async fn add_transfer(
         })?;
 
         // Upload the file; only Put.io takes one this way
-        let result = require_putio(client)?
+        let result = putio_for(client, Feature::Upload)?
             .add_transfer_file(
                 &temp_file_path,
                 Some(super::putio_id(&request.parent_id)?),

@@ -961,6 +961,7 @@
  "Not a Radarr or Sonarr server": "Не сервер Radarr или Sonarr",
  "Not a valid .torrent": "Недействительный .torrent",
  "Not answering": "Не отвечаю",
+ "Not available with this provider.": "Недоступно с этим поставщиком.",
  "Not available yet. It fills in after the first sync.": "Пока недоступно. Заполняется после первой синхронизации.",
  "Not checked": "Не проверено",
  "Not checked yet.": "Еще не проверено.",

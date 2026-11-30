@@ -326,6 +326,14 @@ fn spawn_watch_daemon(config: Config) -> std::thread::JoinHandle<()> {
             .expect("Failed to create Tokio runtime");
 
         rt.block_on(async move {
+            // Watching a folder uploads .torrent files, which a provider may not take
+            if !config.provider.capabilities().upload {
+                info!(
+                    provider = %config.provider.name,
+                    "Watch daemon not started: uploading a .torrent file is not available with this provider"
+                );
+                return;
+            }
             info!("Watch daemon started");
             info!("  Directories: {:?}", config.watch.paths);
             info!("  Interval: {}s", config.watch.refresh_cycle);
@@ -411,42 +419,21 @@ fn spawn_download_daemon(
             );
             info!("  Workers: {}", config.download.workers);
 
-            // Create API client
-            let auth_config = match config.auth {
-                Some(auth) => auth,
-                None => {
-                    warn!("Download daemon: No authentication configured, stopping");
+            // This loop reads Put.io's transfer list and file details
+            if config.provider.name != putio_sync_client::DEFAULT_PROVIDER {
+                info!(
+                    provider = %config.provider.name,
+                    "Download daemon not started: it is not available with this provider"
+                );
+                return;
+            }
+            let client = match putio_sync_core::provider::credentials(&config) {
+                Ok(credentials) => {
+                    Arc::new(putio_sync_client::registry::connect_putio(credentials))
+                }
+                Err(e) => {
+                    warn!("Download daemon: {}, stopping", e);
                     return;
-                }
-            };
-
-            let client = match auth_config.auth_method {
-                AuthMethod::Token => {
-                    let token = match auth_config.token {
-                        Some(t) => t,
-                        None => {
-                            warn!("Token not configured, stopping");
-                            return;
-                        }
-                    };
-                    Arc::new(PutioApiClient::new(token))
-                }
-                AuthMethod::AppPassword => {
-                    let username = match auth_config.username {
-                        Some(u) => u,
-                        None => {
-                            warn!("Username not configured, stopping");
-                            return;
-                        }
-                    };
-                    let password = match auth_config.password {
-                        Some(p) => p,
-                        None => {
-                            warn!("Password not configured, stopping");
-                            return;
-                        }
-                    };
-                    Arc::new(PutioApiClient::with_credentials(username, password))
                 }
             };
 

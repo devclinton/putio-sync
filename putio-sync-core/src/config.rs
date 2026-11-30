@@ -185,6 +185,12 @@ pub struct Config {
     /// Put.io app settings (`[putio]`, feature 013)
     #[serde(default, skip_serializing_if = "PutioConfig::is_empty")]
     pub putio: PutioConfig,
+    /// Which cloud provider this install uses (`[provider]`, feature 069)
+    #[serde(
+        default,
+        skip_serializing_if = "crate::provider::CloudProviderConfig::is_default"
+    )]
+    pub provider: crate::provider::CloudProviderConfig,
     /// Sync configuration
     #[serde(default)]
     pub sync: SyncConfig,
@@ -1744,6 +1750,7 @@ impl Config {
     ///
     /// ```no_run
     pub fn validate(&self) -> CoreResult<()> {
+        self.provider.validate()?;
         crate::bandwidth::validate(&self.download).map_err(CoreError::ConfigError)?;
         crate::download_window::validate(&self.download).map_err(CoreError::ConfigError)?;
         self.download
@@ -2108,6 +2115,7 @@ impl ConfigBuilder {
             arr: ArrConfig::default(),
             doctor: DoctorConfig::default(),
             putio: PutioConfig::default(),
+            provider: Default::default(),
             precheck: PrecheckConfig::default(),
             storage: StorageConfig::default(),
             tailscale: TailscaleConfig::default(),
@@ -3488,6 +3496,7 @@ mod tests {
             arr: ArrConfig::default(),
             doctor: DoctorConfig::default(),
             putio: PutioConfig::default(),
+            provider: Default::default(),
             precheck: PrecheckConfig::default(),
             storage: StorageConfig::default(),
             tailscale: TailscaleConfig::default(),

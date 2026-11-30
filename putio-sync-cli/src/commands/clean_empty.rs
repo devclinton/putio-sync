@@ -20,6 +20,7 @@ pub async fn execute_clean_empty(
     config_path: Option<PathBuf>,
 ) -> Result<()> {
     let config = load_config(config_path)?;
+    crate::commands::putio_only(&config.provider, &[putio_sync_client::Feature::Folders])?;
     let client = Arc::new(build_client(&config)?);
     let cleanup = EmptyFolderCleanup::from_config(client, &config);
 

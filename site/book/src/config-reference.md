@@ -36,6 +36,14 @@ Put.io app settings (`[putio]`, feature 013)
 |-----|------|---------|-------------|---------|-------------|
 | `app_id` | string | unset | `PUTIO_SYNC_APP_ID` | live | Public app ID for the device link (put.io/link). `PUTIO_SYNC_APP_ID` overrides it; it overrides the built-in one. |
 
+## `[provider]`
+
+Which cloud provider this install uses (`[provider]`, feature 069)
+
+| Key | Type | Default | Environment | Applies | Description |
+|-----|------|---------|-------------|---------|-------------|
+| `name` | string | `"putio"` |  | restart | The provider to use. Default `putio`, the only one this version has. |
+
 ## `[sync]`
 
 Sync configuration

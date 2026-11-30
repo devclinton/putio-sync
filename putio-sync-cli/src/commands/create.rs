@@ -28,6 +28,8 @@ pub async fn execute_create(
 
     // Load configuration
     let config = load_config(config_path)?;
+    // Adding from a file or a watch folder uploads the way Put.io takes it
+    crate::commands::putio_only(&config.provider, &[])?;
 
     // Create API client
     let auth_config = config.auth.ok_or_else(|| {

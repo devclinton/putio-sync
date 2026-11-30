@@ -1,0 +1,119 @@
+//! The providers this build knows, and the one place a provider is made (feature 069)
+//!
+//! `[provider] name` in the config is looked up in [`PROVIDERS`]. A provider is added
+//! in two steps, both in this file: a row in [`PROVIDERS`] and an arm in [`connect`].
+//! Nothing else names a provider.
+
+use std::sync::Arc;
+
+use crate::{Capabilities, ClientError, ClientResult, Provider, PutioApiClient};
+
+/// The provider used when the config names none
+pub const DEFAULT_PROVIDER: &str = "putio";
+
+/// A provider this build can use
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProviderInfo {
+    /// The name in `[provider] name`
+    pub name: &'static str,
+    /// The name people know it by
+    pub label: &'static str,
+    /// What it can do beyond the core operations
+    pub capabilities: Capabilities,
+}
+
+/// Every provider this build can use. The next provider is registered here and in
+/// [`connect`].
+pub const PROVIDERS: &[ProviderInfo] = &[ProviderInfo {
+    name: "putio",
+    label: "Put.io",
+    capabilities: Capabilities::PUTIO,
+}];
+
+/// The provider called `name`, if this build has it
+pub fn provider_info(name: &str) -> Option<&'static ProviderInfo> {
+    PROVIDERS.iter().find(|p| p.name == name)
+}
+
+/// The names `[provider] name` accepts
+pub fn provider_names() -> Vec<&'static str> {
+    PROVIDERS.iter().map(|p| p.name).collect()
+}
+
+/// How to sign in to a provider
+#[derive(Clone)]
+pub enum Credentials {
+    /// An OAuth or API token
+    Token(String),
+    /// A user name and an app password
+    AppPassword {
+        /// User name or email
+        username: String,
+        /// App-specific password
+        password: String,
+    },
+}
+
+/// Make the provider called `name`, signed in with `credentials`
+///
+/// The only place a provider is constructed for the running program. An unknown name
+/// is an error that lists the known ones.
+pub fn connect(name: &str, credentials: Credentials) -> ClientResult<Arc<dyn Provider>> {
+    match name {
+        "putio" => Ok(Arc::new(connect_putio(credentials))),
+        other => Err(unknown_provider(other)),
+    }
+}
+
+/// The Put.io client for `credentials`
+pub fn connect_putio(credentials: Credentials) -> PutioApiClient {
+    match credentials {
+        Credentials::Token(token) => PutioApiClient::new(token),
+        Credentials::AppPassword { username, password } => {
+            PutioApiClient::with_credentials(username, password)
+        }
+    }
+}
+
+/// The error for a provider name this build does not have
+pub fn unknown_provider(name: &str) -> ClientError {
+    ClientError::InternalError(unknown_provider_message(name))
+}
+
+/// What to say about a provider name this build does not have
+pub fn unknown_provider_message(name: &str) -> String {
+    format!(
+        "unknown provider \"{name}\" in [provider] name; this version supports: {}",
+        provider_names().join(", ")
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn putio_is_the_default_and_the_only_provider() {
+        assert_eq!(provider_names(), [DEFAULT_PROVIDER]);
+        let putio = provider_info(DEFAULT_PROVIDER).unwrap();
+        assert_eq!(putio.label, "Put.io");
+        assert_eq!(putio.capabilities, Capabilities::PUTIO);
+    }
+
+    #[test]
+    fn connect_makes_putio_and_refuses_any_other_name() {
+        let provider = connect("putio", Credentials::Token("t".into())).unwrap();
+        assert_eq!(provider.name(), "putio");
+        assert!(provider.as_putio().is_some());
+
+        for name in ["real-debrid", "fake", "Putio", ""] {
+            assert!(provider_info(name).is_none(), "{name}");
+            let error = connect(name, Credentials::Token("t".into()))
+                .err()
+                .expect("not a provider");
+            let message = error.to_string();
+            assert!(message.contains("unknown provider"), "{message}");
+            assert!(message.contains("putio"), "{message}");
+        }
+    }
+}

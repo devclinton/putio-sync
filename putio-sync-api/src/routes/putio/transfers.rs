@@ -35,8 +35,8 @@ use axum::{
     Json, Router,
 };
 use base64::Engine;
-use putio_sync_client::require_putio;
 use putio_sync_client::RemoteId;
+use putio_sync_client::{putio_for, Feature};
 use putio_sync_db::models::{Origin, TransferOrigin};
 use putio_sync_db::Choice;
 use putio_sync_download::waiting::code;
@@ -174,9 +174,12 @@ async fn retry_transfer(
     State(state): State<AppState>,
     Path(transfer_id): Path<RemoteId>,
 ) -> Result<Json<TransferResponse>, ApiError> {
-    transfers::retry_transfer(require_putio(&state.client)?, putio_id(&transfer_id)?)
-        .await
-        .map(Json)
+    transfers::retry_transfer(
+        putio_for(&state.client, Feature::RetryTransfer)?,
+        putio_id(&transfer_id)?,
+    )
+    .await
+    .map(Json)
 }
 
 /// Cancel a transfer and add its magnet again to the same folder (feature 007)
@@ -186,9 +189,12 @@ async fn readd_transfer(
     State(state): State<AppState>,
     Path(transfer_id): Path<RemoteId>,
 ) -> Result<Json<ReaddResponse>, ApiError> {
-    transfers::readd_transfer(require_putio(&state.client)?, putio_id(&transfer_id)?)
-        .await
-        .map(Json)
+    transfers::readd_transfer(
+        putio_for(&state.client, Feature::RetryTransfer)?,
+        putio_id(&transfer_id)?,
+    )
+    .await
+    .map(Json)
 }
 
 /// The ids of a bulk request body; a bad body or an empty list is 400
@@ -223,7 +229,7 @@ async fn retry_transfers(
         .iter()
         .map(putio_id)
         .collect::<Result<Vec<i64>, ApiError>>()?;
-    transfers::retry_transfers(require_putio(&state.client)?, ids)
+    transfers::retry_transfers(putio_for(&state.client, Feature::RetryTransfer)?, ids)
         .await
         .map(Json)
 }
@@ -236,7 +242,7 @@ async fn clear_transfers(
     request: Result<Json<ClearRequest>, JsonRejection>,
 ) -> Result<Json<ClearResponse>, ApiError> {
     let Json(request) = request.map_err(|rejection| ApiError::BadRequest(rejection.body_text()))?;
-    transfers::clear_transfers(require_putio(&state.client)?, request)
+    transfers::clear_transfers(putio_for(&state.client, Feature::CleanTransfers)?, request)
         .await
         .map(Json)
 }

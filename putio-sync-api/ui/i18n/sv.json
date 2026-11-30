@@ -961,6 +961,7 @@
  "Not a Radarr or Sonarr server": "Inte en Radarr- eller Sonarr-server",
  "Not a valid .torrent": "Inte en giltig .torrent",
  "Not answering": "Svarar inte",
+ "Not available with this provider.": "Inte tillgängligt med den här leverantören.",
  "Not available yet. It fills in after the first sync.": "Inte tillgängligt ännu. Det fylls i efter den första synkningen.",
  "Not checked": "Inte kontrollerad",
  "Not checked yet.": "Inte kontrollerad än.",

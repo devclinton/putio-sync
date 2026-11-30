@@ -22,7 +22,7 @@ pub use schedule::{run_scheduled, STARTUP_DELAY};
 use checks::Ctx;
 use chrono::Utc;
 use futures_util::future::join_all;
-use putio_sync_client::PutioApiClient;
+use putio_sync_client::Provider;
 use putio_sync_core::cleanup::EmptyFolderCleanup;
 use putio_sync_core::config::{Config, DoctorConfig};
 use putio_sync_core::events::{self, DoctorProblem, Payload};
@@ -40,7 +40,7 @@ use tracing::info;
 
 /// Runs the checks and fixes, and keeps the latest report
 pub struct Doctor {
-    client: Arc<PutioApiClient>,
+    client: Arc<dyn Provider>,
     db: Option<Arc<Database>>,
     cleanup: Arc<EmptyFolderCleanup>,
     stalls: Option<Arc<StallTracker>>,
@@ -71,7 +71,7 @@ pub struct Doctor {
 impl Doctor {
     pub fn new(
         config: Config,
-        client: Arc<PutioApiClient>,
+        client: Arc<dyn Provider>,
         db: Option<Arc<Database>>,
         cleanup: Arc<EmptyFolderCleanup>,
     ) -> Self {

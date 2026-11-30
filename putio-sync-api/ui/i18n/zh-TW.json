@@ -961,6 +961,7 @@
  "Not a Radarr or Sonarr server": "不是 Radarr 或 Sonarr 伺服器",
  "Not a valid .torrent": "不是有效的 .torrent",
  "Not answering": "不回答",
+ "Not available with this provider.": "此供應商不支援。",
  "Not available yet. It fills in after the first sync.": "目前尚無法使用。首次同步後會自動填入。",
  "Not checked": "未檢查",
  "Not checked yet.": "尚未檢查。",

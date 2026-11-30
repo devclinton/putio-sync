@@ -26,6 +26,7 @@ pub async fn execute_list(output_format: String, config_path: Option<PathBuf>) -
     info!("Starting transfers list command");
 
     let config = load_config(config_path)?;
+    crate::commands::putio_only(&config.provider, &[])?;
     let client = create_api_client(&config)?;
 
     // Get transfers from API
@@ -71,6 +72,7 @@ pub async fn execute_cancel(
     }
 
     let config = load_config(config_path)?;
+    crate::commands::putio_only(&config.provider, &[])?;
     let client = create_api_client(&config)?;
 
     // Confirm deletion unless --yes flag is provided
@@ -107,6 +109,10 @@ pub async fn execute_retry(transfer_id: i64, config_path: Option<PathBuf>) -> Re
     info!("Starting transfers retry command");
 
     let config = load_config(config_path)?;
+    crate::commands::putio_only(
+        &config.provider,
+        &[putio_sync_client::Feature::RetryTransfer],
+    )?;
     let client = create_api_client(&config)?;
 
     // Retry transfer

@@ -733,6 +733,11 @@ fn defaults() -> toml::Table {
         }
     }
     put(&mut table, "putio", c::PutioConfig::default());
+    put(
+        &mut table,
+        "provider",
+        putio_sync_core::provider::CloudProviderConfig::default(),
+    );
     put(&mut table, "updates", c::UpdatesConfig::default());
     put(&mut table, "ui", c::UiConfig::default());
     put(

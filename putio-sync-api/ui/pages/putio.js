@@ -14,6 +14,7 @@ import { confirm, empty, h, toast } from "../app.js";
 import { flagControl, loadFlags } from "../flags.js";
 import { bytes, dateTime, utc } from "../format.js";
 import { listControls } from "../listctl.js";
+import { gate, loadProvider } from "../provider.js";
 import { ruleCard } from "../rules.js";
 import { selection } from "../select.js";
 import { storageCard } from "../storage.js";
@@ -72,6 +73,13 @@ export function mount(el, { path = [], query } = {}) {
     h("div", { class: "page-head" }, h("div", {}, h("h1", { text: "Put.io" }), els.crumbs), h("div", { class: "toolbar" }, ctl.filter, ctl.menu, els.org, els.clean)),
     h("div", { class: "stack" }, folder === 0 ? storageCard(load).el : null, rule.el, els.details, els.list),
   );
+  // 069: cleaning up and organising folders need a provider that has folders
+  const mounted = els;
+  loadProvider().then((p) => {
+    if (els !== mounted) return;
+    gate(p, "folders", els.clean);
+    gate(p, "move_rename", els.org);
+  });
   load();
 }
 

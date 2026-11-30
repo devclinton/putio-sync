@@ -961,6 +961,7 @@
  "Not a Radarr or Sonarr server": "रेडार या सोनार सर्वर नहीं",
  "Not a valid .torrent": "एक मान्य .torrent नहीं है",
  "Not answering": "जवाब नहीं दे रहा है",
+ "Not available with this provider.": "इस प्रदाता के साथ उपलब्ध नहीं है।",
  "Not available yet. It fills in after the first sync.": "अभी उपलब्ध नहीं है। पहले सिंक के बाद यह भर जाता है।",
  "Not checked": "जाँच नहीं किया गया",
  "Not checked yet.": "अभी तक चेक नहीं किया गया है।",

@@ -961,6 +961,7 @@
  "Not a Radarr or Sonarr server": "Ei Radarr- tai Sonarr-palvelin",
  "Not a valid .torrent": "Ei kelvollinen .torrent",
  "Not answering": "Ei vastaa",
+ "Not available with this provider.": "Ei käytettävissä tällä palveluntarjoajalla.",
  "Not available yet. It fills in after the first sync.": "Ei vielä saatavilla. Täyttyy ensimmäisen synkronoinnin jälkeen.",
  "Not checked": "Ei tarkistettu",
  "Not checked yet.": "Ei vielä tarkistettu.",

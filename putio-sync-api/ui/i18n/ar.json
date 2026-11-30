@@ -961,6 +961,7 @@
  "Not a Radarr or Sonarr server": "ليس خادم Radarr أو Sonarr",
  "Not a valid .torrent": "ليس ملف .torrent صالحًا",
  "Not answering": "لا يجيب",
+ "Not available with this provider.": "غير متاح مع هذا المزوّد.",
  "Not available yet. It fills in after the first sync.": "غير متاح بعد. يمتلئ بعد أول مزامنة.",
  "Not checked": "لم يتم التحقق منه",
  "Not checked yet.": "لم يتم التحقق منه بعد.",

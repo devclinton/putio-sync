@@ -515,8 +515,17 @@ rebuilt so the key takes either. Step 4: the models, the database code, the
 downloader, the API, the Radarr/Sonarr service, the pipeline and the CLI's
 queue commands hold such an id as it is; what is Put.io's own (folders,
 subtitles, DLNA, retrying a transfer) keeps numbers and refuses a text id
-with a plain message ([plan](specs/069-cloud-providers/plan.md)). Next:
-saying what a provider cannot do, then choosing one.
+with a plain message ([plan](specs/069-cloud-providers/plan.md)).
+
+Step 5: decided, one provider per install. `[provider] name` in the config
+file chooses it; `putio` is the default and the only name accepted, and
+nothing changes for an existing install. What a provider cannot do is
+refused up front and said so: the API answers 501, a command says it is not
+available, the doctor skips the check, the daemon does not start the job,
+and the web UI switches the control off. A stand-in provider used only by
+the tests (text ids, no folders, links that run out) proves the gates and a
+download from the queue to the disk. Next: Real-Debrid, built from its API
+documentation and not tested against a real account.
 
 ### 070 Pick files inside a transfer (done)
 

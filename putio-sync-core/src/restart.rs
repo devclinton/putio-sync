@@ -26,6 +26,8 @@ pub const RESTART_ONLY: &[(&str, &[&str])] = &[
     ),
     // The watch folders' release check, given to the daemon at startup
     ("precheck", &[]),
+    // The cloud provider is made once, at startup (feature 069)
+    ("provider", &[]),
 ];
 
 /// True when `section.key` is read only at startup

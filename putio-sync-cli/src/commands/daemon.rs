@@ -76,6 +76,17 @@ pub async fn execute_daemon(
     if let Err(e) = config.validate() {
         warn!(error = %e, "The configuration has a setting that will be refused in a future release; fix it in the config file");
     }
+    // An unknown `[provider] name` is refused now: there is nothing to run without a
+    // provider (feature 069)
+    let provider = config.provider.info()?;
+    let capabilities = provider.capabilities;
+    for (job, _) in jobs_off(&capabilities) {
+        info!(
+            job,
+            provider = provider.name,
+            "Not started: not available with this provider"
+        );
+    }
 
     let auth = config.auth.clone().ok_or_else(|| {
         anyhow!("No authentication credentials found. Please run 'putio-sync login' first.")
@@ -94,8 +105,10 @@ pub async fn execute_daemon(
         }
     };
 
-    // Determine watch directories
-    let watch_dirs = if watch_paths.is_empty() {
+    // Determine watch directories; none on a provider that takes no .torrent upload
+    let watch_dirs = if !capabilities.upload {
+        Vec::new()
+    } else if watch_paths.is_empty() {
         config.watch.paths.clone()
     } else {
         watch_paths
@@ -271,7 +284,9 @@ pub async fn execute_daemon(
     let cleanup = daemon
         .get_client()
         .map(|client| Arc::new(EmptyFolderCleanup::from_config(client, &config)));
-    if let Some(cleanup) = &cleanup {
+    // The daily run is not scheduled where there are no folders; the API's own run
+    // answers "not available"
+    if let Some(cleanup) = cleanup.as_ref().filter(|_| capabilities.folders) {
         daemon = daemon.with_cleanup(cleanup.clone());
     }
 
@@ -300,9 +315,11 @@ pub async fn execute_daemon(
     // `[organise]` from the organiser the API also configures.
     let mut organiser = None;
     if let (Some(manager), Some(client)) = (daemon.get_download_manager(), daemon.get_client()) {
-        let mut steps: Vec<Arc<dyn putio_sync_download::ArrivedStep>> =
-            vec![Arc::new(putio_sync_download::Mp4Step::new(client.clone()))];
-        if let Some(db) = daemon.get_database() {
+        let mut steps: Vec<Arc<dyn putio_sync_download::ArrivedStep>> = Vec::new();
+        if capabilities.mp4_conversion {
+            steps.push(Arc::new(putio_sync_download::Mp4Step::new(client.clone())));
+        }
+        if let Some(db) = daemon.get_database().filter(|_| capabilities.move_rename) {
             let o = Arc::new(putio_sync_download::Organiser::new(
                 client,
                 db,
@@ -332,7 +349,7 @@ pub async fn execute_daemon(
             manager.set_redirect(pipeline.clone());
             manager.set_delete_gate(pipeline.clone());
         }
-        if let Some(client) = daemon.get_client() {
+        if let Some(client) = daemon.get_client().filter(|_| capabilities.subtitle_lookup) {
             pipeline.use_putio(client);
         }
     }
@@ -376,7 +393,8 @@ pub async fn execute_daemon(
     // One media server for the daemon (it says goodbye on shutdown) and the API (its
     // Settings page applies changes), feature 022
     let media_server = Arc::new(putio_sync_dlna::MediaServer::new(
-        daemon.get_client(),
+        // Without folders there is no cloud folder to show; downloads are still served
+        daemon.get_client().filter(|_| capabilities.folders),
         config_file_path
             .parent()
             .unwrap_or(std::path::Path::new(".")),
@@ -565,6 +583,25 @@ fn start_trial(config_dir: &std::path::Path) -> Option<TrialGuard> {
     Some(TrialGuard(config_dir.to_path_buf()))
 }
 
+/// The background jobs the daemon does not start on a provider with `capabilities`,
+/// each with the feature it needs (feature 069). Put.io has them all, so none.
+pub(crate) fn jobs_off(
+    capabilities: &putio_sync_client::Capabilities,
+) -> Vec<(&'static str, putio_sync_client::Feature)> {
+    use putio_sync_client::Feature;
+    [
+        ("watch folders", Feature::Upload),
+        ("empty-folder cleanup", Feature::Folders),
+        ("media server cloud folder", Feature::Folders),
+        ("MP4 conversion", Feature::Mp4Conversion),
+        ("organising", Feature::MoveRename),
+        ("subtitle lookup", Feature::SubtitleLookup),
+    ]
+    .into_iter()
+    .filter(|(_, feature)| !capabilities.has(*feature))
+    .collect()
+}
+
 /// Give the daemon's shared Put.io client the config's `[auth] token`, so every service
 /// uses a new token from its next request. A config without a token keeps the one in use.
 fn apply_token(client: &PutioApiClient, config: &Config) {
@@ -632,6 +669,24 @@ fn daemon_config(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Put.io starts every background job; a provider that can do nothing starts none
+    /// of the six that need a feature
+    #[test]
+    fn background_jobs_follow_the_capabilities() {
+        use putio_sync_client::{Capabilities, Feature};
+        assert!(jobs_off(&Capabilities::PUTIO).is_empty());
+        let none = jobs_off(&Capabilities::default());
+        assert_eq!(none.len(), 6);
+        let only_search = Capabilities {
+            search: true,
+            upload: true,
+            ..Capabilities::default()
+        };
+        let off = jobs_off(&only_search);
+        assert!(!off.iter().any(|(job, _)| *job == "watch folders"));
+        assert!(off.contains(&("organising", Feature::MoveRename)));
+    }
 
     /// A new `[auth] token` reaches the shared client; a config without one keeps it
     #[test]
