@@ -2,7 +2,9 @@
 //! calls, a mock Whisper server and a fake ffmpeg. Unix only: the fakes are shell scripts.
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
+mod scripts;
+
+use scripts::script;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -65,13 +67,6 @@ impl SubtitleSource for Source {
         *self.downloads.lock().unwrap() += 1;
         Box::pin(async { Ok(SRT.as_bytes().to_vec()) })
     }
-}
-
-fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
-    let p = dir.join(name);
-    std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-    p
 }
 
 fn ffmpeg(dir: &Path) -> PathBuf {
