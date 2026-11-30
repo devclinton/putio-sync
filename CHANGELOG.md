@@ -192,6 +192,12 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Fixed
 
+- A Radarr/Sonarr item no longer gets stuck when its transfer finishes on Put.io almost at
+  once. The folder sync could download and delete the file before the *arr saw it finish,
+  and the item then asked Put.io for the missing file every 20 seconds and was never
+  imported. The sync now leaves files to the *arr while one of its items waits on them. If
+  an item's file is already gone, the item uses the existing download and finishes, or
+  fails once with "files gone from Put.io" (no blocklist) when nothing was downloaded.
 - `files list` and the other tables no longer crash on a long name with accented, CJK or
   emoji characters (the name was cut in the middle of a character), and their columns line
   up when names hold wide or combining characters.
