@@ -1,0 +1,1163 @@
+//! Real-Debrid as a provider (feature 069, T018). **Experimental**: written from the
+//! public API documentation and checked only against a mock server, never against a
+//! real account.
+//!
+//! How Real-Debrid differs from Put.io, and what this module does about it:
+//!
+//! - **No file tree.** The account holds torrents. A finished torrent with several
+//!   chosen files is shown as a folder at the root, with the folders its file paths
+//!   name inside it; a finished torrent with one chosen file is shown as that file at
+//!   the root. An unfinished torrent has no files yet.
+//! - **Ids are text.** A torrent is `rd:<torrent>`, a file `rd:<torrent>:<file number>`
+//!   and a folder inside a torrent `rd:<torrent>:d<n>`.
+//! - **A torrent waits until its files are chosen.** Every file is chosen
+//!   (`selectFiles` with `all`) for a torrent this process added.
+//! - **A download link takes two calls and runs out.** The torrent's `links` are matched
+//!   to its chosen files by order, the file's link is exchanged with `unrestrict/link`,
+//!   and the answer's size and name are checked against the file before anything is
+//!   downloaded.
+//! - **Only a whole torrent can be deleted.** See [`RealDebrid::delete_files`].
+//! - **250 requests a minute.** Every call waits its turn in a limiter kept a little
+//!   under that, and a 429 is tried again after a pause.
+
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use futures_util::future::BoxFuture;
+use reqwest::{Method, StatusCode};
+use serde::Deserialize;
+use tracing::{debug, warn};
+
+use crate::error::{NOT_FOUND_MESSAGE, UNAUTHORIZED_MESSAGE};
+use crate::{
+    AccountInfo, Capabilities, ClientError, ClientResult, DiskInfo, FileEntry, FilesListResponse,
+    NewTransfer, Provider, RemoteId, Transfer, TransferSource,
+};
+
+/// The name in `[provider] name`
+pub const NAME: &str = "real-debrid";
+/// What people call it
+pub const LABEL: &str = "Real-Debrid";
+/// The provider name in an id: `rd:…`
+pub const PREFIX: &str = "rd";
+/// Where the API is
+pub const DEFAULT_BASE_URL: &str = "https://api.real-debrid.com/rest/1.0";
+/// An environment variable that points the provider at another address, so the program
+/// can be tried against a mock. Read by debug builds only: a release build always
+/// sends the token to [`DEFAULT_BASE_URL`].
+pub const BASE_URL_VAR: &str = "PUTIO_SYNC_REAL_DEBRID_URL";
+
+/// What Real-Debrid can do beyond the core operations: none of the optional features.
+/// Its links run out, and a download link is fetched without the account's token.
+pub const CAPABILITIES: Capabilities = Capabilities {
+    folders: false,
+    move_rename: false,
+    save_into_folder: false,
+    subtitle_lookup: false,
+    mp4_conversion: false,
+    search: false,
+    retry_transfer: false,
+    clean_transfers: false,
+    transfer_callback: false,
+    upload: false,
+    authenticated_downloads: false,
+    lasting_links: false,
+};
+
+/// Requests allowed in [`RATE_WINDOW`]. Real-Debrid allows 250; a refused request
+/// counts too, so this stays under it.
+const RATE_LIMIT: usize = 240;
+const RATE_WINDOW: Duration = Duration::from_secs(60);
+/// Torrents asked for per page of the list
+const PAGE_SIZE: usize = 100;
+/// How many times a rate-limited or unavailable call is sent again
+const BUSY_RETRIES: u32 = 3;
+/// The first pause before sending a refused call again; it doubles each time
+const BUSY_DELAY: Duration = Duration::from_secs(5);
+/// How long a new magnet is given to become a torrent whose files can be chosen
+const CONVERSION_CHECKS: u32 = 5;
+
+/// A sliding window: at most `max` requests in any `window`
+struct Limiter {
+    max: usize,
+    window: Duration,
+    sent: tokio::sync::Mutex<VecDeque<Instant>>,
+}
+
+impl Limiter {
+    fn new(max: usize, window: Duration) -> Self {
+        Self {
+            max: max.max(1),
+            window,
+            sent: tokio::sync::Mutex::new(VecDeque::new()),
+        }
+    }
+
+    /// Wait until a request may be sent, and count it
+    async fn acquire(&self) {
+        loop {
+            let wait = {
+                let mut sent = self.sent.lock().await;
+                let now = Instant::now();
+                while sent
+                    .front()
+                    .is_some_and(|at| now.duration_since(*at) >= self.window)
+                {
+                    sent.pop_front();
+                }
+                if sent.len() < self.max {
+                    sent.push_back(now);
+                    return;
+                }
+                let oldest = *sent.front().expect("the window is full");
+                self.window.saturating_sub(now.duration_since(oldest))
+            };
+            tokio::time::sleep(wait.max(Duration::from_millis(1))).await;
+        }
+    }
+}
+
+/// `1`, `true` or `"1"`: Real-Debrid writes a file's `selected` as a number
+fn truthy<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    Ok(match serde_json::Value::deserialize(deserializer)? {
+        serde_json::Value::Bool(b) => b,
+        serde_json::Value::Number(n) => n.as_i64().unwrap_or(0) != 0,
+        serde_json::Value::String(s) => s == "1" || s == "true",
+        _ => false,
+    })
+}
+
+/// One file of a torrent
+#[derive(Debug, Clone, Deserialize)]
+struct TorrentFile {
+    id: i64,
+    /// Starts with `/`, relative to the torrent
+    #[serde(default)]
+    path: String,
+    #[serde(default)]
+    bytes: i64,
+    #[serde(default, deserialize_with = "truthy")]
+    selected: bool,
+}
+
+/// A torrent, from the list (no `files`) or from its own page
+#[derive(Debug, Clone, Deserialize)]
+struct Torrent {
+    id: String,
+    #[serde(default)]
+    filename: String,
+    #[serde(default)]
+    bytes: i64,
+    #[serde(default)]
+    progress: f64,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    added: String,
+    #[serde(default)]
+    ended: Option<String>,
+    #[serde(default)]
+    speed: Option<i64>,
+    #[serde(default)]
+    seeders: Option<i64>,
+    #[serde(default)]
+    links: Vec<String>,
+    #[serde(default)]
+    files: Vec<TorrentFile>,
+}
+
+impl Torrent {
+    fn finished(&self) -> bool {
+        self.status == "downloaded"
+    }
+
+    /// The chosen files, in the order Real-Debrid lists them
+    fn chosen(&self) -> Vec<&TorrentFile> {
+        self.files.iter().filter(|f| f.selected).collect()
+    }
+
+    /// Every folder the chosen files' paths name, sorted; a folder's place in this
+    /// list is the number in its id
+    fn dirs(&self) -> Vec<String> {
+        let mut dirs = BTreeSet::new();
+        for file in self.chosen() {
+            let (mut dir, _) = split_path(&file.path);
+            while !dir.is_empty() {
+                dirs.insert(dir.to_string());
+                dir = dir.rsplit_once('/').map(|(up, _)| up).unwrap_or("");
+            }
+        }
+        dirs.into_iter().collect()
+    }
+}
+
+/// `/Season 1/a.mkv` as (`Season 1`, `a.mkv`); a file at the top has an empty folder
+fn split_path(path: &str) -> (&str, &str) {
+    let path = path.trim_matches('/');
+    path.rsplit_once('/').unwrap_or(("", path))
+}
+
+#[derive(Debug, Deserialize)]
+struct Added {
+    id: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct User {
+    #[serde(default)]
+    id: i64,
+    #[serde(default)]
+    username: String,
+    #[serde(default)]
+    email: String,
+    #[serde(default, rename = "type")]
+    kind: String,
+    #[serde(default)]
+    avatar: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Unrestricted {
+    #[serde(default)]
+    filename: String,
+    #[serde(default)]
+    filesize: i64,
+    #[serde(default)]
+    download: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct ErrorBody {
+    #[serde(default)]
+    error: String,
+    #[serde(default)]
+    error_code: Option<i64>,
+}
+
+/// What an id of this provider names
+#[derive(Debug, PartialEq, Eq)]
+enum Own<'a> {
+    Torrent(&'a str),
+    File(&'a str, i64),
+    Dir(&'a str, usize),
+}
+
+fn own(id: &RemoteId) -> ClientResult<Own<'_>> {
+    let not_ours = || ClientError::InternalError(format!("{id} is not a Real-Debrid id"));
+    let (prefix, rest) = id.provider_id().ok_or_else(not_ours)?;
+    if prefix != PREFIX || rest.is_empty() {
+        return Err(not_ours());
+    }
+    let Some((torrent, part)) = rest.split_once(':') else {
+        return Ok(Own::Torrent(rest));
+    };
+    if torrent.is_empty() {
+        return Err(not_ours());
+    }
+    if let Some(n) = part.strip_prefix('d') {
+        return n
+            .parse()
+            .map(|n| Own::Dir(torrent, n))
+            .map_err(|_| not_ours());
+    }
+    part.parse()
+        .map(|n| Own::File(torrent, n))
+        .map_err(|_| not_ours())
+}
+
+fn torrent_id(torrent: &str) -> RemoteId {
+    RemoteId::text(PREFIX, torrent).unwrap_or_default()
+}
+
+fn file_id(torrent: &str, file: i64) -> RemoteId {
+    RemoteId::text(PREFIX, &format!("{torrent}:{file}")).unwrap_or_default()
+}
+
+fn dir_id(torrent: &str, n: usize) -> RemoteId {
+    RemoteId::text(PREFIX, &format!("{torrent}:d{n}")).unwrap_or_default()
+}
+
+fn not_found() -> ClientError {
+    ClientError::ApiError(NOT_FOUND_MESSAGE.to_string())
+}
+
+/// `VIDEO`, `AUDIO` or `FILE`, from the name
+fn file_type(name: &str) -> &'static str {
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "mkv" | "mp4" | "avi" | "mov" | "m4v" | "wmv" | "ts" | "m2ts" | "webm" | "mpg" | "mpeg"
+        | "flv" => "VIDEO",
+        "mp3" | "flac" | "m4a" | "ogg" | "opus" | "wav" | "aac" => "AUDIO",
+        _ => "FILE",
+    }
+}
+
+fn entry(id: RemoteId, name: &str, size: i64, parent: RemoteId, folder: bool) -> FileEntry {
+    FileEntry {
+        id,
+        name: name.to_string(),
+        size,
+        file_type: if folder { "FOLDER" } else { file_type(name) }.to_string(),
+        parent_id: Some(parent),
+        content_type: None,
+        created_at: None,
+        first_accessed_at: None,
+        is_folder: folder,
+        is_shared: false,
+        screenshot: None,
+        opensubtitles_hash: None,
+        crc32: None,
+        extension: (!folder)
+            .then(|| name.rsplit_once('.').map(|(_, e)| e.to_string()))
+            .flatten(),
+        sort_by: None,
+    }
+}
+
+/// The app's transfer state for a Real-Debrid status, and what to say for a failed one
+fn status_of(status: &str) -> (&'static str, Option<&'static str>) {
+    match status {
+        "magnet_conversion" => ("PREPARING_DOWNLOAD", None),
+        "waiting_files_selection" => ("WAITING", None),
+        "queued" => ("IN_QUEUE", None),
+        "downloading" => ("DOWNLOADING", None),
+        "compressing" | "uploading" => ("COMPLETING", None),
+        "downloaded" => ("COMPLETED", None),
+        "magnet_error" => ("ERROR", Some("Real-Debrid could not read the magnet link")),
+        "virus" => ("ERROR", Some("Real-Debrid found a virus in the torrent")),
+        "dead" => ("ERROR", Some("The torrent is dead: nobody has its files")),
+        "error" => ("ERROR", Some("Real-Debrid could not download the torrent")),
+        // A status added later: not finished, not failed
+        _ => ("IN_QUEUE", None),
+    }
+}
+
+/// The error for an answer that is not a success
+fn error_for(status: StatusCode, body: &str) -> ClientError {
+    let parsed: ErrorBody = serde_json::from_str(body).unwrap_or_default();
+    let text = if parsed.error.is_empty() {
+        status.canonical_reason().unwrap_or("error").to_string()
+    } else {
+        parsed.error.clone()
+    };
+    let code = parsed.error_code;
+    let said = match code {
+        Some(code) => format!("Real-Debrid error {code} ({text})"),
+        None => format!("Real-Debrid: {text}"),
+    };
+    match code {
+        // Bad token
+        Some(8) => return ClientError::ApiError(UNAUTHORIZED_MESSAGE.to_string()),
+        Some(7) => return not_found(),
+        // What waiting does not change: permission denied, account locked or not
+        // activated, hoster not supported or not for free users, this IP address not
+        // allowed, file unavailable or not allowed, torrent too big or not valid,
+        // infringing file
+        Some(9 | 14 | 15 | 16 | 20 | 22 | 24 | 28 | 29 | 30 | 35) => {
+            return ClientError::Refused(said)
+        }
+        // Slow down, too many requests
+        Some(5 | 34) => {
+            return ClientError::ApiError(format!("API error (429 Too Many Requests): {said}"))
+        }
+        // Too many active downloads, traffic used up, fair usage limit, hoster or
+        // service unavailable for now: later may work
+        Some(17 | 18 | 19 | 21 | 23 | 25 | 36) => {
+            return ClientError::ApiError(format!("API error (503 Service Unavailable): {said}"))
+        }
+        _ => {}
+    }
+    match status {
+        StatusCode::UNAUTHORIZED => ClientError::ApiError(UNAUTHORIZED_MESSAGE.to_string()),
+        StatusCode::NOT_FOUND => not_found(),
+        // `is_transient` reads the status from this text: a 4xx other than 408 and 429
+        // is not tried again, a 5xx is
+        _ => ClientError::ApiError(format!("API error ({status}): {said}")),
+    }
+}
+
+/// Whether an answer says "not now": the rate limit, or the service being down
+fn busy(status: StatusCode, body: &str) -> bool {
+    let code = serde_json::from_str::<ErrorBody>(body)
+        .ok()
+        .and_then(|b| b.error_code);
+    match code {
+        Some(5 | 34) => true,
+        Some(_) => false,
+        None => {
+            status == StatusCode::TOO_MANY_REQUESTS || status == StatusCode::SERVICE_UNAVAILABLE
+        }
+    }
+}
+
+/// A Real-Debrid account
+pub struct RealDebrid {
+    token: String,
+    base: String,
+    api: reqwest::Client,
+    downloads: reqwest::Client,
+    limiter: Limiter,
+    page_size: usize,
+    busy_delay: Duration,
+    /// Finished torrents' pages: a finished torrent does not change
+    infos: Mutex<HashMap<String, Arc<Torrent>>>,
+    /// Torrents this process added that still wait for their files to be chosen
+    to_select: Mutex<HashSet<String>>,
+    /// Files asked to be deleted, per torrent, until every chosen file of it is
+    marked: Mutex<HashMap<String, HashSet<i64>>>,
+}
+
+impl std::fmt::Debug for RealDebrid {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Never the token
+        f.debug_struct("RealDebrid")
+            .field("base", &self.base)
+            .finish_non_exhaustive()
+    }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl RealDebrid {
+    /// The account `token` (a private API token) signs in to. The address is
+    /// [`DEFAULT_BASE_URL`] unless a debug build has [`BASE_URL_VAR`] set.
+    pub fn new(token: String) -> Self {
+        let base = std::env::var(BASE_URL_VAR)
+            .ok()
+            .filter(|v| cfg!(debug_assertions) && !v.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_BASE_URL.to_string());
+        Self::with_base_url(token, base)
+    }
+
+    /// The same, with the API at `base` (a test's mock server)
+    pub fn with_base_url(token: String, base: impl Into<String>) -> Self {
+        Self {
+            token: token.trim().to_string(),
+            base: base.into().trim_end_matches('/').to_string(),
+            api: reqwest::Client::builder()
+                .timeout(Duration::from_secs(30))
+                .build()
+                .expect("Failed to create HTTP client"),
+            downloads: crate::client::download_http_client(),
+            limiter: Limiter::new(RATE_LIMIT, RATE_WINDOW),
+            page_size: PAGE_SIZE,
+            busy_delay: BUSY_DELAY,
+            infos: Mutex::default(),
+            to_select: Mutex::default(),
+            marked: Mutex::default(),
+        }
+    }
+
+    /// At most `max` requests in any `window` (tests)
+    pub fn with_rate_limit(mut self, max: usize, window: Duration) -> Self {
+        self.limiter = Limiter::new(max, window);
+        self
+    }
+
+    /// Torrents per page of the list (tests)
+    pub fn with_page_size(mut self, page_size: usize) -> Self {
+        self.page_size = page_size.max(1);
+        self
+    }
+
+    /// The first pause before a refused call is sent again (tests)
+    pub fn with_busy_delay(mut self, delay: Duration) -> Self {
+        self.busy_delay = delay;
+        self
+    }
+
+    /// Send one call, waiting for the limiter each time, again after a pause when the
+    /// answer is "not now". Returns the status, `X-Total-Count` and the body of a
+    /// success; anything else is an error.
+    async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        query: &[(&str, String)],
+        form: Option<&[(&str, &str)]>,
+        body: Option<&[u8]>,
+    ) -> ClientResult<(StatusCode, Option<usize>, String)> {
+        let url = format!("{}{}", self.base, path);
+        let mut attempt = 0;
+        loop {
+            self.limiter.acquire().await;
+            let mut request = self
+                .api
+                .request(method.clone(), &url)
+                .bearer_auth(&self.token)
+                .query(query);
+            if let Some(form) = form {
+                request = request.form(form);
+            }
+            if let Some(body) = body {
+                request = request.body(body.to_vec());
+            }
+            let response = request.send().await?;
+            let status = response.status();
+            let total = response
+                .headers()
+                .get("X-Total-Count")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.parse().ok());
+            let text = response.text().await?;
+            if status.is_success() {
+                return Ok((status, total, text));
+            }
+            if busy(status, &text) && attempt < BUSY_RETRIES {
+                let delay = self.busy_delay * 2u32.pow(attempt);
+                attempt += 1;
+                debug!(
+                    path,
+                    status = status.as_u16(),
+                    attempt,
+                    "Real-Debrid said not now; waiting {:.1}s",
+                    delay.as_secs_f64()
+                );
+                tokio::time::sleep(delay).await;
+                continue;
+            }
+            return Err(error_for(status, &text));
+        }
+    }
+
+    async fn get<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, String)],
+    ) -> ClientResult<T> {
+        let (_, _, text) = self.send(Method::GET, path, query, None, None).await?;
+        parse(&text)
+    }
+
+    /// The account, which is also the check that a token works
+    async fn user(&self) -> ClientResult<User> {
+        self.get("/user", &[]).await
+    }
+
+    /// Every torrent of the account, page by page
+    async fn torrents(&self) -> ClientResult<Vec<Torrent>> {
+        let mut all: Vec<Torrent> = Vec::new();
+        let mut page = 1usize;
+        loop {
+            let query = [
+                ("page", page.to_string()),
+                ("limit", self.page_size.to_string()),
+            ];
+            let (status, total, text) = self
+                .send(Method::GET, "/torrents", &query, None, None)
+                .await?;
+            // An account with no torrents answers 204 with no body
+            let batch: Vec<Torrent> = if status == StatusCode::NO_CONTENT || text.trim().is_empty()
+            {
+                Vec::new()
+            } else {
+                parse(&text)?
+            };
+            let got = batch.len();
+            all.extend(batch);
+            let done = match total {
+                Some(total) => all.len() >= total,
+                None => got < self.page_size,
+            };
+            if done || got == 0 {
+                break;
+            }
+            page += 1;
+        }
+        self.choose_waiting(&mut all).await;
+        Ok(all)
+    }
+
+    /// Choose every file of each torrent this process added that now waits for it
+    async fn choose_waiting(&self, torrents: &mut [Torrent]) {
+        let waiting: Vec<String> = {
+            let mut to_select = locked(&self.to_select);
+            to_select.retain(|id| torrents.iter().any(|t| &t.id == id));
+            torrents
+                .iter()
+                .filter(|t| t.status == "waiting_files_selection" && to_select.contains(&t.id))
+                .map(|t| t.id.clone())
+                .collect()
+        };
+        for id in waiting {
+            match self.select_all(&id).await {
+                Ok(()) => {
+                    if let Some(t) = torrents.iter_mut().find(|t| t.id == id) {
+                        t.status = "queued".to_string();
+                    }
+                }
+                Err(e) => warn!(torrent = %id, error = %e, "Could not choose the torrent's files"),
+            }
+        }
+    }
+
+    /// `selectFiles` with `all`: the torrent starts
+    async fn select_all(&self, torrent: &str) -> ClientResult<()> {
+        self.send(
+            Method::POST,
+            &format!("/torrents/selectFiles/{torrent}"),
+            &[],
+            Some(&[("files", "all")]),
+            None,
+        )
+        .await?;
+        locked(&self.to_select).remove(torrent);
+        Ok(())
+    }
+
+    /// A torrent's own page. A finished torrent's is kept, since it no longer changes.
+    async fn info(&self, torrent: &str) -> ClientResult<Arc<Torrent>> {
+        if let Some(known) = locked(&self.infos).get(torrent) {
+            return Ok(known.clone());
+        }
+        let info: Torrent = self.get(&format!("/torrents/info/{torrent}"), &[]).await?;
+        let info = Arc::new(info);
+        if info.finished() {
+            locked(&self.infos).insert(torrent.to_string(), info.clone());
+        }
+        Ok(info)
+    }
+
+    fn forget(&self, torrent: &str) {
+        locked(&self.infos).remove(torrent);
+        locked(&self.marked).remove(torrent);
+        locked(&self.to_select).remove(torrent);
+    }
+
+    /// The transfer a torrent is. A finished one names what it left: its one file, or
+    /// its folder.
+    fn as_transfer(&self, torrent: &Torrent, info: Option<&Torrent>) -> ClientResult<Transfer> {
+        let (status, failure) = status_of(&torrent.status);
+        let made = info
+            .filter(|i| i.finished())
+            .map(|info| match info.chosen().as_slice() {
+                [only] => file_id(&torrent.id, only.id),
+                _ => torrent_id(&torrent.id),
+            });
+        let value = serde_json::json!({
+            "id": torrent_id(&torrent.id),
+            "name": torrent.filename,
+            "size": torrent.bytes,
+            "status": status,
+            "down_speed": torrent.speed,
+            "percent_done": torrent.progress.round() as i32,
+            "peers_connected": torrent.seeders,
+            "estimated_time": null,
+            "seconds_seeding": null,
+            "error_message": failure,
+            "created_at": torrent.added,
+            "finished_at": torrent.ended,
+            "save_parent_id": 0,
+            "file_id": made,
+            "type": "TORRENT",
+            "status_message": (torrent.status == "waiting_files_selection")
+                .then_some("Waiting for its files to be chosen on Real-Debrid"),
+        });
+        serde_json::from_value(value).map_err(|e| ClientError::SerializationError(e.to_string()))
+    }
+
+    /// What a finished torrent shows at the root: its one file, or itself as a folder
+    fn root_entry(info: &Torrent) -> FileEntry {
+        let chosen = info.chosen();
+        let mut entry = match chosen.as_slice() {
+            [only] => entry(
+                file_id(&info.id, only.id),
+                split_path(&only.path).1,
+                only.bytes,
+                0.into(),
+                false,
+            ),
+            _ => entry(
+                torrent_id(&info.id),
+                &info.filename,
+                chosen.iter().map(|f| f.bytes).sum(),
+                0.into(),
+                true,
+            ),
+        };
+        entry.created_at = (!info.added.is_empty()).then(|| info.added.clone());
+        entry
+    }
+
+    /// The folders and files directly inside `dir` of a torrent (`""` is its top)
+    fn children(info: &Torrent, dir: &str) -> Vec<FileEntry> {
+        let dirs = info.dirs();
+        let parent = match dirs.iter().position(|d| d == dir) {
+            Some(n) => dir_id(&info.id, n),
+            None => torrent_id(&info.id),
+        };
+        let mut out = Vec::new();
+        for (n, sub) in dirs.iter().enumerate() {
+            let (up, name) = sub.rsplit_once('/').unwrap_or(("", sub));
+            if up == dir {
+                let size = info
+                    .chosen()
+                    .iter()
+                    .filter(|f| {
+                        let (d, _) = split_path(&f.path);
+                        d == sub || d.starts_with(&format!("{sub}/"))
+                    })
+                    .map(|f| f.bytes)
+                    .sum();
+                out.push(entry(dir_id(&info.id, n), name, size, parent.clone(), true));
+            }
+        }
+        for file in info.chosen() {
+            let (d, name) = split_path(&file.path);
+            if d == dir {
+                out.push(entry(
+                    file_id(&info.id, file.id),
+                    name,
+                    file.bytes,
+                    parent.clone(),
+                    false,
+                ));
+            }
+        }
+        out
+    }
+
+    /// The entry `id` names inside a finished torrent
+    fn entry_in(info: &Torrent, id: &Own<'_>) -> ClientResult<FileEntry> {
+        match id {
+            Own::Torrent(_) => {
+                let mut folder = Self::root_entry(info);
+                if !folder.is_folder {
+                    // A one-file torrent asked for by its own id: still a folder here
+                    folder = entry(
+                        torrent_id(&info.id),
+                        &info.filename,
+                        folder.size,
+                        0.into(),
+                        true,
+                    );
+                }
+                Ok(folder)
+            }
+            Own::File(_, n) => {
+                let chosen = info.chosen();
+                let file = chosen.iter().find(|f| f.id == *n).ok_or_else(not_found)?;
+                if chosen.len() == 1 {
+                    return Ok(Self::root_entry(info));
+                }
+                let (dir, _) = split_path(&file.path);
+                Self::children(info, dir)
+                    .into_iter()
+                    .find(|e| e.id == file_id(&info.id, *n))
+                    .ok_or_else(not_found)
+            }
+            Own::Dir(_, n) => {
+                let dirs = info.dirs();
+                let dir = dirs.get(*n).ok_or_else(not_found)?;
+                let up = dir.rsplit_once('/').map(|(up, _)| up).unwrap_or("");
+                Self::children(info, up)
+                    .into_iter()
+                    .find(|e| e.id == dir_id(&info.id, *n))
+                    .ok_or_else(not_found)
+            }
+        }
+    }
+
+    /// The link to download the file `n` of `torrent` from: the file's place among the
+    /// chosen files picks one of the torrent's links, `unrestrict/link` turns it into
+    /// an address, and the answer has to be that file.
+    async fn link(&self, torrent: &str, n: i64) -> ClientResult<String> {
+        let info = self.info(torrent).await?;
+        if !info.finished() {
+            return Err(ClientError::ApiError(format!(
+                "API error (503 Service Unavailable): Real-Debrid has not finished the torrent ({})",
+                info.status
+            )));
+        }
+        let chosen = info.chosen();
+        let place = chosen
+            .iter()
+            .position(|f| f.id == n)
+            .ok_or_else(not_found)?;
+        let file = chosen[place];
+        if info.links.len() != chosen.len() {
+            return Err(ClientError::Refused(format!(
+                "Real-Debrid gives {} link(s) for the {} chosen file(s) of \"{}\", so the link for \
+                 one file cannot be told from another's; nothing was downloaded",
+                info.links.len(),
+                chosen.len(),
+                info.filename
+            )));
+        }
+        let (_, _, text) = self
+            .send(
+                Method::POST,
+                "/unrestrict/link",
+                &[],
+                Some(&[("link", info.links[place].as_str())]),
+                None,
+            )
+            .await?;
+        let got: Unrestricted = parse(&text)?;
+        let (_, name) = split_path(&file.path);
+        let same_size = got.filesize == file.bytes;
+        let same_name = got.filename == name;
+        // The size has to match. The name too, unless no other chosen file has this
+        // size: Real-Debrid may write a name differently, but then the size alone says
+        // which file it is.
+        let only_of_size = chosen.iter().filter(|f| f.bytes == file.bytes).count() == 1;
+        if !same_size || !(same_name || only_of_size) {
+            return Err(ClientError::Refused(format!(
+                "Real-Debrid's link for \"{name}\" ({} bytes) is for \"{}\" ({} bytes); not \
+                 downloaded, so the wrong file is not saved under this name",
+                file.bytes, got.filename, got.filesize
+            )));
+        }
+        if got.download.is_empty() {
+            return Err(ClientError::SerializationError(
+                "Real-Debrid's answer has no download link".to_string(),
+            ));
+        }
+        Ok(got.download)
+    }
+
+    async fn delete_torrent(&self, torrent: &str) -> ClientResult<()> {
+        let gone = self
+            .send(
+                Method::DELETE,
+                &format!("/torrents/delete/{torrent}"),
+                &[],
+                None,
+                None,
+            )
+            .await;
+        match gone {
+            Ok(_) => {}
+            // Already gone is what was asked for
+            Err(e) if e.is_not_found() => {}
+            Err(e) => return Err(e),
+        }
+        self.forget(torrent);
+        Ok(())
+    }
+}
+
+fn parse<T: serde::de::DeserializeOwned>(text: &str) -> ClientResult<T> {
+    serde_json::from_str(text).map_err(|e| {
+        ClientError::SerializationError(format!("Real-Debrid's answer was not understood: {e}"))
+    })
+}
+
+impl Provider for RealDebrid {
+    fn name(&self) -> &'static str {
+        NAME
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        CAPABILITIES
+    }
+
+    /// The account. Real-Debrid has no space measured in bytes, so the disk numbers
+    /// are zero, which the storage checks read as "no quota".
+    fn account(&self) -> BoxFuture<'_, ClientResult<AccountInfo>> {
+        Box::pin(async {
+            let user = self.user().await?;
+            Ok(AccountInfo {
+                user_id: user.id,
+                username: user.username,
+                mail: user.email,
+                account_active: user.kind == "premium",
+                disk: DiskInfo {
+                    size: 0,
+                    used: 0,
+                    avail: 0,
+                },
+                can_create_sub_account: false,
+                avatar_url: user.avatar,
+            })
+        })
+    }
+
+    /// Add a magnet link or a `.torrent` file and choose every file, so it starts. An
+    /// http(s) link is refused: on Real-Debrid that is not a transfer.
+    fn add_transfer<'a>(&'a self, new: NewTransfer<'a>) -> BoxFuture<'a, ClientResult<Transfer>> {
+        Box::pin(async move {
+            let added: Added =
+                match &new.source {
+                    TransferSource::Link(link) if link.starts_with("magnet:") => {
+                        let (_, _, text) = self
+                            .send(
+                                Method::POST,
+                                "/torrents/addMagnet",
+                                &[],
+                                Some(&[("magnet", link)]),
+                                None,
+                            )
+                            .await?;
+                        parse(&text)?
+                    }
+                    TransferSource::Link(_) => return Err(ClientError::Refused(
+                        "Real-Debrid takes a magnet link or a .torrent file here, not a web link"
+                            .to_string(),
+                    )),
+                    TransferSource::Torrent { bytes, .. } => {
+                        let (_, _, text) = self
+                            .send(
+                                Method::PUT,
+                                "/torrents/addTorrent",
+                                &[],
+                                None,
+                                Some(bytes.as_slice()),
+                            )
+                            .await?;
+                        parse(&text)?
+                    }
+                };
+            locked(&self.to_select).insert(added.id.clone());
+            // A magnet is first turned into a torrent; its files can be chosen after
+            let mut info = self.info(&added.id).await?;
+            for _ in 0..CONVERSION_CHECKS {
+                if info.status != "magnet_conversion" {
+                    break;
+                }
+                tokio::time::sleep(self.busy_delay.min(Duration::from_secs(1))).await;
+                info = self.info(&added.id).await?;
+            }
+            let mut torrent = (*info).clone();
+            if torrent.status == "waiting_files_selection" {
+                self.select_all(&added.id).await?;
+                torrent.status = "queued".to_string();
+            }
+            // Still converting: the next look at the transfer list chooses the files
+            self.as_transfer(&torrent, Some(&torrent))
+        })
+    }
+
+    fn list_transfers(&self) -> BoxFuture<'_, ClientResult<Vec<Transfer>>> {
+        Box::pin(async {
+            let torrents = self.torrents().await?;
+            let mut out = Vec::with_capacity(torrents.len());
+            for torrent in &torrents {
+                let info = if torrent.finished() {
+                    match self.info(&torrent.id).await {
+                        Ok(info) => Some(info),
+                        Err(e) if e.is_not_found() => continue,
+                        Err(e) => return Err(e),
+                    }
+                } else {
+                    None
+                };
+                out.push(self.as_transfer(torrent, info.as_deref())?);
+            }
+            Ok(out)
+        })
+    }
+
+    fn transfer(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<Transfer>> {
+        Box::pin(async move {
+            let Own::Torrent(torrent) = own(&id)? else {
+                return Err(not_found());
+            };
+            let info = self.info(torrent).await?;
+            self.as_transfer(&info, Some(&info))
+        })
+    }
+
+    /// Remove torrents that have not finished. A finished torrent *is* its files on
+    /// Real-Debrid, so cancelling one is refused: delete its files instead.
+    fn cancel_transfers(&self, ids: Vec<RemoteId>) -> BoxFuture<'_, ClientResult<()>> {
+        Box::pin(async move {
+            for id in &ids {
+                let Own::Torrent(torrent) = own(id)? else {
+                    return Err(not_found());
+                };
+                match self.info(torrent).await {
+                    Ok(info) if info.finished() => {
+                        return Err(ClientError::Refused(format!(
+                            "\"{}\" is finished: on Real-Debrid removing it would delete its \
+                             files. Delete the files instead.",
+                            info.filename
+                        )))
+                    }
+                    Ok(_) => self.delete_torrent(torrent).await?,
+                    Err(e) if e.is_not_found() => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// The root (the number 0) lists every finished torrent: a folder, or the file
+    /// itself when one file was chosen. A torrent's id lists what is at its top, and a
+    /// folder id what is in that folder.
+    fn list_files(&self, parent: RemoteId) -> BoxFuture<'_, ClientResult<FilesListResponse>> {
+        Box::pin(async move {
+            let (files, parent_entry) = if parent == 0 {
+                let torrents = self.torrents().await?;
+                locked(&self.infos).retain(|id, _| torrents.iter().any(|t| &t.id == id));
+                let mut files = Vec::new();
+                for torrent in torrents.iter().filter(|t| t.finished()) {
+                    match self.info(&torrent.id).await {
+                        Ok(info) if info.chosen().is_empty() => {}
+                        Ok(info) => files.push(Self::root_entry(&info)),
+                        Err(e) if e.is_not_found() => {}
+                        Err(e) => return Err(e),
+                    }
+                }
+                let mut root = entry(parent, "", 0, 0.into(), true);
+                root.parent_id = None;
+                (files, root)
+            } else {
+                let id = own(&parent)?;
+                let torrent = match &id {
+                    Own::Torrent(t) | Own::File(t, _) | Own::Dir(t, _) => *t,
+                };
+                let info = self.info(torrent).await?;
+                if !info.finished() {
+                    return Err(not_found());
+                }
+                let files = match &id {
+                    Own::Torrent(_) => Self::children(&info, ""),
+                    Own::Dir(_, n) => {
+                        let dirs = info.dirs();
+                        Self::children(&info, dirs.get(*n).ok_or_else(not_found)?)
+                    }
+                    // Nothing is inside a file
+                    Own::File(..) => Vec::new(),
+                };
+                (files, Self::entry_in(&info, &id)?)
+            };
+            Ok(FilesListResponse {
+                total: files.len() as i64,
+                files,
+                parent: parent_entry,
+                cursor: None,
+            })
+        })
+    }
+
+    fn file(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<FileEntry>> {
+        Box::pin(async move {
+            let id = own(&id)?;
+            let torrent = match &id {
+                Own::Torrent(t) | Own::File(t, _) | Own::Dir(t, _) => *t,
+            };
+            let info = self.info(torrent).await?;
+            if !info.finished() {
+                return Err(not_found());
+            }
+            Self::entry_in(&info, &id)
+        })
+    }
+
+    fn download_link(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<String>> {
+        Box::pin(async move {
+            match own(&id)? {
+                Own::File(torrent, n) => self.link(torrent, n).await,
+                _ => Err(ClientError::InternalError(format!(
+                    "{id} is a folder; only a file has a download link"
+                ))),
+            }
+        })
+    }
+
+    /// A plain GET: the link is its own permission, and the account's token is never
+    /// sent to the download host
+    fn download_request(&self, link: &str) -> ClientResult<reqwest::RequestBuilder> {
+        Ok(self.downloads.get(link))
+    }
+
+    fn download_client(&self) -> &reqwest::Client {
+        &self.downloads
+    }
+
+    /// Real-Debrid deletes a whole torrent and nothing smaller.
+    ///
+    /// - A torrent's id (its folder): the torrent is deleted.
+    /// - A file's id: the file is marked. Once every chosen file of its torrent is
+    ///   marked (at once for a one-file torrent), the torrent is deleted. Until then
+    ///   the file stays on Real-Debrid and the call fails, saying how many files the
+    ///   torrent still waits for. The marks are kept in memory only.
+    /// - A folder inside a torrent: refused.
+    ///
+    /// Every torrent that can be deleted is, before an error for the rest is returned.
+    fn delete_files(&self, ids: Vec<RemoteId>) -> BoxFuture<'_, ClientResult<()>> {
+        Box::pin(async move {
+            let mut whole: Vec<String> = Vec::new();
+            let mut touched: Vec<String> = Vec::new();
+            for id in &ids {
+                match own(id)? {
+                    Own::Torrent(t) => whole.push(t.to_string()),
+                    Own::File(t, n) => {
+                        locked(&self.marked)
+                            .entry(t.to_string())
+                            .or_default()
+                            .insert(n);
+                        if !touched.iter().any(|x| x == t) {
+                            touched.push(t.to_string());
+                        }
+                    }
+                    Own::Dir(..) => {
+                        return Err(ClientError::Refused(
+                            "Real-Debrid cannot delete a folder inside a torrent, only the whole \
+                             torrent"
+                                .to_string(),
+                        ))
+                    }
+                }
+            }
+            let mut kept: Option<String> = None;
+            for torrent in touched {
+                if whole.contains(&torrent) {
+                    continue;
+                }
+                let info = match self.info(&torrent).await {
+                    Ok(info) => info,
+                    Err(e) if e.is_not_found() => {
+                        self.forget(&torrent);
+                        continue;
+                    }
+                    Err(e) => return Err(e),
+                };
+                let left = {
+                    let marked = locked(&self.marked);
+                    let marks = marked.get(&torrent);
+                    info.chosen()
+                        .iter()
+                        .filter(|f| !marks.is_some_and(|m| m.contains(&f.id)))
+                        .count()
+                };
+                if left == 0 {
+                    whole.push(torrent);
+                } else {
+                    kept.get_or_insert(format!(
+                        "Real-Debrid deletes a whole torrent only: \"{}\" stays until its other {left} \
+                         file(s) are deleted too",
+                        info.filename
+                    ));
+                }
+            }
+            for torrent in &whole {
+                self.delete_torrent(torrent).await?;
+            }
+            match kept {
+                Some(why) => Err(ClientError::Refused(why)),
+                None => Ok(()),
+            }
+        })
+    }
+}
+
+/// Check a pasted token: the account's user name when Real-Debrid accepts it
+pub async fn check_token(token: &str, base: Option<&str>) -> ClientResult<AccountInfo> {
+    let provider = match base {
+        Some(base) => RealDebrid::with_base_url(token.to_string(), base),
+        None => RealDebrid::new(token.to_string()),
+    };
+    provider.account().await
+}
+
+#[cfg(test)]
+mod tests;

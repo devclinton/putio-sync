@@ -191,6 +191,9 @@ pub async fn run_setup(
     let ask = prompter.interactive() && !args.yes;
     let local = check_local(path);
     let base = local.config.clone().unwrap_or_default();
+    // This command signs in to Put.io and reads its folders (069): a config that
+    // names another provider signs in with `putio-sync login`
+    crate::commands::putio_only(&base.provider, &[])?;
     say!(out, "Setting up putio-sync in {}", path.display());
     for reason in &local.reasons {
         say!(out, "  - {}", reason.describe());

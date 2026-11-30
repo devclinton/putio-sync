@@ -12,11 +12,30 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ## [Unreleased]
 
+### Added
+
+- Experimental: Real-Debrid as the cloud provider instead of Put.io (069, step 6). **It
+  was written from Real-Debrid's public API documentation and tested against a stand-in
+  server only; it has not been run with a real Real-Debrid account.** Set `[provider]
+  name = "real-debrid"`, run `putio-sync login` and paste your API token, then run
+  `putio-sync server --download`. It adds magnet links, waits for Real-Debrid, downloads
+  the files and deletes the torrent afterwards. Not there: folders and what needs them
+  (Radarr and Sonarr categories, folder rules), `.torrent` upload and the watch folder,
+  subtitles lookup, search, retrying a transfer, `putio-sync daemon`, the browser setup
+  wizard, and sign-in with a code. See the Real-Debrid page of the docs. Put.io installs
+  see no change.
+
 ### Changed
 
+- A download link that the download server says is gone (`410` or `404`) is asked for
+  again once in the same attempt, for a provider whose links expire (069, step 6).
+  Put.io's links last, so nothing changes for Put.io.
+- `putio-sync status`, `putio-sync daemon`, `putio-sync setup` and `putio-sync
+  free-space` no longer send the saved token to Put.io when the config names another
+  provider (069, step 6).
 - New config key `[provider] name` says which cloud provider the install uses (069, step
-  5). `putio` is the default and the only provider today, so nothing changes and an
-  existing config file needs no edit. Any other name is a config error at startup, and a
+  5). `putio` is the default, so nothing changes and an existing config file needs no
+  edit. Any other name is a config error at startup, and a
   change needs a restart. `GET /status` now lists the provider and what it can do under
   `provider`. What a provider cannot do is switched off and said so (the API answers
   `501`); Put.io can do all of it.

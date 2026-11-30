@@ -263,9 +263,11 @@ name = "putio"
 ```
 
 `name` says which cloud provider this install uses. One install uses one provider.
-Put.io is the only provider today, and `putio` is the default, so a config file without
-this section works as before. Any other name is a config error: `putio-sync server` and
-`putio-sync daemon` say which names this version supports and do not start.
+`putio` is the default, so a config file without this section works as before. The other
+name is `real-debrid`, which is experimental and has not been tested against a real
+account: see [Real-Debrid](real-debrid.md). Any other name is a config error:
+`putio-sync server` and `putio-sync daemon` say which names this version supports and do
+not start.
 
 The key is read once at startup; change it in the config file and restart. It is not on
 the Settings page.

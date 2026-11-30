@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use crate::{Capabilities, ClientError, ClientResult, Provider, PutioApiClient};
+use crate::{realdebrid, Capabilities, ClientError, ClientResult, Provider, PutioApiClient};
 
 /// The provider used when the config names none
 pub const DEFAULT_PROVIDER: &str = "putio";
@@ -24,11 +24,19 @@ pub struct ProviderInfo {
 
 /// Every provider this build can use. The next provider is registered here and in
 /// [`connect`].
-pub const PROVIDERS: &[ProviderInfo] = &[ProviderInfo {
-    name: "putio",
-    label: "Put.io",
-    capabilities: Capabilities::PUTIO,
-}];
+pub const PROVIDERS: &[ProviderInfo] = &[
+    ProviderInfo {
+        name: "putio",
+        label: "Put.io",
+        capabilities: Capabilities::PUTIO,
+    },
+    // Experimental: written from the API documentation, never run against an account
+    ProviderInfo {
+        name: realdebrid::NAME,
+        label: realdebrid::LABEL,
+        capabilities: realdebrid::CAPABILITIES,
+    },
+];
 
 /// The provider called `name`, if this build has it
 pub fn provider_info(name: &str) -> Option<&'static ProviderInfo> {
@@ -61,6 +69,12 @@ pub enum Credentials {
 pub fn connect(name: &str, credentials: Credentials) -> ClientResult<Arc<dyn Provider>> {
     match name {
         "putio" => Ok(Arc::new(connect_putio(credentials))),
+        realdebrid::NAME => match credentials {
+            Credentials::Token(token) => Ok(Arc::new(realdebrid::RealDebrid::new(token))),
+            Credentials::AppPassword { .. } => Err(ClientError::AuthError(
+                "Real-Debrid signs in with an API token: set [auth] token".to_string(),
+            )),
+        },
         other => Err(unknown_provider(other)),
     }
 }
@@ -93,8 +107,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn putio_is_the_default_and_the_only_provider() {
-        assert_eq!(provider_names(), [DEFAULT_PROVIDER]);
+    fn putio_is_the_default_and_real_debrid_is_the_other_provider() {
+        assert_eq!(DEFAULT_PROVIDER, "putio");
+        assert_eq!(provider_names(), ["putio", "real-debrid"]);
         let putio = provider_info(DEFAULT_PROVIDER).unwrap();
         assert_eq!(putio.label, "Put.io");
         assert_eq!(putio.capabilities, Capabilities::PUTIO);
@@ -106,7 +121,7 @@ mod tests {
         assert_eq!(provider.name(), "putio");
         assert!(provider.as_putio().is_some());
 
-        for name in ["real-debrid", "fake", "Putio", ""] {
+        for name in ["alldebrid", "fake", "Putio", ""] {
             assert!(provider_info(name).is_none(), "{name}");
             let error = connect(name, Credentials::Token("t".into()))
                 .err()

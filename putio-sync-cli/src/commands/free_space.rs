@@ -23,6 +23,8 @@ pub async fn execute_free_space(
     config_path: Option<PathBuf>,
 ) -> Result<()> {
     let config = load_config(config_path.clone())?;
+    // Written against Put.io's storage numbers and folders
+    crate::commands::putio_only(&config.provider, &[putio_sync_client::Feature::Folders])?;
     // Low-storage events go to the hooks and plugins
     let resolved = config_path
         .clone()

@@ -524,8 +524,15 @@ refused up front and said so: the API answers 501, a command says it is not
 available, the doctor skips the check, the daemon does not start the job,
 and the web UI switches the control off. A stand-in provider used only by
 the tests (text ids, no folders, links that run out) proves the gates and a
-download from the queue to the disk. Next: Real-Debrid, built from its API
-documentation and not tested against a real account.
+download from the queue to the disk.
+
+Step 6: Real-Debrid, experimental. It is built from Real-Debrid's API
+documentation and tested against a stand-in server; it has not been run
+with a real account. `[provider] name = "real-debrid"`, a pasted API token
+at `putio-sync login`, and `putio-sync server --download`: magnet in, wait,
+download, delete. Still to do for it: the daemon and the browser wizard,
+Real-Debrid's sign-in with a code, Radarr and Sonarr without folders, and
+`.torrent` upload through the API. Then the other three providers.
 
 ### 070 Pick files inside a transfer (done)
 

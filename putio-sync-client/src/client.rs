@@ -146,7 +146,7 @@ fn parse_retry_after(value: &str, now: chrono::DateTime<chrono::Utc>) -> Option<
 
 /// The client for file downloads, built once and reused: its connection pool survives
 /// between files. Connects and reads time out, but there is no total timeout.
-fn download_http_client() -> Client {
+pub(crate) fn download_http_client() -> Client {
     Client::builder()
         .connect_timeout(BULK_CONNECT_TIMEOUT)
         .read_timeout(DOWNLOAD_READ_TIMEOUT)

@@ -13,7 +13,8 @@ use axum::Json;
 use putio_sync_arr::discovery::{self, Limits};
 use putio_sync_arr::setup::{self as arr_setup, Outcome, SetupInput};
 use putio_sync_client::oob::{DeviceLink, OobCheck, LINK_URL};
-use putio_sync_client::PutioApiClient;
+use putio_sync_client::realdebrid::{self, RealDebrid};
+use putio_sync_client::{FileEntry, Provider, ProviderInfo, PutioApiClient};
 use putio_sync_core::config::{ArrConfig, ArrServer, ArrSettings, Config};
 use putio_sync_core::profile;
 use putio_sync_core::setup::{
@@ -25,6 +26,7 @@ use putio_sync_download::{dry_run as run_dry_run, DRY_RUN_LIMIT};
 use serde::{Deserialize, Deserializer};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tracing::{info, warn};
 
@@ -114,20 +116,26 @@ pub async fn app_id_set(
     Ok(Json(json!({ "app_id_available": true })))
 }
 
-/// The wizard signs in to Put.io. A config that names another provider is told so
-/// instead of being signed in to the wrong service (feature 069).
-async fn putio_sign_in(state: &SetupState) -> Result<(), ApiError> {
+/// The provider the config being set up names, or 400 for a name this version lacks
+async fn provider_info(state: &SetupState) -> Result<&'static ProviderInfo, ApiError> {
     let session = state.inner.session.lock().await;
-    let info = session
+    session
         .base
         .provider
         .info()
-        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        .map_err(|e| ApiError::BadRequest(e.to_string()))
+}
+
+/// The device link is Put.io's. A config that names another provider is told so
+/// instead of being signed in to the wrong service (feature 069); it signs in with a
+/// pasted token (`POST /setup/putio/token`).
+async fn putio_sign_in(state: &SetupState) -> Result<(), ApiError> {
+    let info = provider_info(state).await?;
     if info.name != putio_sync_client::DEFAULT_PROVIDER {
         return Err(ApiError::Client(
             putio_sync_client::ClientError::NotAvailable {
                 provider: info.name,
-                feature: "Signing in from setup",
+                feature: "The device link",
             },
         ));
     }
@@ -198,36 +206,57 @@ pub struct TokenBody {
     token: String,
 }
 
-/// POST /setup/putio/token: a pasted token
+/// POST /setup/putio/token: a pasted token, for the provider the config names (the
+/// route keeps its name; nothing is renamed for 069)
 pub async fn putio_token(
     State(state): State<SetupState>,
     Json(body): Json<TokenBody>,
 ) -> Result<Json<Value>, ApiError> {
-    putio_sign_in(&state).await?;
+    let info = provider_info(&state).await?;
     let token = body.token.trim().to_string();
     if token.is_empty() {
-        return Err(ApiError::BadRequest("Paste the Put.io token".into()));
+        return Err(ApiError::BadRequest(format!(
+            "Paste the {} token",
+            info.label
+        )));
     }
     let account = connect(&state, token).await?;
-    info!(username = %account.username, "Put.io token accepted");
+    info!(username = %account.username, provider = info.name, "Token accepted");
     Ok(Json(json!({ "account": account })))
 }
 
-/// Check `token` against Put.io and keep it with the account. A token already kept is
-/// replaced only by one that works.
+/// Check `token` against the provider and keep it with the account. A token already
+/// kept is replaced only by one that works.
 async fn connect(state: &SetupState, token: String) -> Result<AccountSummary, ApiError> {
-    let client = PutioApiClient::with_base_url(token.clone(), state.inner.putio_base_url.clone());
-    let probe = client.probe_account().await;
-    if probe.unauthorized() {
-        return Err(ApiError::BadRequest("Put.io refused the token".into()));
-    }
-    let info = probe
-        .result
-        .map_err(|e| ApiError::ServiceUnavailable(format!("Put.io could not be reached: {e}")))?;
+    let info = provider_info(state).await?;
+    let account = if info.name == realdebrid::NAME {
+        let base = state.inner.real_debrid_base_url.as_deref();
+        match realdebrid::check_token(&token, base).await {
+            Ok(account) => account,
+            Err(e) if e.is_unauthorized() => {
+                return Err(ApiError::BadRequest("Real-Debrid refused the token".into()))
+            }
+            Err(e) => {
+                return Err(ApiError::ServiceUnavailable(format!(
+                    "Real-Debrid could not be reached: {e}"
+                )))
+            }
+        }
+    } else {
+        let client =
+            PutioApiClient::with_base_url(token.clone(), state.inner.putio_base_url.clone());
+        let probe = client.probe_account().await;
+        if probe.unauthorized() {
+            return Err(ApiError::BadRequest("Put.io refused the token".into()));
+        }
+        probe.result.map_err(|e| {
+            ApiError::ServiceUnavailable(format!("Put.io could not be reached: {e}"))
+        })?
+    };
     let account = AccountSummary {
-        username: info.username,
-        used: u64::try_from(info.disk.used).unwrap_or(0),
-        size: u64::try_from(info.disk.size).unwrap_or(0),
+        username: account.username,
+        used: u64::try_from(account.disk.used).unwrap_or(0),
+        size: u64::try_from(account.disk.size).unwrap_or(0),
     };
     let mut session = state.inner.session.lock().await;
     session.choices.putio_token = Some(token);
@@ -236,27 +265,47 @@ async fn connect(state: &SetupState, token: String) -> Result<AccountSummary, Ap
     Ok(account)
 }
 
-/// The connected Put.io client, or 400
-async fn putio_client(state: &SetupState) -> Result<PutioApiClient, ApiError> {
+/// The connected provider, or 400
+async fn provider_client(state: &SetupState) -> Result<Arc<dyn Provider>, ApiError> {
+    let info = provider_info(state).await?;
     let token = state.inner.session.lock().await.choices.putio_token.clone();
-    let token = token.ok_or_else(|| ApiError::BadRequest("Connect Put.io first".into()))?;
-    Ok(PutioApiClient::with_base_url(
+    let token =
+        token.ok_or_else(|| ApiError::BadRequest(format!("Connect {} first", info.label)))?;
+    if info.name == realdebrid::NAME {
+        return Ok(match &state.inner.real_debrid_base_url {
+            Some(base) => Arc::new(RealDebrid::with_base_url(token, base.clone())),
+            None => Arc::new(RealDebrid::new(token)),
+        });
+    }
+    Ok(Arc::new(PutioApiClient::with_base_url(
         token,
         state.inner.putio_base_url.clone(),
-    ))
+    )))
+}
+
+/// The provider's top-level folders. A provider without folders of the user's own
+/// (Real-Debrid: one folder per torrent) has none to make rules for.
+async fn root_folders(state: &SetupState) -> Result<Vec<FileEntry>, ApiError> {
+    let client = provider_client(state).await?;
+    if !client.capabilities().folders {
+        return Ok(Vec::new());
+    }
+    let listing = client
+        .list_files(0.into())
+        .await
+        .map_err(|e| ApiError::ServiceUnavailable(e.to_string()))?;
+    Ok(listing
+        .files
+        .into_iter()
+        .filter(|f| f.file_type == "FOLDER")
+        .collect())
 }
 
 /// GET /setup/putio/folders: top-level folders, for folder rules
 pub async fn putio_folders(State(state): State<SetupState>) -> Result<Json<Value>, ApiError> {
-    let client = putio_client(&state).await?;
-    let listing = client
-        .list_files(0)
-        .await
-        .map_err(|e| ApiError::ServiceUnavailable(e.to_string()))?;
-    let folders: Vec<Value> = listing
-        .files
+    let folders: Vec<Value> = root_folders(&state)
+        .await?
         .into_iter()
-        .filter(|f| f.file_type == "FOLDER")
         .map(|f| json!({ "name": f.name, "path": format!("/{}", f.name), "size": f.size }))
         .collect();
     Ok(Json(json!(folders)))
@@ -436,17 +485,8 @@ pub(crate) fn with_profile(
 
 /// The top-level Put.io folder names
 async fn top_folders(state: &SetupState) -> Result<Vec<String>, ApiError> {
-    let client = putio_client(state).await?;
-    let listing = client
-        .list_files(0)
-        .await
-        .map_err(|e| ApiError::ServiceUnavailable(e.to_string()))?;
-    Ok(listing
-        .files
-        .into_iter()
-        .filter(|f| f.file_type == "FOLDER")
-        .map(|f| f.name)
-        .collect())
+    let folders = root_folders(state).await?;
+    Ok(folders.into_iter().map(|f| f.name).collect())
 }
 
 /// Whether the Tailscale socket is there, for the review screen's note
@@ -691,9 +731,9 @@ pub async fn dry_run(State(state): State<SetupState>) -> Result<Json<Value>, Api
             session.profile.as_ref(),
         )?
     };
-    let client = putio_client(&state).await?;
+    let client = provider_client(&state).await?;
     let download = crate::extract_download_config(&config);
-    let report = run_dry_run(&client, &download, DRY_RUN_LIMIT)
+    let report = run_dry_run(&*client, &download, DRY_RUN_LIMIT)
         .await
         .map_err(|e| ApiError::ServiceUnavailable(format!("The dry run failed: {e}")))?;
     Ok(Json(json!(report)))

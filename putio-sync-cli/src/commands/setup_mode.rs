@@ -38,6 +38,14 @@ async fn needs_setup_at(
     if !local.reasons.is_empty() {
         return Some((local.config, local.reasons));
     }
+    // The check below asks Put.io: a token for another provider is never sent there
+    let putio = local
+        .config
+        .as_ref()
+        .is_none_or(|c| c.provider.name == putio_sync_client::DEFAULT_PROVIDER);
+    if !putio {
+        return None;
+    }
     // App-password auth has no token to check; the daemon reports it as before
     let token = local.putio_token()?.to_string();
     let probe = PutioApiClient::with_base_url(token, putio_base_url.to_string())
@@ -321,6 +329,24 @@ mod tests {
         assert!(found.contains(&SetupReason::FolderNotWritable {
             path: file.display().to_string()
         }));
+    }
+
+    /// A Real-Debrid token is never sent to Put.io to be checked (069, T018)
+    #[tokio::test]
+    async fn another_providers_token_is_not_sent_to_putio() {
+        let mut server = mockito::Server::new_async().await;
+        let putio = server
+            .mock("GET", mockito::Matcher::Any)
+            .with_status(401)
+            .expect(0)
+            .create_async()
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = complete(dir.path());
+        config.provider.name = "real-debrid".to_string();
+        let path = write(dir.path(), &config);
+        assert!(needs_setup_at(&path, &server.url()).await.is_none());
+        putio.assert_async().await;
     }
 
     #[tokio::test]

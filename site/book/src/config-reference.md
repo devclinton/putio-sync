@@ -42,7 +42,7 @@ Which cloud provider this install uses (`[provider]`, feature 069)
 
 | Key | Type | Default | Environment | Applies | Description |
 |-----|------|---------|-------------|---------|-------------|
-| `name` | string | `"putio"` |  | restart | The provider to use. Default `putio`, the only one this version has. |
+| `name` | string | `"putio"` |  | restart | The provider to use: `putio` (the default) or `real-debrid`. |
 
 ## `[sync]`
 

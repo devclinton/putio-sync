@@ -2158,7 +2158,7 @@ impl DownloadManager {
                     }
                     _ => Some(Crc32::new()),
                 };
-                stream_to_temp(
+                let first = stream_to_temp(
                     client,
                     &link,
                     target_path,
@@ -2168,9 +2168,38 @@ impl DownloadManager {
                     Some(&self.bandwidth),
                     from,
                     stop.as_deref(),
-                    digest,
+                    digest.clone(),
                 )
-                .await
+                .await;
+                // A link that has run out (404 or 410 from the download host) ends
+                // nothing where links expire: one new link is asked for and tried, once
+                // per attempt. Where links last (Put.io) the file is gone, as before.
+                match first {
+                    Err(e) if e.link_ran_out() && !client.capabilities().lasting_links => {
+                        warn!(
+                            file_id = file.file_id.log(),
+                            "The download link has run out ({}); asking for a new one", e
+                        );
+                        let link = client
+                            .download_link(file.file_id.clone())
+                            .await
+                            .map_err(DownloadError::ClientError)?;
+                        stream_to_temp(
+                            client,
+                            &link,
+                            target_path,
+                            filename,
+                            Some(file.file_size),
+                            config.buffer_size_mb,
+                            Some(&self.bandwidth),
+                            from,
+                            stop.as_deref(),
+                            digest,
+                        )
+                        .await
+                    }
+                    other => other,
+                }
             },
             config.max_retries,
             config.retry_initial_delay_secs,
@@ -3717,6 +3746,22 @@ impl DownloadManager {
                 // Like a failed look at the file: keep the row and try again later
                 let download_url = match self.client.download_link(file_id.clone()).await {
                     Ok(link) => link,
+                    // The provider will not give a link for this file, and asking again
+                    // changes nothing (the wrong file behind the link, a file it has
+                    // taken down): the row fails, with the reason in the log
+                    Err(e @ putio_sync_client::ClientError::Refused(_)) => {
+                        error!(
+                            file_id = file_id.log(),
+                            name = %file_info.name,
+                            "No download link: {}", e
+                        );
+                        locked(&self.transient_failures).remove(&file_id);
+                        if let Err(e) = queue_repo.update_status(file_id, QueueStatus::Failed).await
+                        {
+                            warn!("Failed to update queue status to failed: {}", e);
+                        }
+                        return Ok(true);
+                    }
                     Err(e) => {
                         self.unclaim(&[file_id]).await;
                         return Err(DownloadError::ClientError(e));
