@@ -523,6 +523,7 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(routes::active::skip_step),
         )
         .nest("/releases", routes::releases::router())
+        .nest("/search", routes::search::router())
         .nest("/whats-new", routes::system::whats_new::router())
         .nest("/update", routes::system::update::router())
         .nest("/crash-reports", routes::system::crash::router())

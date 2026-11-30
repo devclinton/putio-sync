@@ -477,7 +477,7 @@ transfer plus its download, as in 011; fields Put.io has no value for
 (peers, ratio limits) get fixed, documented answers. Each supported tool gets
 a setup guide and a contract test from its real requests.
 
-### 068 Release search through Prowlarr or Jackett
+### 068 Release search through Prowlarr or Jackett (done)
 
 A search box that finds releases through the user's own Prowlarr or Jackett
 (the Torznab API) and adds a result to Put.io in one click. putio-sync holds
@@ -486,6 +486,11 @@ Results show size, seeders, age and the 042 release pre-check verdict before
 anything is added, and can be sent to a chosen Put.io folder. Off until a
 server is set. This is the release search 062 needs before Trakt,
 Letterboxd or IMDb watchlists can work.
+
+Done in `specs/068-release-search/`. The pre-check verdict is asked per
+result (Check) and always before Add, not for the whole list. The folder
+choice lists top-level folders. `putio-sync search` lists results; adding is
+in the web UI.
 
 ### 069 Other cloud providers
 

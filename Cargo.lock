@@ -2362,6 +2362,7 @@ dependencies = [
  "putio-sync-notify",
  "putio-sync-pipeline",
  "putio-sync-plugins",
+ "putio-sync-precheck",
  "putio-sync-storage",
  "putio-sync-tailscale",
  "putio-sync-telemetry",
@@ -2520,6 +2521,7 @@ dependencies = [
  "putio-sync-download",
  "putio-sync-hooks",
  "putio-sync-plugins",
+ "putio-sync-precheck",
  "putio-sync-tailscale",
  "putio-sync-telemetry",
  "reqwest",
@@ -2659,10 +2661,12 @@ dependencies = [
 name = "putio-sync-precheck"
 version = "0.5.0"
 dependencies = [
+ "chrono",
  "mockito",
  "putio-sync-client",
  "putio-sync-core",
  "putio-sync-telemetry",
+ "quick-xml",
  "reqwest",
  "serde",
  "serde_json",

@@ -435,6 +435,33 @@ pub enum Commands {
         output: String,
     },
 
+    /// Find releases through your own Prowlarr or Jackett (feature 068)
+    #[command(
+        about = "Search for releases through your own Prowlarr or Jackett",
+        long_about = "Search the Torznab feed set under [search] in the config file and list \
+                      the results: size, seeders, age and indexer. Nothing is added: use \
+                      Release search in the web UI to add a result, where the release check \
+                      runs first."
+    )]
+    Search {
+        /// The words to search for
+        #[arg(value_name = "QUERY", required = true, help = "Words to search for")]
+        query: Vec<String>,
+
+        /// Most results to list
+        #[arg(
+            short = 'n',
+            long = "limit",
+            value_name = "N",
+            help = "Most results to list (1 to 100; the config's limit when left out)"
+        )]
+        limit: Option<usize>,
+
+        /// Print the results as JSON
+        #[arg(long = "json", help = "Print JSON instead of a table")]
+        json: bool,
+    },
+
     /// View download and delete history
     History {
         /// Filter by action
@@ -1555,6 +1582,24 @@ mod tests {
         assert!(
             Cli::try_parse_from(["putio-sync", "archive", "summary", "--to", "2026-11-02"]).is_ok()
         );
+    }
+
+    #[test]
+    fn test_search_flags() {
+        let cli =
+            Cli::try_parse_from(["putio-sync", "search", "ubuntu", "24.04", "--json"]).unwrap();
+        match cli.command {
+            Commands::Search { query, limit, json } => {
+                assert_eq!(query, ["ubuntu", "24.04"]);
+                assert_eq!(limit, None);
+                assert!(json);
+            }
+            _ => panic!("Expected search"),
+        }
+        assert!(Cli::try_parse_from(["putio-sync", "search"]).is_err());
+        assert!(Cli::try_parse_from(["putio-sync", "search", "x", "-n", "5"]).is_ok());
+        // Adding is the web UI's, where the release check runs first
+        assert!(Cli::try_parse_from(["putio-sync", "search", "x", "--add", "1"]).is_err());
     }
 
     #[test]

@@ -21,6 +21,7 @@ putio-sync-core = { path = "../putio-sync-core" }
 putio-sync-client = { path = "../putio-sync-client" }
 putio-sync-db = { path = "../putio-sync-db" }
 putio-sync-download = { path = "../putio-sync-download" }
+putio-sync-precheck = { path = "../putio-sync-precheck" }
 putio-sync-telemetry = { path = "../putio-sync-telemetry" }
 putio-sync-tailscale = { path = "../putio-sync-tailscale", optional = true }
 putio-sync-hooks = { path = "../putio-sync-hooks", optional = true }

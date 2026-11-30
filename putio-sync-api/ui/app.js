@@ -23,6 +23,7 @@ const LAZY = {
   doctor: () => import("./pages/doctor.js"),
   library: () => import("./pages/library.js"),
   logs: () => import("./pages/logs.js"),
+  search: () => import("./pages/search.js"),
   settings: () => import("./pages/settings.js"),
   setup: () => import("./pages/setup.js"),
 };
@@ -37,6 +38,7 @@ const TITLES = {
   files: "Local files",
   transfers: "Transfers",
   history: "History",
+  search: "Release search",
   stats: "Stats",
   doctor: "Doctor",
   library: "Library check",
@@ -261,6 +263,9 @@ function show(name, mod, params) {
   for (const p of polls) p.stop();
   polls = new Set();
   setBanner(false);
+  // 068: the Release search link shows once a search server is set; asked on the first
+  // signed-in page, and again after Settings, where it is set
+  if (name !== "login" && name !== "setup" && (searchLink === null || currentName === "settings")) showSearchLink();
 
   document.body.classList.toggle("signed-out", name === "login" || name === "setup");
   for (const a of document.querySelectorAll("#nav a")) {
@@ -284,6 +289,19 @@ function show(name, mod, params) {
   if (focusNext) view.focus({ preventScroll: true });
   focusNext = false;
   startTour(name);
+}
+
+// null until asked; then whether release search is set up (068)
+let searchLink = null;
+function showSearchLink() {
+  searchLink = false;
+  get("/search/status").then(
+    (status) => {
+      searchLink = Boolean(status && status.enabled);
+      document.querySelector('#nav a[data-page="search"]').hidden = !searchLink;
+    },
+    () => (searchLink = null),
+  );
 }
 
 // Phones: the bar shows four pages and a More button that opens the rest

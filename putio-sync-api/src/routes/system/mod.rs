@@ -18,6 +18,7 @@ pub mod organise;
 pub mod plugins;
 pub mod profile;
 pub mod rules;
+pub mod search;
 pub mod settings;
 pub mod signin;
 pub mod stats;

@@ -336,6 +336,28 @@ const AFFECTS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "search",
+        &[
+            (
+                "kind",
+                "Which program serves the feed, Prowlarr or Jackett; it only picks the name shown and the address hint",
+            ),
+            (
+                "url",
+                "The Torznab feed that release search asks; empty turns release search off",
+            ),
+            (
+                "api_key",
+                "The search server's API key, sent to that server only",
+            ),
+            (
+                "timeout_secs",
+                "How long a search or a .torrent fetch waits for the search server",
+            ),
+            ("limit", "How many results one search shows"),
+        ],
+    ),
+    (
         "translation",
         &[
             (

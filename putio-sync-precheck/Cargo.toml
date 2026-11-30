@@ -23,6 +23,11 @@ reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
+# Torznab answers of the release search (feature 068): the reader the DLNA server uses
+quick-xml = "0.42"
+# The publish date of a search result
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+
 # Info hash of .torrent files (moved from putio-sync-arr)
 sha1 = "0.10"
 

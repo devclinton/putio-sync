@@ -3,7 +3,8 @@
 // attributes are translated as they reach the page, so pages need no changes. Anything
 // inside code, pre, textarea or [translate=no] is data and left alone.
 
-const ATTRS = ["title", "placeholder", "aria-label"];
+// data-label is the column name a table row shows on a phone (app.css)
+const ATTRS = ["title", "placeholder", "aria-label", "data-label"];
 const SKIP = "script, style, code, pre, textarea, [translate=no]";
 
 let exact = new Map();

@@ -137,6 +137,7 @@ ids!(
         ClockSkew => "clock_skew",
         Tailscale => "tailscale",
         Listen => "listen",
+        ReleaseSearch => "release_search",
         Hooks => "hooks",
         Plugins => "plugins",
         LogLevel => "log_level",
@@ -155,7 +156,9 @@ impl CheckId {
             | Library => Area::Sync,
             DownloadDir | DiskSpace | Database | Config | Hooks | Plugins | LogLevel | SignIn
             | Crashes => Area::Local,
-            Reachability | RateLimit | ClockSkew | Tailscale | Listen => Area::Connectivity,
+            Reachability | RateLimit | ClockSkew | Tailscale | Listen | ReleaseSearch => {
+                Area::Connectivity
+            }
         }
     }
 
@@ -184,6 +187,7 @@ impl CheckId {
             ClockSkew => "Clock",
             Tailscale => "Tailscale",
             Listen => "Listening addresses",
+            ReleaseSearch => "Release search",
             Hooks => "Event hooks",
             Plugins => "Plugins",
             LogLevel => "Log level",
@@ -619,7 +623,7 @@ mod tests {
                 format!("\"{}\"", fix.as_str())
             );
         }
-        assert_eq!(CheckId::ALL.len(), 27);
+        assert_eq!(CheckId::ALL.len(), 28);
         assert!("nope".parse::<FixId>().is_err());
     }
 

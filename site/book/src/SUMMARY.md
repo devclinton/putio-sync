@@ -43,6 +43,7 @@
 
 - [Radarr and Sonarr](radarr-and-sonarr.md)
 - [Release check](release-check.md)
+- [Release search](release-search.md)
 - [Media server](media-server.md)
 - [Tailscale](tailscale.md)
 - [Subtitles](subtitles.md)

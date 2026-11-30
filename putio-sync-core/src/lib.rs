@@ -86,6 +86,8 @@ pub mod media;
 /// `[subtitles]` settings: validation and key masking (feature 025)
 pub mod subtitles;
 
+/// `[search]` settings: release search through Prowlarr or Jackett (feature 068)
+pub mod search;
 /// `[translation]` settings: validation and secret masking (feature 026)
 pub mod translation;
 

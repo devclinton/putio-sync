@@ -177,14 +177,21 @@ async fn run() {
     // Secrets to mask in the lines kept for the web UI's Logs page (feature 047)
     putio_sync_core::log_redact::set_secrets(config.secret_values());
 
-    // Initialize logging system. The doctor's stdout is its report, so its logs go to stderr.
+    // Initialize logging system. The doctor's stdout is its report (and search's its results),
+    // so their logs go to stderr.
     #[cfg(feature = "server")]
     let report_on_stdout = matches!(
         args.command,
-        Commands::Doctor { .. } | Commands::Setup { .. } | Commands::Archive(_)
+        Commands::Doctor { .. }
+            | Commands::Setup { .. }
+            | Commands::Archive(_)
+            | Commands::Search { .. }
     );
     #[cfg(not(feature = "server"))]
-    let report_on_stdout = matches!(args.command, Commands::Doctor { .. });
+    let report_on_stdout = matches!(
+        args.command,
+        Commands::Doctor { .. } | Commands::Search { .. }
+    );
     if report_on_stdout {
         logging::init_stderr(&config.logging.level);
     } else if let Err(e) = putio_sync_core::logging::init_logging(&config.logging) {
@@ -375,6 +382,9 @@ async fn run() {
             until,
             output,
         } => commands::execute_stat(by_extension, since, until, output, args.config).await,
+        Commands::Search { query, limit, json } => {
+            commands::execute_search(query, limit, json, args.config).await
+        }
         Commands::History {
             action,
             since,

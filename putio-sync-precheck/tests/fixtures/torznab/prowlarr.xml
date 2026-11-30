@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="1.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:torznab="http://torznab.com/schemas/2015/feed">
+  <channel>
+    <atom:link rel="self" type="application/rss+xml" />
+    <title>Example Indexer</title>
+    <description>A synthetic feed in the shape Prowlarr writes</description>
+    <item>
+      <title>Synthetic.Show.S01E01.1080p.WEB.x264-GRP</title>
+      <description />
+      <guid>https://indexer.example/details/1001</guid>
+      <prowlarrindexer id="1" type="private">Example Indexer</prowlarrindexer>
+      <comments>https://indexer.example/details/1001</comments>
+      <pubDate>Sat, 21 Nov 2026 10:15:00 +0000</pubDate>
+      <size>1500000000</size>
+      <link>{BASE}/1/download?apikey=FEED-KEY-123&amp;link=abc123&amp;file=Synthetic.Show.S01E01</link>
+      <category>5000</category>
+      <category>5040</category>
+      <enclosure url="{BASE}/1/download?apikey=FEED-KEY-123&amp;link=abc123&amp;file=Synthetic.Show.S01E01" length="1500000000" type="application/x-bittorrent" />
+      <torznab:attr name="seeders" value="42" />
+      <torznab:attr name="peers" value="50" />
+      <torznab:attr name="downloadvolumefactor" value="1" />
+    </item>
+    <item>
+      <title>Synthetic Film (2020) 2160p &amp; Extras</title>
+      <guid>https://indexer.example/details/1002</guid>
+      <prowlarrindexer id="1" type="public">Example Indexer</prowlarrindexer>
+      <pubDate>Fri, 20 Nov 2026 08:00:00 -0800</pubDate>
+      <size>42000000000</size>
+      <link>{BASE}/1/download?apikey=FEED-KEY-123&amp;link=def456</link>
+      <enclosure url="{BASE}/1/download?apikey=FEED-KEY-123&amp;link=def456" length="42000000000" type="application/x-bittorrent" />
+      <torznab:attr name="seeders" value="7" />
+      <torznab:attr name="peers" value="7" />
+      <torznab:attr name="infohash" value="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" />
+      <torznab:attr name="magneturl" value="magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&amp;dn=Synthetic+Film" />
+    </item>
+  </channel>
+</rss>
