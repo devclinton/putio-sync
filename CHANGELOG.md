@@ -20,7 +20,8 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   choosing saves nothing. Until you say yes, nothing is recorded or sent; yes records which
   pages and features are used, and UI errors, on your server, and sends a small anonymous
   summary once a day. **See exactly what is sent** shows the JSON. No saves nothing and
-  deletes the counts. **Settings › Advanced › Usage and error reports** changes it later.
+  deletes the counts, however you turn it off (Settings, `putio-sync usage-stats disable`,
+  the config file or `PUTIO_SYNC_USAGE_STATS=0`; a running server clears them within a minute). **Settings › Advanced › Usage and error reports** changes it later.
 - The daily usage summary (schema 2) adds which pages, settings and features were used in
   the last 7 days and UI error signatures, as rough buckets. Never messages, addresses or
   paths.

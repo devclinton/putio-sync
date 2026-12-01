@@ -79,6 +79,16 @@ async fn ui_counts(db: &putio_sync_db::Database) -> putio_sync_core::usage_stats
     )
 }
 
+/// Delete the stored web UI counts, when the database exists
+async fn clear_ui_counts(config: &Config, config_path: &Path) {
+    let db_path = putio_sync_core::database::path_for(config, Some(config_path));
+    if db_path.exists() {
+        if let Ok(db) = putio_sync_db::Database::new(&db_path).await {
+            let _ = db.ui_usage().clear().await;
+        }
+    }
+}
+
 /// Run the command, writing to `out`. Exit code: 0 done, 1 error.
 pub async fn execute(
     command: UsageStatsCommands,
@@ -139,6 +149,10 @@ pub async fn execute(
             if let Err(e) = config.save_keeping_file_credentials(&path) {
                 eprintln!("{e}");
                 return 1;
+            }
+            if !on {
+                // Turning reports off deletes what was counted (feature 072)
+                clear_ui_counts(&config, &path).await;
             }
             let _ = writeln!(out, "{}", t!("Usage stats are now {0}. A running putio-sync picks this up after a restart, or turn it {1} in Settings.", if on { "on" } else { "off" }, if on { "off" } else { "on" }));
             if std::env::var_os(stats::ENV_ANSWER).is_some_and(|v| !v.is_empty()) {

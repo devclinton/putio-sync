@@ -200,6 +200,32 @@ async fn reset_id(State(state): State<AppState>) -> Result<Json<Saved>, ApiError
     }))
 }
 
+/// While the answer is not yes, nothing is recorded and nothing stored may stay (feature 072):
+/// turning reports off by the CLI, the config file, `PUTIO_SYNC_USAGE_STATS=0` or a restore does
+/// not go through `PUT /usage-stats`. Clears the rows and the live counters once, then does
+/// nothing until the answer is yes again (`cleared` is the caller's memory of that).
+pub async fn clear_when_not_recording(state: &AppState, cleared: &mut bool) {
+    let recording = {
+        let config = state.config.read().await;
+        stats::recording(&config.usage_stats)
+    };
+    if recording {
+        *cleared = false;
+        return;
+    }
+    if *cleared {
+        return;
+    }
+    if let Some(db) = &state.database {
+        if let Err(e) = db.ui_usage().clear().await {
+            tracing::debug!("Failed to clear UI usage: {e}");
+            return; // tried again next tick
+        }
+    }
+    putio_sync_telemetry::global().reset_ui();
+    *cleared = true;
+}
+
 /// Check once a minute whether the daily send is due, and send it. A no-op while usage stats
 /// are off or have no endpoint.
 pub fn spawn(state: &AppState) {
@@ -208,8 +234,10 @@ pub fn spawn(state: &AppState) {
         let mut schedule = Schedule::new(stats::random_jitter());
         let mut tick = tokio::time::interval(Duration::from_secs(60));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut cleared = false;
         loop {
             tick.tick().await;
+            clear_when_not_recording(&state, &mut cleared).await;
             let config = state.config.read().await.clone();
             let Ok(path) = file(&state) else {
                 continue;

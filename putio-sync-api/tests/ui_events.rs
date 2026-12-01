@@ -242,3 +242,43 @@ fn feature_names_match_server_list() {
     }
     assert!(found >= 10, "only {found} feature reports found");
 }
+
+#[tokio::test]
+async fn counts_are_cleared_once_when_not_recording_by_any_path() {
+    use putio_sync_api::routes::system::usage_stats::clear_when_not_recording;
+    let _turn = TURN.lock().await;
+    logging();
+    let app = yes_app().await;
+    let res = post(&app, json!([{"type": "page", "name": "settings"}])).await;
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    assert_eq!(counted(&app).await, 1);
+
+    // Still yes: nothing is cleared
+    let mut cleared = false;
+    clear_when_not_recording(&app.state, &mut cleared).await;
+    assert_eq!(counted(&app).await, 1);
+    assert!(!cleared);
+
+    // The answer goes to no by the config (as the CLI or a restore does), not by PUT
+    app.state.config.write().await.usage_stats.enabled = Some(false);
+    clear_when_not_recording(&app.state, &mut cleared).await;
+    assert_eq!(counted(&app).await, 0);
+    assert!(cleared);
+
+    // Once cleared it does not touch the table again: a row added now stays until yes returns
+    let key = putio_sync_db::UsageKey {
+        kind: "page".into(),
+        name: "settings".into(),
+        file: String::new(),
+        line: 0,
+        version: env!("CARGO_PKG_VERSION").into(),
+    };
+    app.db().ui_usage().add("2099-01-01", &key, 1).await.unwrap();
+    clear_when_not_recording(&app.state, &mut cleared).await;
+    assert_eq!(counted(&app).await, 1);
+
+    // Yes again re-arms it
+    app.state.config.write().await.usage_stats.enabled = Some(true);
+    clear_when_not_recording(&app.state, &mut cleared).await;
+    assert!(!cleared);
+}
