@@ -24,7 +24,7 @@ putio-sync is an independent project and is not affiliated with Put.io.
   resumable downloads, checksum verification and bandwidth schedules. Downloads wait while
   a NAS share is not mounted, instead of filling the disk underneath it.
 - **A web UI for everything.** Setup wizard, status, queue, Put.io browser, transfers,
-  history, stats, logs and settings, on desktop or phone, light or dark, in 35 languages.
+  history, stats, logs and settings, on desktop or phone, light or dark, in 40 languages.
 - **Radarr and Sonarr.** It speaks the Transmission protocol, so the *arr apps send
   releases to Put.io and get them back on local disk, with fake releases rejected first.
 - **Watch folders.** Drop `.torrent` and `.magnet` files into a folder and they go to Put.io.

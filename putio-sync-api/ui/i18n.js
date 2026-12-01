@@ -4,8 +4,8 @@
 // language, so English costs this file alone. The choice is saved in this browser only.
 
 const KEY = "putio-sync.language";
-export const LANGUAGES = ["ar", "bn", "da", "de", "es", "fi", "fil", "fr", "ha", "he", "hi", "id", "it", "ja", "ko", "mr", "ms", "nb", "nl", "pl", "pt", "pt-PT", "ru", "sv", "sw", "ta", "te", "th", "tr", "uk", "ur", "vi", "zh", "zh-TW"];
-const RTL = new Set(["ar", "he", "ur"]);
+export const LANGUAGES = ["am", "ar", "bn", "da", "de", "es", "fa", "fi", "fil", "fr", "gu", "ha", "he", "hi", "id", "it", "ja", "kn", "ko", "mr", "ms", "nb", "nl", "pa", "pl", "pt", "pt-PT", "ru", "sv", "sw", "ta", "te", "th", "tr", "uk", "ur", "vi", "zh", "zh-TW"];
+const RTL = new Set(["ar", "fa", "he", "ur"]);
 
 let lang = "en";
 let translator = null;
