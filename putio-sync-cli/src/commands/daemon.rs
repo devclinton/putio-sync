@@ -114,7 +114,10 @@ pub async fn execute_daemon(
         if provider.name == putio_sync_client::DEFAULT_PROVIDER && in_use.len() == 1 {
             None
         } else {
-            Some(putio_sync_core::provider::connect_all(&config)?)
+            Some(putio_sync_core::provider::connect_all_saving(
+                &config,
+                Some(&config_file_path),
+            )?)
         };
 
     // Extract OAuth token from auth config
@@ -536,6 +539,7 @@ pub async fn execute_daemon(
             applied = snapshot.config.clone();
             if let Some(client) = &signed_in {
                 apply_token(&**client, provider.label, &snapshot.config);
+                apply_member_tokens(&**client, &snapshot.config);
             }
             handle.apply(&snapshot.config).await;
             if let Some(api) = &api {
@@ -666,6 +670,23 @@ fn apply_token(client: &dyn Provider, label: &str, config: &Config) {
     }
 }
 
+/// Give each provider beside the default one its `[providers.<name>] token`, so a
+/// token renewed or pasted while the daemon runs is used from the next request
+fn apply_member_tokens(client: &dyn Provider, config: &Config) {
+    for member in client.members().unwrap_or_default().iter().skip(1) {
+        let token = config
+            .providers
+            .get(member.name())
+            .and_then(|section| section.token.clone())
+            .filter(|token| !token.trim().is_empty());
+        if let Some(token) = token {
+            if member.set_token(token) {
+                info!("{} token changed; using the new one", member.name());
+            }
+        }
+    }
+}
+
 /// The daemon's configuration from `config.toml` and the CLI arguments. Every
 /// `[download]` setting goes through the shared `DownloadConfig::from` conversion.
 fn daemon_config(
@@ -741,6 +762,24 @@ mod tests {
         apply_token(&client, "Put.io", &Config::default());
         apply_token(&client, "Put.io", &with("[auth]\ntoken = \"\"\n"));
         assert_eq!(client.get_auth_header().unwrap(), "Bearer new");
+    }
+
+    /// A provider beside the default takes its own section's token, and only that one
+    #[test]
+    fn member_tokens_follow_their_sections() {
+        use std::sync::Arc;
+        let putio: Arc<dyn Provider> =
+            Arc::new(putio_sync_client::PutioApiClient::new("p".to_string()));
+        let other: Arc<dyn Provider> = Arc::new(
+            putio_sync_client::realdebrid::RealDebrid::with_base_url("old".to_string(), "http://x"),
+        );
+        let set = putio_sync_client::Providers::new(putio, vec![other.clone()]).unwrap();
+        let with = |text: &str| Config::from_toml(text).unwrap();
+        apply_member_tokens(&set, &with("[providers.putio]\ntoken = \"x\"\n"));
+        apply_member_tokens(&set, &Config::default());
+        assert!(!other.set_token("old".to_string()), "still the old token");
+        apply_member_tokens(&set, &with("[providers.real-debrid]\ntoken = \"new\"\n"));
+        assert!(!other.set_token("new".to_string()), "the section's token");
     }
 
     /// `[transfers]` reaches the daemon's stall check (feature 007)

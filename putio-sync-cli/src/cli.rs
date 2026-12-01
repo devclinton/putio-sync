@@ -128,6 +128,11 @@ pub enum Commands {
         /// install's default provider is added beside it, as `[providers.<name>]`.
         #[arg(long = "provider", value_name = "NAME")]
         provider: Option<String>,
+
+        /// Real-Debrid only: sign in with a code typed at real-debrid.com instead of a
+        /// pasted API token. The token is then renewed by putio-sync.
+        #[arg(long = "device")]
+        device: bool,
     },
 
     /// File management commands

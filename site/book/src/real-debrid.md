@@ -27,6 +27,25 @@ putio-sync can use a Real-Debrid account instead of a Put.io account, or beside 
 The provider is read once at startup. To go back to Put.io, remove the `[provider]`
 section, run `putio-sync login` again and restart.
 
+### Signing in with a code instead
+
+`putio-sync login --device` signs in without copying a token: it shows a short code, you
+type it at the Real-Debrid address it prints, and putio-sync receives a token. The
+first-run wizard in the browser offers the same as "Link with Real-Debrid".
+
+A token from this sign-in runs out after about an hour. putio-sync renews it a few
+minutes before that, and again if Real-Debrid refuses it, and saves the new one to the
+config file. What renews it (a client id, a client secret and a refresh token made for
+your install) is kept in `[providers.real-debrid]`, hidden the same way as a token. The
+daemon needs to be able to write the config file for the renewed token to survive a
+restart; if it cannot, it logs a warning and keeps working until it stops.
+
+Pasting an API token again (`putio-sync login` without `--device`) replaces a code
+sign-in and removes what renewed it.
+
+Like the rest of Real-Debrid support, this was written from Real-Debrid's API
+documentation and has not been run against a real account.
+
 ## Put.io and Real-Debrid together
 
 One install can download from both accounts at once. Put.io stays the default provider,
@@ -45,7 +64,12 @@ config file yourself:
 token = "your Real-Debrid API token"
 ```
 
-Restart after adding or changing it. `enabled = false` in that section switches the
+`putio-sync login --provider real-debrid --device` signs in with a code instead (see
+[above](#signing-in-with-a-code-instead)). With Real-Debrid as the default provider,
+`putio-sync login --provider putio` adds Put.io beside it the same way.
+
+Restart after adding a provider or switching one off. A changed token alone is used by
+the running daemon from its next request. `enabled = false` in that section switches the
 provider off without removing the token. The token is hidden in logs, crash reports and
 `putio-sync config show`, is not sent by the settings API and is left out of a settings
 export. The web UI cannot set it yet. With no `[providers.*]` section nothing changes
@@ -139,10 +163,10 @@ a command says it is not available):
 
 Also not there yet:
 
-- The first-run setup wizard in the browser, and `putio-sync setup`, sign in to Put.io
-  only. Use `putio-sync login`.
-- Signing in with a code on Real-Debrid's website (their device sign-in). Only a pasted
-  API token works.
+- `putio-sync setup` (the setup in the terminal) signs in to Put.io only. Use
+  `putio-sync login`, or the setup wizard in the browser.
+- The setup wizard sets up one provider, the one the config names. A second provider is
+  added with `putio-sync login --provider`.
 - The one-shot commands that talk to Put.io (`list`, `download`, `delete`, `transfers`,
   `create`, `queue add`, `free-space`, `clean-empty`).
 - Files that Real-Debrid already held before putio-sync added them are downloaded only if

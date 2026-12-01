@@ -25,6 +25,15 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   alone and never shown. `putio-sync search <words>` lists results (`--json`), and the
   doctor has a Release search check. With Real-Debrid, magnet links and `.torrent`
   files work; folders do not. See the Release search page of the docs.
+- Real-Debrid sign-in with a code (071, step 6; experimental, never run against a real
+  account): `putio-sync login --device` shows a code to type at real-debrid.com instead
+  of asking for an API token, and the first-run wizard offers the same as "Link with
+  Real-Debrid" (its account step now names the provider being set up). The token from
+  this sign-in runs out in about an hour; putio-sync renews it before then, and when
+  Real-Debrid refuses it, and saves the new one with what renews it under
+  `[providers.real-debrid]`. A provider's changed token is used by the running daemon
+  without a restart. `putio-sync login --provider putio` adds Put.io beside Real-Debrid
+  when Real-Debrid is the default provider.
 - `putio-sync login --provider real-debrid` adds Real-Debrid beside Put.io (071, step 6;
   experimental): it asks for the API token, checks it with Real-Debrid and saves it as
   `[providers.real-debrid]`, leaving the Put.io sign-in as it is. Restart to start using

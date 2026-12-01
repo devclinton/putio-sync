@@ -846,3 +846,219 @@ async fn cancel_removes_an_unfinished_torrent_and_refuses_a_finished_one() {
     assert_eq!(transfer.status, "COMPLETED");
     assert_eq!(transfer.file_id, Some(id("rd:PACK")));
 }
+
+// Device sign-in and renewal (feature 071, step 6)
+
+fn signin(expires_at: i64) -> device::Signin {
+    device::Signin {
+        token: TOKEN.to_string(),
+        client_id: "made-id".to_string(),
+        client_secret: "made-secret".to_string(),
+        refresh_token: "refresh-1".to_string(),
+        expires_at,
+    }
+}
+
+async fn token_mock(server: &mut mockito::ServerGuard, code: &str, body: &str) -> mockito::Mock {
+    server
+        .mock("POST", "/oauth/v2/token")
+        .match_body(Matcher::AllOf(vec![
+            Matcher::UrlEncoded("client_id".into(), "made-id".into()),
+            Matcher::UrlEncoded("client_secret".into(), "made-secret".into()),
+            Matcher::UrlEncoded("code".into(), code.into()),
+            Matcher::UrlEncoded(
+                "grant_type".into(),
+                "http://oauth.net/grant_type/device/1.0".into(),
+            ),
+        ]))
+        .with_body(body)
+        .expect(1)
+        .create_async()
+        .await
+}
+
+#[test]
+fn the_sign_in_endpoints_are_beside_the_api() {
+    assert_eq!(
+        device::oauth_base(DEFAULT_BASE_URL),
+        "https://api.real-debrid.com/oauth/v2"
+    );
+    assert_eq!(
+        device::oauth_base("http://127.0.0.1:1/"),
+        "http://127.0.0.1:1/oauth/v2"
+    );
+}
+
+#[tokio::test]
+async fn a_device_sign_in_waits_for_the_code_and_then_answers_tokens() {
+    let mut server = mockito::Server::new_async().await;
+    let base = server.url();
+    server
+        .mock("GET", "/oauth/v2/device/code")
+        .match_query(Matcher::AllOf(vec![
+            Matcher::UrlEncoded("client_id".into(), device::CLIENT_ID.into()),
+            Matcher::UrlEncoded("new_credentials".into(), "yes".into()),
+        ]))
+        .with_body(r#"{"device_code":"DEV","user_code":"ABCD1234","interval":5,"expires_in":1800,"verification_url":"https://real-debrid.com/device"}"#)
+        .create_async()
+        .await;
+    let code = device::start(Some(&base)).await.unwrap();
+    assert_eq!(code.user_code, "ABCD1234");
+    assert_eq!(code.verification_url, "https://real-debrid.com/device");
+    assert_eq!((code.interval, code.expires_in), (5, 1800));
+
+    // Not typed yet
+    let waiting = server
+        .mock("GET", "/oauth/v2/device/credentials")
+        .match_query(Matcher::Any)
+        .with_status(403)
+        .with_body(r#"{"error":"action_pending","error_code":9}"#)
+        .create_async()
+        .await;
+    assert!(device::check(Some(&base), "DEV").await.unwrap().is_none());
+    waiting.remove_async().await;
+
+    server
+        .mock("GET", "/oauth/v2/device/credentials")
+        .match_query(Matcher::AllOf(vec![
+            Matcher::UrlEncoded("client_id".into(), device::CLIENT_ID.into()),
+            Matcher::UrlEncoded("code".into(), "DEV".into()),
+        ]))
+        .with_body(r#"{"client_id":"made-id","client_secret":"made-secret"}"#)
+        .create_async()
+        .await;
+    let exchanged = token_mock(
+        &mut server,
+        "DEV",
+        r#"{"access_token":"ACCESS","expires_in":3600,"token_type":"Bearer","refresh_token":"refresh-1"}"#,
+    )
+    .await;
+    let got = device::check(Some(&base), "DEV").await.unwrap().unwrap();
+    exchanged.assert_async().await;
+    assert_eq!(got.token, "ACCESS");
+    assert_eq!(got.client_id, "made-id");
+    assert_eq!(got.client_secret, "made-secret");
+    assert_eq!(got.refresh_token, "refresh-1");
+    let left = got.expires_at - device::now();
+    assert!((3590..=3600).contains(&left), "{left}");
+    // Nothing secret is printed
+    let printed = format!("{got:?}");
+    assert!(
+        !printed.contains("ACCESS") && !printed.contains("made-secret"),
+        "{printed}"
+    );
+}
+
+fn user_body() -> &'static str {
+    r#"{"id":1,"username":"alice","email":"a@example.com","type":"premium"}"#
+}
+
+#[tokio::test]
+async fn a_token_about_to_run_out_is_renewed_first_and_the_new_one_saved() {
+    let mut server = mockito::Server::new_async().await;
+    let renewed = token_mock(
+        &mut server,
+        "refresh-1",
+        r#"{"access_token":"NEW","expires_in":3600,"token_type":"Bearer","refresh_token":"refresh-2"}"#,
+    )
+    .await;
+    let user = server
+        .mock("GET", "/user")
+        .match_header("authorization", "Bearer NEW")
+        .with_body(user_body())
+        .expect(2)
+        .create_async()
+        .await;
+    let saved: Arc<Mutex<Vec<device::Signin>>> = Arc::default();
+    let seen = saved.clone();
+    let provider = rd(&server).with_signin(
+        signin(device::now() + 60),
+        Some(Arc::new(move |new| locked(&seen).push(new.clone()))),
+    );
+
+    assert_eq!(provider.account().await.unwrap().username, "alice");
+    // Renewed once: the second call uses the new token as it is
+    provider.account().await.unwrap();
+    renewed.assert_async().await;
+    user.assert_async().await;
+    let saved = locked(&saved);
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].token, "NEW");
+    assert_eq!(saved[0].refresh_token, "refresh-2");
+    assert_eq!(saved[0].client_id, "made-id");
+}
+
+#[tokio::test]
+async fn a_refused_token_is_renewed_once_and_the_call_sent_again() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("GET", "/user")
+        .match_header("authorization", format!("Bearer {TOKEN}").as_str())
+        .with_status(401)
+        .with_body(r#"{"error":"bad_token","error_code":8}"#)
+        .create_async()
+        .await;
+    server
+        .mock("GET", "/user")
+        .match_header("authorization", "Bearer NEW")
+        .with_body(user_body())
+        .create_async()
+        .await;
+    // An answer without a refresh token keeps the one in use
+    let renewed = token_mock(
+        &mut server,
+        "refresh-1",
+        r#"{"access_token":"NEW","expires_in":3600,"token_type":"Bearer"}"#,
+    )
+    .await;
+    let saved: Arc<Mutex<Vec<device::Signin>>> = Arc::default();
+    let seen = saved.clone();
+    // Far from running out by the clock
+    let provider = rd(&server).with_signin(
+        signin(device::now() + 3000),
+        Some(Arc::new(move |new| locked(&seen).push(new.clone()))),
+    );
+    assert_eq!(provider.account().await.unwrap().username, "alice");
+    renewed.assert_async().await;
+    assert_eq!(locked(&saved)[0].refresh_token, "refresh-1");
+}
+
+#[tokio::test]
+async fn a_sign_in_that_cannot_be_renewed_is_a_refused_token() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("GET", "/user")
+        .with_status(401)
+        .with_body(r#"{"error":"bad_token","error_code":8}"#)
+        .expect(1)
+        .create_async()
+        .await;
+    server
+        .mock("POST", "/oauth/v2/token")
+        .with_status(403)
+        .with_body(r#"{"error":"invalid_grant","error_code":9}"#)
+        .create_async()
+        .await;
+    let provider = rd(&server).with_signin(signin(0), None);
+    let error = provider.account().await.unwrap_err();
+    assert!(error.to_string().contains(UNAUTHORIZED_MESSAGE), "{error}");
+}
+
+#[tokio::test]
+async fn a_pasted_token_is_never_renewed() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("GET", "/user")
+        .with_status(401)
+        .with_body(r#"{"error":"bad_token","error_code":8}"#)
+        .expect(1)
+        .create_async()
+        .await;
+    let never = server
+        .mock("POST", "/oauth/v2/token")
+        .expect(0)
+        .create_async()
+        .await;
+    assert!(rd(&server).account().await.is_err());
+    never.assert_async().await;
+}

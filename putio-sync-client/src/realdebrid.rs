@@ -418,6 +418,25 @@ fn busy(status: StatusCode, body: &str) -> bool {
     }
 }
 
+pub mod device;
+
+/// How long before an access token runs out it is renewed
+const RENEW_BEFORE: i64 = 10 * 60;
+
+/// A device sign-in in use: what renews the token, and who is told
+struct Renewal {
+    signin: device::Signin,
+    saved: Option<device::SigninSaved>,
+}
+
+/// The API's address: [`DEFAULT_BASE_URL`] unless a debug build has [`BASE_URL_VAR`] set
+pub(crate) fn default_base() -> String {
+    std::env::var(BASE_URL_VAR)
+        .ok()
+        .filter(|v| cfg!(debug_assertions) && !v.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_BASE_URL.to_string())
+}
+
 /// A Real-Debrid account
 pub struct RealDebrid {
     /// Swapped by [`Provider::set_token`] when the config's token changes
@@ -434,6 +453,8 @@ pub struct RealDebrid {
     to_select: Mutex<HashSet<String>>,
     /// Files asked to be deleted, per torrent, until every chosen file of it is
     marked: Mutex<HashMap<String, HashSet<i64>>>,
+    /// Set for a device sign-in, whose token runs out and is renewed
+    renewal: tokio::sync::Mutex<Option<Renewal>>,
 }
 
 impl std::fmt::Debug for RealDebrid {
@@ -453,11 +474,7 @@ impl RealDebrid {
     /// The account `token` (a private API token) signs in to. The address is
     /// [`DEFAULT_BASE_URL`] unless a debug build has [`BASE_URL_VAR`] set.
     pub fn new(token: String) -> Self {
-        let base = std::env::var(BASE_URL_VAR)
-            .ok()
-            .filter(|v| cfg!(debug_assertions) && !v.trim().is_empty())
-            .unwrap_or_else(|| DEFAULT_BASE_URL.to_string());
-        Self::with_base_url(token, base)
+        Self::with_base_url(token, default_base())
     }
 
     /// The same, with the API at `base` (a test's mock server)
@@ -476,6 +493,60 @@ impl RealDebrid {
             infos: Mutex::default(),
             to_select: Mutex::default(),
             marked: Mutex::default(),
+            renewal: tokio::sync::Mutex::new(None),
+        }
+    }
+
+    /// Signed in with the device sign-in `signin`: its token is renewed a little before
+    /// it runs out, and when Real-Debrid refuses it. `saved` is called with each
+    /// renewed sign-in.
+    pub fn with_signin(
+        mut self,
+        signin: device::Signin,
+        saved: Option<device::SigninSaved>,
+    ) -> Self {
+        self.token = std::sync::RwLock::new(signin.token.trim().to_string());
+        self.renewal = tokio::sync::Mutex::new(Some(Renewal { signin, saved }));
+        self
+    }
+
+    fn current_token(&self) -> String {
+        self.token.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Renew a device sign-in's token when it is about to run out, or, with `refused`
+    /// (the token Real-Debrid just refused), now. `true` when the token in use is
+    /// another one than before. A pasted API token has nothing to renew.
+    async fn renew(&self, refused: Option<&str>) -> bool {
+        let mut renewal = self.renewal.lock().await;
+        let Some(renewal) = renewal.as_mut() else {
+            return false;
+        };
+        match refused {
+            // Another call renewed it while this one waited
+            Some(refused) if refused != self.current_token() => return true,
+            Some(_) => {}
+            None => {
+                let at = renewal.signin.expires_at;
+                if at == 0 || at - device::now() > RENEW_BEFORE {
+                    return false;
+                }
+            }
+        }
+        match device::renew(Some(&self.base), &renewal.signin).await {
+            Ok(new) => {
+                *self.token.write().unwrap_or_else(|e| e.into_inner()) = new.token.clone();
+                renewal.signin = new;
+                debug!("Real-Debrid token renewed");
+                if let Some(saved) = &renewal.saved {
+                    saved(&renewal.signin);
+                }
+                true
+            }
+            Err(e) => {
+                warn!("Real-Debrid token not renewed: {e}");
+                false
+            }
         }
     }
 
@@ -510,13 +581,15 @@ impl RealDebrid {
     ) -> ClientResult<(StatusCode, Option<usize>, String)> {
         let url = format!("{}{}", self.base, path);
         let mut attempt = 0;
+        let mut renewed = false;
         loop {
+            self.renew(None).await;
             self.limiter.acquire().await;
-            let token = self.token.read().unwrap_or_else(|e| e.into_inner()).clone();
+            let token = self.current_token();
             let mut request = self
                 .api
                 .request(method.clone(), &url)
-                .bearer_auth(token)
+                .bearer_auth(&token)
                 .query(query);
             if let Some(form) = form {
                 request = request.form(form);
@@ -534,6 +607,13 @@ impl RealDebrid {
             let text = response.text().await?;
             if status.is_success() {
                 return Ok((status, total, text));
+            }
+            // A refused token of a device sign-in is renewed once, and the call sent again
+            if status == StatusCode::UNAUTHORIZED && !renewed {
+                renewed = true;
+                if self.renew(Some(&token)).await {
+                    continue;
+                }
             }
             if busy(status, &text) && attempt < BUSY_RETRIES {
                 let delay = self.busy_delay * 2u32.pow(attempt);

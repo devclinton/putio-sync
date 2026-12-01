@@ -50,9 +50,9 @@ the docs page brought up to date.
 
 ## Step 6: sign-in
 
-- [ ] T060 Real-Debrid device sign-in and token renewal
+- [x] T060 Real-Debrid device sign-in and token renewal
 - [x] T061a `login --provider real-debrid` saves the token beside the default provider
-- [ ] T061 Setup routes, wizard, `setup`; `login --provider putio` beside another default
+- [x] T061 Wizard link routes (Real-Debrid on `/setup/putio/link`), `login --device`, `login --provider putio` beside another default. Left out: `putio-sync setup` in the terminal stays Put.io-only; the wizard sets up one provider
 
 ## Step 7: web UI
 

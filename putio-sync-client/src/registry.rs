@@ -60,6 +60,13 @@ pub enum Credentials {
         /// App-specific password
         password: String,
     },
+    /// Real-Debrid's device sign-in: a token that is renewed, and who is told when
+    Device {
+        /// The token and what renews it
+        signin: realdebrid::device::Signin,
+        /// Called with each renewed sign-in, so it can be saved
+        saved: Option<realdebrid::device::SigninSaved>,
+    },
 }
 
 /// Make the provider called `name`, signed in with `credentials`
@@ -71,6 +78,9 @@ pub fn connect(name: &str, credentials: Credentials) -> ClientResult<Arc<dyn Pro
         "putio" => Ok(Arc::new(connect_putio(credentials))),
         realdebrid::NAME => match credentials {
             Credentials::Token(token) => Ok(Arc::new(realdebrid::RealDebrid::new(token))),
+            Credentials::Device { signin, saved } => Ok(Arc::new(
+                realdebrid::RealDebrid::new(signin.token.clone()).with_signin(signin, saved),
+            )),
             Credentials::AppPassword { .. } => Err(ClientError::AuthError(
                 "Real-Debrid signs in with an API token: set [auth] token".to_string(),
             )),
@@ -83,6 +93,8 @@ pub fn connect(name: &str, credentials: Credentials) -> ClientResult<Arc<dyn Pro
 pub fn connect_putio(credentials: Credentials) -> PutioApiClient {
     match credentials {
         Credentials::Token(token) => PutioApiClient::new(token),
+        // Put.io has no device sign-in of this kind; the token is what it has
+        Credentials::Device { signin, .. } => PutioApiClient::new(signin.token),
         Credentials::AppPassword { username, password } => {
             PutioApiClient::with_credentials(username, password)
         }

@@ -2912,6 +2912,70 @@ impl Config {
 }
 
 impl Config {
+    /// Save a renewed device sign-in of the provider `name` (feature 071): its token
+    /// goes to `[auth]` when `name` is the file's default provider and to
+    /// `[providers.<name>] token` otherwise, and what renews it to `[providers.<name>]`.
+    /// Read from the file and edited key by key, so everything else, comments
+    /// included, stays as on disk.
+    pub fn save_provider_signin<P: AsRef<Path>>(
+        path: P,
+        name: &str,
+        signin: &putio_sync_client::realdebrid::device::Signin,
+    ) -> CoreResult<()> {
+        let path = path.as_ref();
+        let unreadable = |what: &str| {
+            CoreError::ConfigError(format!(
+                "Failed to {what} {}; sign-in not saved",
+                path.display()
+            ))
+        };
+        let sections = |config: &Config| -> CoreResult<toml::Table> {
+            let all = toml::Table::try_from(config).map_err(|e| {
+                CoreError::ConfigError(format!("Failed to serialize config: {}", e))
+            })?;
+            Ok(all
+                .into_iter()
+                .filter(|(key, _)| key == "auth" || key == "providers")
+                .collect())
+        };
+        let path = fs::canonicalize(path).map_err(|_| unreadable("read"))?;
+        let contents = fs::read_to_string(&path).map_err(|_| unreadable("read"))?;
+        let mut document: toml_edit::DocumentMut =
+            contents.parse().map_err(|_| unreadable("parse"))?;
+        let on_disk: Config = toml::from_str(&contents).map_err(|_| unreadable("parse"))?;
+        let mut edited = on_disk.clone();
+        edited.set_provider_signin(name, signin);
+        edit_table(
+            document.as_table_mut(),
+            &sections(&on_disk)?,
+            &sections(&edited)?,
+        );
+        let permissions = fs::metadata(&path).ok().map(|m| m.permissions());
+        write_atomically(&path, &document.to_string(), permissions)
+    }
+
+    /// Put a device sign-in of the provider `name` in this config: see
+    /// [`Config::save_provider_signin`] for where each part goes
+    pub fn set_provider_signin(
+        &mut self,
+        name: &str,
+        signin: &putio_sync_client::realdebrid::device::Signin,
+    ) {
+        let section = self.providers.entry(name.to_string()).or_default();
+        section.set_signin(signin);
+        if self.provider.name == name {
+            section.token = None;
+            match &mut self.auth {
+                Some(auth) if auth.auth_method == AuthMethod::Token => {
+                    auth.token = Some(signin.token.clone())
+                }
+                _ => self.auth = Some(AuthConfig::with_token(signin.token.clone())),
+            }
+        } else {
+            section.token = Some(signin.token.clone());
+        }
+    }
+
     /// Save the result of first-run setup (feature 013) in one write. Like
     /// [`Config::save_keeping_file_credentials`] it edits only the keys that changed, so
     /// comments and unknown keys stay; unlike it, `[auth]` and `[arr]` are written from

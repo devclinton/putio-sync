@@ -88,8 +88,11 @@ pub struct AccountSummary {
 /// A device-link code the wizard is waiting on
 #[derive(Debug, Clone)]
 pub(crate) struct LinkState {
+    /// What the provider is asked about: Put.io's code, Real-Debrid's device code
     pub(crate) code: String,
     pub(crate) created_at: Instant,
+    /// How long the code works, when the provider said
+    pub(crate) expires_in: Option<std::time::Duration>,
 }
 
 /// What the wizard has chosen so far

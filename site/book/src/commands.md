@@ -11,7 +11,9 @@ putio-sync login
 Opens your browser for authentication and saves the token to your config file.
 
 `putio-sync login --provider real-debrid` signs in to Real-Debrid instead, with a pasted
-API token. When Put.io is the install's provider, Real-Debrid is added beside it: see
+API token, or with `--device` a code you type at real-debrid.com. A provider that is not
+the install's default one is added beside it (`--provider putio` works the same way when
+Real-Debrid is the default): see
 [Real-Debrid](real-debrid.md#putio-and-real-debrid-together).
 
 ### `files list`

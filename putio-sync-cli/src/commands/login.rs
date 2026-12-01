@@ -48,16 +48,17 @@ struct PutioTokenResponse {
 /// # use putio_sync_cli::commands::execute_login;
 /// # async fn example() {
 /// // Login and save token (default behavior)
-/// execute_login(false, false, None, None).await.unwrap();
+/// execute_login(false, false, None, false, None).await.unwrap();
 ///
 /// // Login without opening browser
-/// execute_login(false, true, None, None).await.unwrap();
+/// execute_login(false, true, None, false, None).await.unwrap();
 /// # }
 /// ```
 pub async fn execute_login(
     no_save: bool,
     no_browser: bool,
     provider: Option<String>,
+    device: bool,
     config_path: Option<PathBuf>,
 ) -> Result<()> {
     // This is Put.io's sign-in. A config that names another provider is told so
@@ -81,36 +82,23 @@ pub async fn execute_login(
                 putio_sync_client::provider_names().join(", ")
             );
         };
-        if info.name != putio_sync_client::realdebrid::NAME {
-            bail!(
-                "{} can only be signed in to as the default provider for now. Set \
-                 [provider] name = \"{}\" and add the other provider beside it.",
-                info.label,
-                info.name
-            );
+        if info.name == putio_sync_client::realdebrid::NAME {
+            return real_debrid(no_save, config_path, device, SaveAs::Beside).await;
         }
-        return real_debrid_login(
-            no_save,
-            config_path,
-            &mut TerminalToken,
-            None,
-            SaveAs::Beside,
-        )
-        .await;
     }
-    if let Some(config) = &existing {
-        // Real-Debrid signs in with a pasted API token (069, T018)
+    // Put.io beside another default provider: its own sign-in, saved to its section
+    let beside = provider.as_deref() == Some(putio_sync_client::DEFAULT_PROVIDER)
+        && default != putio_sync_client::DEFAULT_PROVIDER;
+    if let Some(config) = existing.as_ref().filter(|_| !beside) {
+        // Real-Debrid signs in with a pasted API token (069, T018) or a code typed at
+        // real-debrid.com (071)
         if config.provider.name == putio_sync_client::realdebrid::NAME {
-            return real_debrid_login(
-                no_save,
-                config_path,
-                &mut TerminalToken,
-                None,
-                SaveAs::Default,
-            )
-            .await;
+            return real_debrid(no_save, config_path, device, SaveAs::Default).await;
         }
         crate::commands::putio_only(&config.provider, &[])?;
+    }
+    if device {
+        bail!("--device is Real-Debrid's sign-in; Put.io signs in through the browser");
     }
     println!("\n{}\n", t!("=== Put.io OAuth Token Helper ==="));
     println!(
@@ -275,7 +263,16 @@ pub async fn execute_login(
         let mut config = load_or_create_config(&config_file_path)?;
 
         // Update config with new token
-        config.auth = Some(AuthConfig::with_token(access_token));
+        if beside {
+            let section = config
+                .providers
+                .entry(putio_sync_client::DEFAULT_PROVIDER.to_string())
+                .or_default();
+            section.enabled = true;
+            section.token = Some(access_token);
+        } else {
+            config.auth = Some(AuthConfig::with_token(access_token));
+        }
 
         // Save config to file (with 0600 permissions on Unix)
         info!("Saving configuration...");
@@ -288,7 +285,14 @@ pub async fn execute_login(
             t!("✓ Token saved to: {0}", config_file_path.display())
         );
         println!();
-        println!("{}", t!("✓ All done! You can now use putio-sync commands."));
+        if beside {
+            println!(
+                "{}",
+                t!("Put.io is now used beside the default provider. Restart putio-sync to start using it.")
+            );
+        } else {
+            println!("{}", t!("✓ All done! You can now use putio-sync commands."));
+        }
     } else {
         println!("{}", t!("Token verified but not saved."));
         println!("{}", t!("Your access token is:"));
@@ -346,6 +350,93 @@ pub(crate) enum SaveAs {
     Beside,
 }
 
+/// Real-Debrid's sign-in from the terminal, either way
+async fn real_debrid(
+    no_save: bool,
+    config_path: Option<PathBuf>,
+    device: bool,
+    save_as: SaveAs,
+) -> Result<()> {
+    if device {
+        return real_debrid_device_login(no_save, config_path, None, save_as, None).await;
+    }
+    real_debrid_login(no_save, config_path, &mut TerminalToken, None, save_as).await
+}
+
+/// `putio-sync login --device` for Real-Debrid: show a code, wait until it has been
+/// typed at real-debrid.com, check the account and save the token with what renews it.
+/// Nothing secret is printed. `base_url` and `every` (the wait between two checks) are
+/// for tests.
+pub(crate) async fn real_debrid_device_login(
+    no_save: bool,
+    config_path: Option<PathBuf>,
+    base_url: Option<&str>,
+    save_as: SaveAs,
+    every: Option<std::time::Duration>,
+) -> Result<()> {
+    use putio_sync_client::realdebrid::{self, device};
+    println!(
+        "{}",
+        t!("Real-Debrid support is experimental: it has not been tested against a real account.")
+    );
+    let code = device::start(base_url)
+        .await
+        .map_err(|e| anyhow!("Could not start the sign-in: {}", e))?;
+    println!(
+        "{}",
+        t!(
+            "Go to {0} and type this code: {1}",
+            code.verification_url,
+            code.user_code
+        )
+    );
+    println!("{}", t!("Waiting for authorization..."));
+    let every = every.unwrap_or(std::time::Duration::from_secs(code.interval.max(1)));
+    let until = std::time::Instant::now()
+        + std::time::Duration::from_secs(if code.expires_in == 0 {
+            600
+        } else {
+            code.expires_in
+        });
+    let signin = loop {
+        tokio::time::sleep(every).await;
+        match device::check(base_url, &code.device_code).await {
+            Ok(Some(signin)) => break signin,
+            Ok(None) if std::time::Instant::now() < until => {}
+            Ok(None) => bail!("The code ran out before it was typed. Run the command again."),
+            Err(e) => bail!("The sign-in failed: {}", e),
+        }
+    };
+    let account = realdebrid::check_token(&signin.token, base_url)
+        .await
+        .map_err(|e| anyhow!("Token verification failed: {}", e))?;
+    println!("{}", t!("✓ Token verified successfully!"));
+    println!("\n{}", t!("Account Information:"));
+    println!("  {}", t!("Username: {0}", account.username));
+    println!();
+    if no_save {
+        println!("{}", t!("Token verified but not saved."));
+        return Ok(());
+    }
+    let config_file_path = determine_config_path(config_path)?;
+    let mut config = load_or_create_config(&config_file_path)?;
+    config.set_provider_signin(realdebrid::NAME, &signin);
+    saved_real_debrid(&config, &config_file_path, save_as)
+}
+
+/// Save `config` after a Real-Debrid sign-in and say where it went
+fn saved_real_debrid(config: &Config, path: &std::path::Path, save_as: SaveAs) -> Result<()> {
+    config.save(path).context("Failed to save configuration")?;
+    println!("{}", t!("✓ Token saved to: {0}", path.display()));
+    if save_as == SaveAs::Beside {
+        println!(
+            "{}",
+            t!("Real-Debrid is now used beside the default provider. Restart putio-sync to start using it.")
+        );
+    }
+    Ok(())
+}
+
 pub(crate) async fn real_debrid_login(
     no_save: bool,
     config_path: Option<PathBuf>,
@@ -382,6 +473,16 @@ pub(crate) async fn real_debrid_login(
     }
     let config_file_path = determine_config_path(config_path)?;
     let mut config = load_or_create_config(&config_file_path)?;
+    // A pasted token replaces a device sign-in: nothing renews it
+    if let Some(section) = config
+        .providers
+        .get_mut(putio_sync_client::realdebrid::NAME)
+    {
+        section.client_id = None;
+        section.client_secret = None;
+        section.refresh_token = None;
+        section.token_expires_at = None;
+    }
     match save_as {
         SaveAs::Default => config.auth = Some(AuthConfig::with_token(token)),
         SaveAs::Beside => {
@@ -393,20 +494,7 @@ pub(crate) async fn real_debrid_login(
             section.token = Some(token);
         }
     }
-    config
-        .save(&config_file_path)
-        .context("Failed to save configuration")?;
-    println!(
-        "{}",
-        t!("✓ Token saved to: {0}", config_file_path.display())
-    );
-    if save_as == SaveAs::Beside {
-        println!(
-            "{}",
-            t!("Real-Debrid is now used beside the default provider. Restart putio-sync to start using it.")
-        );
-    }
-    Ok(())
+    saved_real_debrid(&config, &config_file_path, save_as)
 }
 
 /// OAuth configuration loaded from .env
@@ -647,6 +735,88 @@ mod tests {
         let section = &saved.providers["real-debrid"];
         assert!(section.enabled);
         assert_eq!(section.token.as_deref(), Some("SECRET-rd-token"));
+    }
+
+    #[tokio::test]
+    async fn a_device_sign_in_waits_for_the_code_and_saves_what_renews_the_token() {
+        let mut server = mockito::Server::new_async().await;
+        server
+            .mock("GET", "/oauth/v2/device/code")
+            .match_query(mockito::Matcher::Any)
+            .with_body(r#"{"device_code":"DEV","user_code":"ABCD","interval":5,"expires_in":600,"verification_url":"https://real-debrid.com/device"}"#)
+            .create_async()
+            .await;
+        server
+            .mock("GET", "/oauth/v2/device/credentials")
+            .match_query(mockito::Matcher::Any)
+            .with_body(r#"{"client_id":"made-id","client_secret":"made-secret"}"#)
+            .create_async()
+            .await;
+        server
+            .mock("POST", "/oauth/v2/token")
+            .with_body(r#"{"access_token":"ACCESS","expires_in":3600,"token_type":"Bearer","refresh_token":"REFRESH"}"#)
+            .create_async()
+            .await;
+        server
+            .mock("GET", "/user")
+            .match_header("authorization", "Bearer ACCESS")
+            .with_body(r#"{"id": 42, "username": "someone", "type": "premium"}"#)
+            .create_async()
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let every = Some(std::time::Duration::from_millis(1));
+
+        // Beside Put.io
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "[auth]\ntoken = \"putio-token\"\n").unwrap();
+        let url = server.url();
+        real_debrid_device_login(false, Some(path.clone()), Some(&url), SaveAs::Beside, every)
+            .await
+            .unwrap();
+        let saved = Config::load(&path).unwrap();
+        saved.validate().unwrap();
+        assert_eq!(
+            saved.auth.as_ref().and_then(|a| a.token.as_deref()),
+            Some("putio-token")
+        );
+        let section = &saved.providers["real-debrid"];
+        assert!(section.enabled);
+        assert_eq!(section.token.as_deref(), Some("ACCESS"));
+        assert_eq!(section.client_id.as_deref(), Some("made-id"));
+        assert_eq!(section.client_secret.as_deref(), Some("made-secret"));
+        assert_eq!(section.refresh_token.as_deref(), Some("REFRESH"));
+        assert!(section.token_expires_at.unwrap() > 0);
+
+        // As the default provider: the token is `[auth]`'s
+        let path = real_debrid_config(&dir);
+        real_debrid_device_login(
+            false,
+            Some(path.clone()),
+            Some(&url),
+            SaveAs::Default,
+            every,
+        )
+        .await
+        .unwrap();
+        let saved = Config::load(&path).unwrap();
+        saved.validate().unwrap();
+        assert_eq!(saved.auth.and_then(|a| a.token).as_deref(), Some("ACCESS"));
+        let section = &saved.providers["real-debrid"];
+        assert_eq!(section.token, None);
+        assert_eq!(section.refresh_token.as_deref(), Some("REFRESH"));
+
+        // A pasted token afterwards drops what renewed the old one
+        real_debrid_login(
+            false,
+            Some(path.clone()),
+            &mut Pasted(Some("ACCESS")),
+            Some(&url),
+            SaveAs::Default,
+        )
+        .await
+        .unwrap();
+        let saved = Config::load(&path).unwrap();
+        assert_eq!(saved.providers["real-debrid"].refresh_token, None);
     }
 
     #[tokio::test]

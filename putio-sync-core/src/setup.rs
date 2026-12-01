@@ -443,8 +443,10 @@ pub struct FolderChoice {
 /// What the wizard or `putio-sync setup` collected
 #[derive(Clone, Default)]
 pub struct SetupChoices {
-    /// Put.io OAuth token
+    /// The provider's token (the name is from when Put.io was the only provider)
     pub putio_token: Option<String>,
+    /// What renews that token, when it came from Real-Debrid's device sign-in
+    pub signin: Option<putio_sync_client::realdebrid::device::Signin>,
     /// Download folder
     pub download_dir: Option<PathBuf>,
     /// Account-wide preset
@@ -499,6 +501,19 @@ impl SetupChoices {
     pub fn apply(&self, config: &mut Config) -> CoreResult<()> {
         if let Some(token) = &self.putio_token {
             config.auth = Some(AuthConfig::with_token(token.clone()));
+            let name = config.provider.name.clone();
+            match &self.signin {
+                Some(signin) => config.set_provider_signin(&name, signin),
+                // A pasted token: nothing renews it
+                None => {
+                    if let Some(section) = config.providers.get_mut(&name) {
+                        section.client_id = None;
+                        section.client_secret = None;
+                        section.refresh_token = None;
+                        section.token_expires_at = None;
+                    }
+                }
+            }
         }
         if let Some(dir) = &self.download_dir {
             config.download.target_directory = dir.clone();
@@ -849,6 +864,7 @@ mod tests {
             metrics_bind: Some("127.0.0.1:19090".to_string()),
             api_token: Some("api".to_string()),
             arr: None,
+            signin: None,
         };
         assert!(choices.missing().is_empty());
         choices.apply(&mut config).unwrap();

@@ -739,7 +739,9 @@ pub async fn create_app_state(
 
     // The one place the provider is made: `[provider] name`, signed in from `[auth]`.
     // An unknown name is refused here, whatever `Config::validate` was allowed to pass.
-    let client = putio_sync_core::provider::connect(&config)?;
+    // A renewed device sign-in is saved to the config file
+    let client =
+        putio_sync_core::provider::connect_all_saving(&config, config_path.as_deref())?.provider;
 
     // Initialize database (if path provided)
     let database = if let Some(ref db_path) = database_path {

@@ -10,10 +10,13 @@
 //! or more, the providers answer as a set ([`putio_sync_client::Providers`]).
 //!
 //! Providers are made once at start, so a change to either section needs a restart
-//! ([`crate::restart::RESTART_ONLY`]).
+//! ([`crate::restart::RESTART_ONLY`]), except a provider's token ([`SIGNIN_KEYS`]),
+//! which the daemon takes while it runs.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use putio_sync_client::realdebrid::device::{Signin, SigninSaved};
 use putio_sync_client::{
     provider_info, registry, Capabilities, Credentials, Feature, Provider, ProviderInfo, Providers,
     PutioApiClient, DEFAULT_PROVIDER,
@@ -83,6 +86,19 @@ pub struct ProviderSection {
     /// The provider's API token.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
+    /// Written by Real-Debrid's device sign-in: the client id made for this install.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    /// Written by the device sign-in: the client's secret.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<String>,
+    /// Written by the device sign-in: what a new token is asked for with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refresh_token: Option<String>,
+    /// Written by the device sign-in: when the token runs out, in seconds since 1970.
+    /// The token is renewed before then and the new one saved here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token_expires_at: Option<i64>,
 }
 
 impl Default for ProviderSection {
@@ -90,7 +106,49 @@ impl Default for ProviderSection {
         Self {
             enabled: true,
             token: None,
+            client_id: None,
+            client_secret: None,
+            refresh_token: None,
+            token_expires_at: None,
         }
+    }
+}
+
+/// The keys of `[providers.<name>]` a sign-in writes. The daemon takes a new token
+/// while it runs, so a change to these alone needs no restart.
+pub const SIGNIN_KEYS: &[&str] = &[
+    "token",
+    "client_id",
+    "client_secret",
+    "refresh_token",
+    "token_expires_at",
+];
+
+impl ProviderSection {
+    /// Keep a device sign-in's renewal details (not its token: that goes to `[auth]`
+    /// for the default provider and to `token` for one beside it)
+    pub fn set_signin(&mut self, signin: &Signin) {
+        self.client_id = Some(signin.client_id.clone());
+        self.client_secret = Some(signin.client_secret.clone());
+        self.refresh_token = Some(signin.refresh_token.clone());
+        self.token_expires_at = Some(signin.expires_at);
+    }
+
+    /// The device sign-in this section holds, with `token` as its access token
+    fn signin(&self, token: &str) -> Option<Signin> {
+        let set = |v: &Option<String>| {
+            v.as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string)
+        };
+        Some(Signin {
+            token: token.trim().to_string(),
+            client_id: set(&self.client_id)?,
+            client_secret: set(&self.client_secret)?,
+            refresh_token: set(&self.refresh_token)?,
+            expires_at: self.token_expires_at.unwrap_or(0),
+        })
     }
 }
 
@@ -105,6 +163,7 @@ impl std::fmt::Debug for ProviderSection {
         f.debug_struct("ProviderSection")
             .field("enabled", &self.enabled)
             .field("token", &format_args!("{token}"))
+            .field("device_sign_in", &self.refresh_token.is_some())
             .finish()
     }
 }
@@ -223,6 +282,19 @@ pub fn credentials(config: &Config) -> CoreResult<Credentials> {
     }
 }
 
+/// What saves a renewed sign-in of the provider `name` to the config file at `path`
+fn saver(path: PathBuf, name: &'static str) -> SigninSaved {
+    Arc::new(
+        move |signin: &Signin| match Config::save_provider_signin(&path, name, signin) {
+            Ok(()) => tracing::debug!(provider = name, "Renewed token saved"),
+            Err(e) => tracing::warn!(
+                provider = name,
+                "Renewed token not saved, so the next start signs in with the old one: {e}"
+            ),
+        },
+    )
+}
+
 /// What [`connect_all`] made
 pub struct Connected {
     /// The provider to use: the one the config chooses, or the set of several
@@ -242,6 +314,12 @@ pub fn connect(config: &Config) -> CoreResult<Arc<dyn Provider>> {
 
 /// [`connect`], and the Put.io client by itself when Put.io is one of the providers
 pub fn connect_all(config: &Config) -> CoreResult<Connected> {
+    connect_all_saving(config, None)
+}
+
+/// [`connect_all`] for a program that keeps running or may renew a token: a renewed
+/// device sign-in is saved to the config file at `path`
+pub fn connect_all_saving(config: &Config, path: Option<&Path>) -> CoreResult<Connected> {
     let client = |e: putio_sync_client::ClientError| CoreError::ConfigError(e.to_string());
     let mut putio = None;
     let mut members: Vec<Arc<dyn Provider>> = Vec::new();
@@ -252,6 +330,21 @@ pub fn connect_all(config: &Config) -> CoreResult<Connected> {
             let token = config.providers.get(info.name).and_then(section_token);
             // in_use has checked that the section is there and has a token
             Credentials::Token(token.unwrap_or_default().to_string())
+        };
+        // A device sign-in kept in the provider's section renews that token
+        let signin = match &credentials {
+            Credentials::Token(token) => config
+                .providers
+                .get(info.name)
+                .and_then(|section| section.signin(token)),
+            _ => None,
+        };
+        let credentials = match signin {
+            Some(signin) => Credentials::Device {
+                signin,
+                saved: path.map(|path| saver(path.to_path_buf(), info.name)),
+            },
+            None => credentials,
         };
         if info.name == DEFAULT_PROVIDER {
             let made = Arc::new(registry::connect_putio(credentials));
@@ -282,6 +375,62 @@ mod tests {
         assert_eq!(config.provider.capabilities(), Capabilities::PUTIO);
         let saved = toml::to_string(&config).unwrap();
         assert!(!saved.contains("[provider]"), "{saved}");
+    }
+
+    fn device_signin(token: &str) -> Signin {
+        Signin {
+            token: token.to_string(),
+            client_id: "id".to_string(),
+            client_secret: "secret".to_string(),
+            refresh_token: "refresh".to_string(),
+            expires_at: 99,
+        }
+    }
+
+    #[test]
+    fn a_device_sign_in_is_saved_where_its_provider_signs_in_from() {
+        let dir = tempfile::tempdir().unwrap();
+        // Beside Put.io: the token is the section's
+        let beside = dir.path().join("beside.toml");
+        std::fs::write(
+            &beside,
+            "# mine\n[auth]\ntoken = \"putio-token\"\n\n[providers.real-debrid]\ntoken = \"old\"\n",
+        )
+        .unwrap();
+        Config::save_provider_signin(&beside, "real-debrid", &device_signin("new")).unwrap();
+        let text = std::fs::read_to_string(&beside).unwrap();
+        assert!(text.starts_with("# mine\n"), "{text}");
+        let config: Config = toml::from_str(&text).unwrap();
+        assert_eq!(
+            config.auth.as_ref().unwrap().token.as_deref(),
+            Some("putio-token")
+        );
+        let section = &config.providers["real-debrid"];
+        assert_eq!(section.token.as_deref(), Some("new"));
+        assert_eq!(section.refresh_token.as_deref(), Some("refresh"));
+        assert_eq!(section.token_expires_at, Some(99));
+        assert!(validate_sections(&config).is_ok());
+        assert!(!format!("{section:?}").contains("secret"));
+
+        // As the default provider: the token is `[auth]`'s, the rest the section's
+        let default = dir.path().join("default.toml");
+        std::fs::write(
+            &default,
+            "[provider]\nname = \"real-debrid\"\n[auth]\ntoken = \"old\"\n",
+        )
+        .unwrap();
+        Config::save_provider_signin(&default, "real-debrid", &device_signin("new")).unwrap();
+        let config = Config::load(&default).unwrap();
+        assert_eq!(config.auth.as_ref().unwrap().token.as_deref(), Some("new"));
+        let section = &config.providers["real-debrid"];
+        assert_eq!(section.token, None);
+        assert_eq!(section.client_id.as_deref(), Some("id"));
+        assert!(validate_sections(&config).is_ok());
+        assert_eq!(in_use(&config).unwrap().len(), 1);
+        // Made with the renewal details, as one provider
+        let connected = connect_all_saving(&config, Some(&default)).unwrap();
+        assert_eq!(connected.provider.name(), "real-debrid");
+        assert!(connected.provider.members().is_none());
     }
 
     #[test]

@@ -62,7 +62,13 @@ pub fn pending(started: &Config, running: &Config) -> Vec<String> {
                 names.dedup();
                 for name in names {
                     let restart = keys.is_empty() || keys.contains(&name.as_str());
-                    if restart && a.get(name) != b.get(name) {
+                    // A provider's token is taken while the daemon runs
+                    let differ = if *section == "providers" {
+                        without_signin(a.get(name)) != without_signin(b.get(name))
+                    } else {
+                        a.get(name) != b.get(name)
+                    };
+                    if restart && differ {
                         out.push(format!("{section}.{name}"));
                     }
                 }
@@ -76,6 +82,17 @@ pub fn pending(started: &Config, running: &Config) -> Vec<String> {
     }
     out.sort();
     out
+}
+
+/// A `[providers.<name>]` table without the keys a sign-in writes
+fn without_signin(section: Option<&toml::Value>) -> Option<toml::Value> {
+    let mut section = section?.clone();
+    if let toml::Value::Table(table) = &mut section {
+        for key in crate::provider::SIGNIN_KEYS {
+            table.remove(*key);
+        }
+    }
+    Some(section)
 }
 
 /// The top-level config sections that differ between `old` and `new`, sorted. Names
@@ -109,6 +126,19 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_renewed_provider_token_is_not_pending_but_a_new_provider_is() {
+        let with = |toml: &str| -> Config { toml::from_str(toml).unwrap() };
+        let started = with("[providers.real-debrid]\ntoken = \"a\"\nrefresh_token = \"r\"\n");
+        let renewed = with(
+            "[providers.real-debrid]\ntoken = \"b\"\nrefresh_token = \"r\"\ntoken_expires_at = 5\n",
+        );
+        assert!(pending(&started, &renewed).is_empty());
+        let off = with("[providers.real-debrid]\ntoken = \"a\"\nenabled = false\n");
+        assert_eq!(pending(&started, &off), ["providers.real-debrid"]);
+        assert_eq!(pending(&Config::default(), &started), ["providers"]);
+    }
 
     #[test]
     fn nothing_pending_for_the_same_config() {
