@@ -14,6 +14,12 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Added
 
+- `[providers.real-debrid] existing = "ignore" | "download"` (071, step 9; experimental,
+  tested against a stand-in server only): with `"ignore"`, the default beside Put.io, only
+  the torrents putio-sync added are listed and downloaded; `"download"`, the default when
+  Real-Debrid is the only provider, takes every torrent. The torrents putio-sync added and
+  which of their files are downloaded are kept in the database, so a restart loses
+  neither. On Put.io nothing changes.
 - Retry and search on Real-Debrid (071, step 9; experimental, tested against a stand-in
   server only). Retry deletes a failed torrent and adds it again from its hash, in the web
   UI, the API and `putio-sync transfers retry rd:…` (which prints the new id); if adding it

@@ -468,6 +468,13 @@ pub trait Provider: Send + Sync + 'static {
         false
     }
 
+    /// Keep what this provider must remember across restarts in `ledger` (071,
+    /// FR-018). `true` when this provider uses one; Put.io keeps nothing of the kind.
+    fn set_ledger(&self, ledger: std::sync::Arc<dyn crate::Ledger>) -> bool {
+        let _ = ledger;
+        false
+    }
+
     /// The text before the colon in this provider's ids (`rd` in `rd:ABC`); `None` for
     /// Put.io, whose ids are numbers. It is how an id is matched to its provider when
     /// several run side by side.
@@ -955,6 +962,10 @@ impl<P: Provider + ?Sized> Provider for Arc<P> {
 
     fn set_token(&self, token: String) -> bool {
         (**self).set_token(token)
+    }
+
+    fn set_ledger(&self, ledger: Arc<dyn crate::Ledger>) -> bool {
+        (**self).set_ledger(ledger)
     }
 
     fn id_prefix(&self) -> Option<&'static str> {

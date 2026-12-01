@@ -31,8 +31,8 @@ use tracing::{debug, warn};
 
 use crate::error::{NOT_FOUND_MESSAGE, UNAUTHORIZED_MESSAGE};
 use crate::{
-    AccountInfo, Capabilities, ClientError, ClientResult, DiskInfo, FileEntry, FilesListResponse,
-    NewTransfer, Provider, RemoteId, Transfer, TransferSource,
+    AccountInfo, Capabilities, ClientError, ClientResult, DiskInfo, Existing, FileEntry,
+    FilesListResponse, Ledger, NewTransfer, Provider, RemoteId, Transfer, TransferSource,
 };
 
 /// The name in `[provider] name`
@@ -465,6 +465,14 @@ pub struct RealDebrid {
     to_select: Mutex<HashSet<String>>,
     /// Files asked to be deleted, per torrent, until every chosen file of it is
     marked: Mutex<HashMap<String, HashSet<i64>>>,
+    /// Torrents putio-sync added, kept in the ledger when there is one (071, FR-018)
+    ours: Mutex<HashSet<String>>,
+    /// What to do with the torrents putio-sync did not add
+    existing: Existing,
+    /// Where `ours` and `marked` outlive a restart; set once the database is open
+    ledger: std::sync::RwLock<Option<Arc<dyn Ledger>>>,
+    /// Whether the ledger's contents have been read in
+    loaded: tokio::sync::Mutex<bool>,
     /// Set for a device sign-in, whose token runs out and is renewed
     renewal: tokio::sync::Mutex<Option<Renewal>>,
 }
@@ -505,6 +513,10 @@ impl RealDebrid {
             infos: Mutex::default(),
             to_select: Mutex::default(),
             marked: Mutex::default(),
+            ours: Mutex::default(),
+            existing: Existing::Download,
+            ledger: std::sync::RwLock::new(None),
+            loaded: tokio::sync::Mutex::new(false),
             renewal: tokio::sync::Mutex::new(None),
         }
     }
@@ -558,6 +570,62 @@ impl RealDebrid {
             Err(e) => {
                 warn!("Real-Debrid token not renewed: {e}");
                 false
+            }
+        }
+    }
+
+    /// What to do with the torrents putio-sync did not add. [`Existing::Ignore`] takes
+    /// effect once a ledger is set: without one, which torrents are ours is not known
+    /// past a restart, so every torrent is listed.
+    pub fn with_existing(mut self, existing: Existing) -> Self {
+        self.existing = existing;
+        self
+    }
+
+    fn ledger(&self) -> Option<Arc<dyn Ledger>> {
+        self.ledger
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Only putio-sync's own torrents are listed
+    fn only_ours(&self) -> bool {
+        self.existing == Existing::Ignore && self.ledger().is_some()
+    }
+
+    /// Read the ledger in, once. A read that fails is tried again next time.
+    async fn load(&self) {
+        let Some(ledger) = self.ledger() else {
+            return;
+        };
+        let mut loaded = self.loaded.lock().await;
+        if *loaded {
+            return;
+        }
+        match ledger.load(NAME).await {
+            Ok(kept) => {
+                locked(&self.ours).extend(kept.ours);
+                let mut marked = locked(&self.marked);
+                for (torrent, files) in kept.marks {
+                    marked.entry(torrent).or_default().extend(files);
+                }
+                *loaded = true;
+            }
+            Err(e) => {
+                warn!(error = %e, "Could not read which Real-Debrid torrents are putio-sync's")
+            }
+        }
+    }
+
+    /// `torrent` is putio-sync's: listed, and its files chosen, after a restart too
+    async fn remember(&self, torrent: &str) {
+        if !locked(&self.ours).insert(torrent.to_string()) {
+            return;
+        }
+        if let Some(ledger) = self.ledger() {
+            if let Err(e) = ledger.added(NAME, torrent).await {
+                warn!(torrent, error = %e, "Could not save that putio-sync added the torrent");
             }
         }
     }
@@ -658,8 +726,20 @@ impl RealDebrid {
         self.get("/user", &[]).await
     }
 
-    /// Every torrent of the account, page by page
+    /// The torrents to show: every one, or with [`Existing::Ignore`] and a ledger only
+    /// those putio-sync added
     async fn torrents(&self) -> ClientResult<Vec<Torrent>> {
+        let mut all = self.all_torrents().await?;
+        if self.only_ours() {
+            let ours = locked(&self.ours);
+            all.retain(|t| ours.contains(&t.id));
+        }
+        Ok(all)
+    }
+
+    /// Every torrent of the account, page by page
+    async fn all_torrents(&self) -> ClientResult<Vec<Torrent>> {
+        self.load().await;
         let mut all: Vec<Torrent> = Vec::new();
         let mut page = 1usize;
         loop {
@@ -692,14 +772,20 @@ impl RealDebrid {
         Ok(all)
     }
 
-    /// Choose every file of each torrent this process added that now waits for it
+    /// Choose every file of each torrent putio-sync added that now waits for it: added
+    /// by this process, or, with a ledger, before a restart
     async fn choose_waiting(&self, torrents: &mut [Torrent]) {
         let waiting: Vec<String> = {
             let mut to_select = locked(&self.to_select);
             to_select.retain(|id| torrents.iter().any(|t| &t.id == id));
+            let ours = locked(&self.ours);
+            let kept = self.ledger().is_some();
             torrents
                 .iter()
-                .filter(|t| t.status == "waiting_files_selection" && to_select.contains(&t.id))
+                .filter(|t| {
+                    t.status == "waiting_files_selection"
+                        && (to_select.contains(&t.id) || (kept && ours.contains(&t.id)))
+                })
                 .map(|t| t.id.clone())
                 .collect()
         };
@@ -716,13 +802,14 @@ impl RealDebrid {
     }
 
     /// The transfer of the torrent with info hash `hash` that the account holds, if the
-    /// list can be read and has it
+    /// list can be read and has it. Asked to add it, putio-sync takes it as its own.
     async fn held(&self, hash: Option<String>) -> Option<Transfer> {
         let hash = hash?;
-        let torrents = self.torrents().await.ok()?;
+        let torrents = self.all_torrents().await.ok()?;
         let torrent = torrents
             .iter()
             .find(|t| t.hash.eq_ignore_ascii_case(&hash))?;
+        self.remember(&torrent.id).await;
         let info = match torrent.finished() {
             true => Some(self.info(&torrent.id).await.ok()?),
             false => None,
@@ -757,10 +844,16 @@ impl RealDebrid {
         Ok(info)
     }
 
-    fn forget(&self, torrent: &str) {
+    async fn forget(&self, torrent: &str) {
         locked(&self.infos).remove(torrent);
         locked(&self.marked).remove(torrent);
         locked(&self.to_select).remove(torrent);
+        let was_kept = locked(&self.ours).remove(torrent);
+        if let Some(ledger) = self.ledger() {
+            if let Err(e) = ledger.forget(NAME, torrent).await {
+                warn!(torrent, was_kept, error = %e, "Could not drop a deleted torrent from the database");
+            }
+        }
     }
 
     /// The transfer a torrent is. A finished one names what it left: its one file, or
@@ -971,7 +1064,7 @@ impl RealDebrid {
             Err(e) if e.is_not_found() => {}
             Err(e) => return Err(e),
         }
-        self.forget(torrent);
+        self.forget(torrent).await;
         Ok(())
     }
 }
@@ -993,6 +1086,11 @@ impl Provider for RealDebrid {
 
     fn id_prefix(&self) -> Option<&'static str> {
         Some(PREFIX)
+    }
+
+    fn set_ledger(&self, ledger: Arc<dyn Ledger>) -> bool {
+        *self.ledger.write().unwrap_or_else(|e| e.into_inner()) = Some(ledger);
+        true
     }
 
     fn set_token(&self, token: String) -> bool {
@@ -1087,6 +1185,7 @@ impl Provider for RealDebrid {
                     }
                 };
             locked(&self.to_select).insert(added.id.clone());
+            self.remember(&added.id).await;
             // A magnet is first turned into a torrent; its files can be chosen after
             let mut info = self.info(&added.id).await?;
             for _ in 0..CONVERSION_CHECKS {
@@ -1335,22 +1434,30 @@ impl Provider for RealDebrid {
     /// - A file's id: the file is marked. Once every chosen file of its torrent is
     ///   marked (at once for a one-file torrent), the torrent is deleted. Until then
     ///   the file stays on Real-Debrid and the call fails, saying how many files the
-    ///   torrent still waits for. The marks are kept in memory only.
+    ///   torrent still waits for. The marks are kept in the ledger when there is one,
+    ///   and in memory otherwise.
     /// - A folder inside a torrent: refused.
     ///
     /// Every torrent that can be deleted is, before an error for the rest is returned.
     fn delete_files(&self, ids: Vec<RemoteId>) -> BoxFuture<'_, ClientResult<()>> {
         Box::pin(async move {
+            self.load().await;
+            let ledger = self.ledger();
             let mut whole: Vec<String> = Vec::new();
             let mut touched: Vec<String> = Vec::new();
             for id in &ids {
                 match own(id)? {
                     Own::Torrent(t) => whole.push(t.to_string()),
                     Own::File(t, n) => {
-                        locked(&self.marked)
+                        let new = locked(&self.marked)
                             .entry(t.to_string())
                             .or_default()
                             .insert(n);
+                        if let (true, Some(ledger)) = (new, &ledger) {
+                            if let Err(e) = ledger.mark(NAME, t, n).await {
+                                warn!(torrent = t, file = n, error = %e, "Could not save that a file is done");
+                            }
+                        }
                         if !touched.iter().any(|x| x == t) {
                             touched.push(t.to_string());
                         }
@@ -1372,7 +1479,7 @@ impl Provider for RealDebrid {
                 let info = match self.info(&torrent).await {
                     Ok(info) => info,
                     Err(e) if e.is_not_found() => {
-                        self.forget(&torrent);
+                        self.forget(&torrent).await;
                         continue;
                     }
                     Err(e) => return Err(e),

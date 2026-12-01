@@ -235,6 +235,8 @@ async fn run_single_download(
                 "Database initialized successfully at: {}",
                 db_path.display()
             );
+            // Real-Debrid keeps which torrents are putio-sync's here (071)
+            client.set_ledger(db.ledger());
             Some(Arc::new(db))
         }
         Err(e) => {

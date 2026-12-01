@@ -760,6 +760,8 @@ pub async fn create_app_state(
         match Database::new(db_path).await {
             Ok(db) => {
                 info!("Database initialized: {}", db_path.display());
+                // Real-Debrid keeps which torrents are putio-sync's here (071)
+                client.set_ledger(db.ledger());
                 Some(Arc::new(db))
             }
             Err(e) => {

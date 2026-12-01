@@ -649,6 +649,7 @@ fn plural(ty: &str) -> String {
 /// whose variants hold data: `(type, how it is written)`
 const LEAF_TYPES: &[(&str, &str)] = &[
     ("BindList", "string or list of strings"),
+    ("Existing", "`\"ignore\"` or `\"download\"`"),
     ("Flag", "true or false, or the same as a string"),
     ("Limit", "`\"unlimited\"`, `\"paused\"` or bytes per second"),
 ];

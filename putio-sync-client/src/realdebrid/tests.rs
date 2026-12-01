@@ -1217,3 +1217,164 @@ async fn search_matches_every_word_in_torrent_folder_and_file_names() {
     assert_eq!(provider.search("mkv", 2).await.unwrap().len(), 2);
     assert!(provider.search("  ", 10).await.unwrap().is_empty());
 }
+
+fn names(transfers: &[Transfer]) -> Vec<String> {
+    let mut ids: Vec<String> = transfers.iter().map(|t| t.id.to_string()).collect();
+    ids.sort();
+    ids
+}
+
+#[tokio::test]
+async fn with_ignore_and_a_ledger_only_putio_syncs_own_torrents_are_listed() {
+    let mut server = mockito::Server::new_async().await;
+    account(&mut server).await;
+    let ledger = Arc::new(crate::MemoryLedger::default());
+    ledger.added(NAME, "ONE").await.unwrap();
+
+    // Without a ledger, `ignore` cannot know which are ours, so all are listed
+    let alone = rd(&server).with_existing(Existing::Ignore);
+    assert_eq!(alone.list_transfers().await.unwrap().len(), 3);
+
+    let ignoring = rd(&server).with_existing(Existing::Ignore);
+    assert!(ignoring.set_ledger(ledger.clone()));
+    assert_eq!(names(&ignoring.list_transfers().await.unwrap()), ["rd:ONE"]);
+    let root = ignoring.list_files(RemoteId::default()).await.unwrap();
+    assert_eq!(root.files.len(), 1, "{:?}", root.files);
+    assert!(ignoring.search("show", 10).await.unwrap().is_empty());
+    assert_eq!(ignoring.search("film", 10).await.unwrap().len(), 1);
+
+    // `download` lists every torrent, ledger or not
+    let downloading = rd(&server).with_existing(Existing::Download);
+    downloading.set_ledger(ledger);
+    assert_eq!(downloading.list_transfers().await.unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn an_added_torrent_is_kept_and_one_already_held_is_taken_as_ours() {
+    const HASH: &str = "c12fe1c06bba254a9dc9f519b335aa7c1367a88a";
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("POST", "/torrents/addMagnet")
+        .match_body(Matcher::UrlEncoded(
+            "magnet".into(),
+            "magnet:?xt=urn:btih:abc".into(),
+        ))
+        .with_status(201)
+        .with_body(r#"{"id":"NEW1","uri":"u"}"#)
+        .create_async()
+        .await;
+    get(
+        &mut server,
+        "/torrents/info/NEW1",
+        page("NEW1", "pack", "downloading", &[]),
+    )
+    .await;
+    server
+        .mock("POST", "/torrents/addMagnet")
+        .match_body(Matcher::UrlEncoded(
+            "magnet".into(),
+            format!("magnet:?xt=urn:btih:{HASH}"),
+        ))
+        .with_status(403)
+        .with_body(r#"{"error":"torrent_already_active","error_code":33}"#)
+        .create_async()
+        .await;
+    let held = listed("HELD", "mine", "downloading", 0)
+        .replace(r#""hash":"h""#, &format!(r#""hash":"{HASH}""#));
+    get(
+        &mut server,
+        "/torrents",
+        format!(
+            "[{held},{},{}]",
+            listed("NEW1", "pack", "downloading", 0),
+            listed("OTHER", "theirs", "downloading", 0)
+        ),
+    )
+    .await;
+
+    let ledger = Arc::new(crate::MemoryLedger::default());
+    let provider = rd(&server).with_existing(Existing::Ignore);
+    provider.set_ledger(ledger.clone());
+    provider
+        .add_transfer(NewTransfer::link("magnet:?xt=urn:btih:abc", None))
+        .await
+        .unwrap();
+    let again = provider
+        .add_transfer(NewTransfer::link(
+            &format!("magnet:?xt=urn:btih:{HASH}"),
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(again.id, id("rd:HELD"));
+
+    let kept = ledger.kept(NAME);
+    assert_eq!(kept.ours.len(), 2);
+    assert!(kept.ours.contains("NEW1") && kept.ours.contains("HELD"));
+    // OTHER was neither added nor asked for: it stays out of the list
+    assert_eq!(
+        names(&provider.list_transfers().await.unwrap()),
+        ["rd:HELD", "rd:NEW1"]
+    );
+}
+
+#[tokio::test]
+async fn after_a_restart_files_are_still_chosen_and_done_files_still_count() {
+    let mut server = mockito::Server::new_async().await;
+    account(&mut server).await;
+    let ledger = Arc::new(crate::MemoryLedger::default());
+    for torrent in ["PACK", "WAIT"] {
+        ledger.added(NAME, torrent).await.unwrap();
+    }
+
+    // Before the restart: two of PACK's three chosen files are done
+    let before = rd(&server);
+    before.set_ledger(ledger.clone());
+    for file in ["rd:PACK:1", "rd:PACK:2"] {
+        assert!(before.delete_files(vec![id(file)]).await.is_err());
+    }
+    assert_eq!(ledger.kept(NAME).marks["PACK"].len(), 2);
+
+    // After it, a new process with the same ledger deletes PACK with its last file
+    let deleted = server
+        .mock("DELETE", "/torrents/delete/PACK")
+        .with_status(204)
+        .expect(1)
+        .create_async()
+        .await;
+    let after = rd(&server);
+    after.set_ledger(ledger.clone());
+    after.delete_files(vec![id("rd:PACK:4")]).await.unwrap();
+    deleted.assert_async().await;
+    let kept = ledger.kept(NAME);
+    assert!(!kept.ours.contains("PACK") && !kept.marks.contains_key("PACK"));
+
+    // And a torrent of ours still waiting for its files to be chosen gets them chosen
+    let mut server = mockito::Server::new_async().await;
+    get(
+        &mut server,
+        "/torrents",
+        format!(
+            "[{},{}]",
+            listed("WAIT", "wait", "waiting_files_selection", 0),
+            listed("THEIRS", "theirs", "waiting_files_selection", 0)
+        ),
+    )
+    .await;
+    let chosen = server
+        .mock("POST", "/torrents/selectFiles/WAIT")
+        .with_status(204)
+        .expect(1)
+        .create_async()
+        .await;
+    let theirs = server
+        .mock("POST", "/torrents/selectFiles/THEIRS")
+        .expect(0)
+        .create_async()
+        .await;
+    let restarted = rd(&server);
+    restarted.set_ledger(ledger);
+    restarted.list_transfers().await.unwrap();
+    chosen.assert_async().await;
+    theirs.assert_async().await;
+}

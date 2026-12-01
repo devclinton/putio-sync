@@ -191,9 +191,8 @@ Also not there yet:
   added with `putio-sync login --provider`.
 - `files clean-empty`. The other one-shot commands work with
   Real-Debrid: see [Choosing the provider](commands.md#choosing-the-provider).
-- Files that Real-Debrid already held before putio-sync added them are downloaded only if
-  you chose their files on Real-Debrid yourself. putio-sync does not choose files for a
-  torrent it did not add.
+- With `existing = "download"`, a torrent putio-sync did not add is downloaded only if you
+  chose its files on Real-Debrid yourself. putio-sync does not choose files for it.
 
 ## Retry and search
 
@@ -206,6 +205,26 @@ Also not there yet:
 - **Search** (the search box, `GET /putio/files/search`) looks through the names of the
   finished torrents, their folders and their chosen files, with one list of your
   torrents and no request per file. Every word must match, in any case.
+
+## Torrents you already had
+
+Your Real-Debrid account may hold torrents you added yourself, or that another tool
+added. `existing` says what putio-sync does with them:
+
+```toml
+[providers.real-debrid]
+existing = "ignore"   # or "download"
+```
+
+- `"ignore"` lists and downloads only the torrents putio-sync added. This is the default
+  when Real-Debrid runs beside Put.io.
+- `"download"` lists and downloads every torrent of the account. This is the default when
+  Real-Debrid is the only provider.
+
+putio-sync keeps the torrents it added, and which of their files are already downloaded,
+in its database, so a restart loses neither. A torrent you add on Real-Debrid yourself
+counts as putio-sync's once you ask putio-sync to add the same one. The commands that do
+not open the database (all one-shot commands except `download`) show every torrent.
 
 ## Things to know
 
@@ -221,6 +240,5 @@ Also not there yet:
   without premium) mark the file as failed and are not retried. Busy and rate-limit
   answers are waited out; putio-sync keeps under Real-Debrid's limit of 250 requests a
   minute.
-- **After a restart**, a torrent some of whose files were already downloaded is not
-  deleted from Real-Debrid by putio-sync until all its files are downloaded again or you
-  delete it there. Which files were done is not kept across a restart.
+- **After a restart**, files already downloaded still count: a torrent is deleted from
+  Real-Debrid once its last file is downloaded, as before the restart.

@@ -99,6 +99,11 @@ pub struct ProviderSection {
     /// The token is renewed before then and the new one saved here.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub token_expires_at: Option<i64>,
+    /// Real-Debrid: what to do with the torrents the account holds that putio-sync did
+    /// not add, `ignore` or `download`. Unset: `ignore` beside another provider,
+    /// `download` when Real-Debrid is the only one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub existing: Option<putio_sync_client::Existing>,
 }
 
 impl Default for ProviderSection {
@@ -110,6 +115,7 @@ impl Default for ProviderSection {
             client_secret: None,
             refresh_token: None,
             token_expires_at: None,
+            existing: None,
         }
     }
 }
@@ -164,6 +170,7 @@ impl std::fmt::Debug for ProviderSection {
             .field("enabled", &self.enabled)
             .field("token", &format_args!("{token}"))
             .field("device_sign_in", &self.refresh_token.is_some())
+            .field("existing", &self.existing)
             .finish()
     }
 }
@@ -282,6 +289,22 @@ pub fn credentials(config: &Config) -> CoreResult<Credentials> {
     }
 }
 
+/// What the provider `name` does with torrents putio-sync did not add: the config's
+/// `[providers.<name>] existing`, else `ignore` when another provider is in use beside it
+/// and `download` when it is the only one (071, FR-018)
+pub fn existing(config: &Config, name: &str, alone: bool) -> putio_sync_client::Existing {
+    use putio_sync_client::Existing;
+    config
+        .providers
+        .get(name)
+        .and_then(|section| section.existing)
+        .unwrap_or(if alone {
+            Existing::Download
+        } else {
+            Existing::Ignore
+        })
+}
+
 /// What saves a renewed sign-in of the provider `name` to the config file at `path`
 fn saver(path: PathBuf, name: &'static str) -> SigninSaved {
     Arc::new(
@@ -323,7 +346,9 @@ pub fn connect_all_saving(config: &Config, path: Option<&Path>) -> CoreResult<Co
     let client = |e: putio_sync_client::ClientError| CoreError::ConfigError(e.to_string());
     let mut putio = None;
     let mut members: Vec<Arc<dyn Provider>> = Vec::new();
-    for (i, info) in in_use(config)?.into_iter().enumerate() {
+    let used = in_use(config)?;
+    let alone = used.len() == 1;
+    for (i, info) in used.into_iter().enumerate() {
         let credentials = if i == 0 {
             credentials(config)?
         } else {
@@ -351,7 +376,10 @@ pub fn connect_all_saving(config: &Config, path: Option<&Path>) -> CoreResult<Co
             putio = Some(made.clone());
             members.push(made);
         } else {
-            members.push(registry::connect(info.name, credentials).map_err(client)?);
+            let options = registry::Options {
+                existing: existing(config, info.name, alone),
+            };
+            members.push(registry::connect_with(info.name, credentials, options).map_err(client)?);
         }
     }
     let default = members.remove(0);
@@ -533,6 +561,26 @@ mod tests {
         let config: Config = toml::from_str(base).unwrap();
         let saved = toml::to_string(&config).unwrap();
         assert!(!saved.contains("provider"), "{saved}");
+    }
+
+    #[test]
+    fn existing_torrents_are_ignored_beside_another_provider_and_downloaded_alone() {
+        use putio_sync_client::Existing;
+        let config: Config = toml::from_str(BOTH).unwrap();
+        assert_eq!(existing(&config, "real-debrid", false), Existing::Ignore);
+        let config: Config = toml::from_str(&format!("{BOTH}existing = \"download\"\n")).unwrap();
+        config.validate().unwrap();
+        assert_eq!(existing(&config, "real-debrid", false), Existing::Download);
+        assert!(toml::to_string(&config)
+            .unwrap()
+            .contains("existing = \"download\""));
+
+        let alone: Config = toml::from_str(
+            "[provider]\nname = \"real-debrid\"\n[auth]\nauth_method = \"Token\"\ntoken = \"r\"\n",
+        )
+        .unwrap();
+        assert_eq!(existing(&alone, "real-debrid", true), Existing::Download);
+        assert!(toml::from_str::<Config>(&format!("{BOTH}existing = \"some\"\n")).is_err());
     }
 
     #[test]

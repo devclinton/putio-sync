@@ -292,6 +292,16 @@ impl Provider for Providers {
         self.default_member().set_token(token)
     }
 
+    /// Every member that keeps something gets the ledger
+    fn set_ledger(&self, ledger: Arc<dyn crate::Ledger>) -> bool {
+        // Every member is given it: no short cut once one has said yes
+        let mut any = false;
+        for member in &self.members {
+            any |= member.set_ledger(ledger.clone());
+        }
+        any
+    }
+
     fn members(&self) -> Option<&[Arc<dyn Provider>]> {
         Some(&self.members)
     }

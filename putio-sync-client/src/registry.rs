@@ -74,12 +74,32 @@ pub enum Credentials {
 /// The only place a provider is constructed for the running program. An unknown name
 /// is an error that lists the known ones.
 pub fn connect(name: &str, credentials: Credentials) -> ClientResult<Arc<dyn Provider>> {
+    connect_with(name, credentials, Options::default())
+}
+
+/// What a provider is made with besides its sign-in
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Options {
+    /// Real-Debrid: what to do with torrents putio-sync did not add (071, FR-018)
+    pub existing: crate::Existing,
+}
+
+/// [`connect`] with [`Options`]
+pub fn connect_with(
+    name: &str,
+    credentials: Credentials,
+    options: Options,
+) -> ClientResult<Arc<dyn Provider>> {
     match name {
         "putio" => Ok(Arc::new(connect_putio(credentials))),
         realdebrid::NAME => match credentials {
-            Credentials::Token(token) => Ok(Arc::new(realdebrid::RealDebrid::new(token))),
+            Credentials::Token(token) => Ok(Arc::new(
+                realdebrid::RealDebrid::new(token).with_existing(options.existing),
+            )),
             Credentials::Device { signin, saved } => Ok(Arc::new(
-                realdebrid::RealDebrid::new(signin.token.clone()).with_signin(signin, saved),
+                realdebrid::RealDebrid::new(signin.token.clone())
+                    .with_signin(signin, saved)
+                    .with_existing(options.existing),
             )),
             Credentials::AppPassword { .. } => Err(ClientError::AuthError(
                 "Real-Debrid signs in with an API token: set [auth] token".to_string(),

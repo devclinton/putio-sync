@@ -72,6 +72,7 @@ pub mod client;
 pub mod delete;
 pub mod error;
 pub mod files;
+pub mod ledger;
 pub mod models;
 pub mod oob;
 pub mod path;
@@ -96,6 +97,7 @@ pub use client::{
     error_chain, AttemptObserver, PutioApiClient, RetryPolicy, DEFAULT_BASE_URL, DEFAULT_UPLOAD_URL,
 };
 pub use error::{ClientError, ClientResult};
+pub use ledger::{Existing, Kept, Ledger, MemoryLedger};
 pub use models::{
     AccountInfo, AccountInfoResponse, ApiError, ApiResponse, DiskInfo, FileEntry, FileResponse,
     FilesListResponse, Transfer, TransferResponse, TransfersListResponse,

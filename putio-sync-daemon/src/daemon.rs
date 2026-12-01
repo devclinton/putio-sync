@@ -369,6 +369,8 @@ impl PutioDaemon {
             match Database::new(db_path).await {
                 Ok(db) => {
                     let db = Arc::new(db);
+                    // Real-Debrid keeps which torrents are putio-sync's here (071)
+                    client.set_ledger(db.ledger());
                     self.database = Some(db.clone());
                     info!("Database initialized: {}", db_path.display());
                 }
