@@ -1,6 +1,6 @@
 //! Anonymous usage stats routes (feature 058, part 2)
 //!
-//! - GET /usage-stats - `{enabled, endpoint_set, last_sent, payload}`: the exact payload this copy
+//! - GET /usage-stats - `{answer, enabled, endpoint_set, last_sent, payload}`: the exact payload this copy
 //!   would send now, shown before anything is turned on
 //! - PUT /usage-stats - `{enabled}`: turn the daily send on or off (saved like any setting)
 //! - POST /usage-stats/reset-id - Make a new random install id
@@ -33,6 +33,9 @@ pub fn router() -> Router<AppState> {
 /// What GET answers
 #[derive(Serialize)]
 struct View {
+    /// `unanswered`, `yes` or `no`
+    answer: stats::Answer,
+    /// Whether the answer is yes
     enabled: bool,
     /// Whether a receiver is configured; without one nothing is sent even when on
     endpoint_set: bool,
@@ -54,16 +57,20 @@ struct Saved {
     view: View,
 }
 
-fn view_of(config: &Config) -> (bool, bool) {
+fn view_of(config: &Config) -> (stats::Answer, bool) {
     (
-        config.usage_stats.enabled,
-        !config.usage_stats.endpoint.trim().is_empty(),
+        stats::answer(&config.usage_stats),
+        !stats::endpoint(&config.usage_stats).is_empty(),
     )
 }
 
 fn settings_view(config: &Config) -> serde_json::Value {
-    let (enabled, endpoint_set) = view_of(config);
-    serde_json::json!({ "enabled": enabled, "endpoint_set": endpoint_set })
+    let (answer, endpoint_set) = view_of(config);
+    serde_json::json!({
+        "answer": answer,
+        "enabled": answer == stats::Answer::Yes,
+        "endpoint_set": endpoint_set,
+    })
 }
 
 fn file(state: &AppState) -> Result<PathBuf, ApiError> {
@@ -111,9 +118,10 @@ async fn current(state: &AppState) -> Result<View, ApiError> {
     let saved = tokio::task::spawn_blocking(move || stats::load(&path))
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
-    let (enabled, endpoint_set) = view_of(&config);
+    let (answer, endpoint_set) = view_of(&config);
     Ok(View {
-        enabled,
+        answer,
+        enabled: answer == stats::Answer::Yes,
         endpoint_set,
         last_sent: saved.last_sent.clone(),
         payload: stats::payload(&config, &inputs, &saved.install_id),
@@ -130,7 +138,7 @@ async fn set(
 ) -> Result<Json<Saved>, ApiError> {
     let settings = body(settings)?;
     let changed = update(&state, settings_view, |config| {
-        config.usage_stats.enabled = settings.enabled;
+        config.usage_stats.enabled = Some(settings.enabled);
         Ok(())
     })
     .await?;
@@ -173,7 +181,7 @@ pub fn spawn(state: &AppState) {
             let Ok(path) = file(&state) else {
                 continue;
             };
-            let last = if config.usage_stats.active() {
+            let last = if stats::sending(&config.usage_stats) {
                 let path = path.clone();
                 tokio::task::spawn_blocking(move || stats::load(&path).attempted_at())
                     .await

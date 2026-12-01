@@ -18,6 +18,7 @@ use crate::net_guard::{self, GuardedResolver, Reach};
 use chrono::{DateTime, Duration as Span, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -40,33 +41,48 @@ pub const BUNDLED_PLUGINS: &[&str] = &[
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 static FILE_LOCK: Mutex<()> = Mutex::new(());
 
+/// The project's receiver; empty until the receiver is deployed, so nothing is sent yet
+pub const PROJECT_ENDPOINT: &str = "";
+/// Set to `1` or `0` to answer for a headless install; it wins over the config file
+pub const ENV_ANSWER: &str = "PUTIO_SYNC_USAGE_STATS";
+
+/// Whether the user has been asked, and what they said
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Answer {
+    /// No answer yet: nothing is recorded or sent
+    Unanswered,
+    /// Yes
+    Yes,
+    /// No
+    No,
+}
+
 /// `[usage_stats]`
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, Default)]
 #[serde(default)]
 pub struct UsageStatsConfig {
-    /// Send the payload once a day (also needs an `endpoint`)
-    pub enabled: bool,
-    /// Where to POST it: an http(s) URL; empty means no receiver
-    pub endpoint: String,
+    /// The answer: absent means not asked yet, `false` means asked and declined
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// Where to POST: an http(s) URL; absent means the project's receiver, empty means no receiver
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
 }
 
 impl UsageStatsConfig {
-    /// Both keys at their defaults
+    /// Both keys absent (an answered `false` is not the default, so it is written)
     pub fn is_default(&self) -> bool {
         *self == Self::default()
     }
 
-    /// Whether anything can be sent: on, with an endpoint
-    pub fn active(&self) -> bool {
-        self.enabled && !self.endpoint.trim().is_empty()
-    }
-
-    /// Check `endpoint`: empty, or an http(s) URL with a host and no embedded credentials
+    /// Check `endpoint`: absent or empty, or an http(s) URL with a host and no embedded
+    /// credentials
     pub fn validate(&self) -> CoreResult<()> {
-        let endpoint = self.endpoint.trim();
-        if endpoint.is_empty() {
-            return Ok(());
-        }
+        let endpoint = match self.endpoint.as_deref().map(str::trim) {
+            None | Some("") => return Ok(()),
+            Some(endpoint) => endpoint,
+        };
         let bad = |why: &str| {
             Err(CoreError::ConfigError(format!(
                 "invalid usage_stats.endpoint: {why}"
@@ -87,6 +103,48 @@ impl UsageStatsConfig {
             _ => bad("expected an http:// or https:// URL without a user name"),
         }
     }
+}
+
+/// The answer: `PUTIO_SYNC_USAGE_STATS` (`1`/`0`) wins; an empty or unknown value counts as unset
+/// (an unknown one logs a warning once)
+pub fn answer(config: &UsageStatsConfig) -> Answer {
+    static WARNED: AtomicBool = AtomicBool::new(false);
+    if let Ok(value) = std::env::var(ENV_ANSWER) {
+        match value.trim() {
+            "1" => return Answer::Yes,
+            "0" => return Answer::No,
+            "" => {}
+            _ => {
+                if !WARNED.swap(true, Ordering::Relaxed) {
+                    tracing::warn!("{ENV_ANSWER} must be 1 or 0; ignoring it");
+                }
+            }
+        }
+    }
+    match config.enabled {
+        Some(true) => Answer::Yes,
+        Some(false) => Answer::No,
+        None => Answer::Unanswered,
+    }
+}
+
+/// Whether the answer is yes: usage is recorded
+pub fn recording(config: &UsageStatsConfig) -> bool {
+    answer(config) == Answer::Yes
+}
+
+/// Where reports go: the configured endpoint, else [`PROJECT_ENDPOINT`]; empty means nowhere
+pub fn endpoint(config: &UsageStatsConfig) -> &str {
+    config
+        .endpoint
+        .as_deref()
+        .unwrap_or(PROJECT_ENDPOINT)
+        .trim()
+}
+
+/// Whether anything can be sent: recording, with an endpoint
+pub fn sending(config: &UsageStatsConfig) -> bool {
+    recording(config) && !endpoint(config).is_empty()
 }
 
 /// What the payload needs besides the config
@@ -385,7 +443,7 @@ impl Schedule {
         last_attempt: Option<DateTime<Utc>>,
         now: DateTime<Utc>,
     ) -> bool {
-        if !config.active() {
+        if !sending(config) {
             self.armed = None;
             return false;
         }
@@ -466,14 +524,14 @@ pub async fn send_now(
     now: DateTime<Utc>,
     reach: Reach,
 ) -> Result<(), SendError> {
-    if !config.usage_stats.active() {
+    if !sending(&config.usage_stats) {
         return Err(SendError::NotActive);
     }
     let stamp = now.to_rfc3339();
     let state = update(state_file, |s| s.last_attempt = Some(stamp.clone()))
         .map_err(|e| SendError::NotSaved(e.to_string()))?;
     let body = payload(config, inputs, &state.install_id);
-    match post(config.usage_stats.endpoint.trim(), &body, reach).await {
+    match post(endpoint(&config.usage_stats), &body, reach).await {
         Ok(()) => {
             let _ = update(state_file, |s| s.last_sent = Some(stamp.clone()));
             Ok(())
@@ -519,8 +577,8 @@ mod tests {
     fn endpoint_validation() {
         let ok = |e: &str| {
             UsageStatsConfig {
-                enabled: false,
-                endpoint: e.into(),
+                enabled: Some(false),
+                endpoint: Some(e.into()),
             }
             .validate()
             .is_ok()
@@ -550,8 +608,8 @@ mod tests {
 
     fn on() -> UsageStatsConfig {
         UsageStatsConfig {
-            enabled: true,
-            endpoint: "https://stats.example/".into(),
+            enabled: Some(true),
+            endpoint: Some("https://stats.example/".into()),
         }
     }
 
@@ -581,8 +639,8 @@ mod tests {
         let mut s = Schedule::new(Duration::ZERO);
         let off = UsageStatsConfig::default();
         let no_endpoint = UsageStatsConfig {
-            enabled: true,
-            endpoint: "  ".into(),
+            enabled: Some(true),
+            endpoint: Some("  ".into()),
         };
         assert!(!s.due(&off, None, at(100)));
         assert!(!s.due(&no_endpoint, None, at(100)));
@@ -597,5 +655,36 @@ mod tests {
     fn a_last_attempt_in_the_future_does_not_stall() {
         let mut s = Schedule::new(Duration::ZERO);
         assert!(s.due(&on(), Some(at(500)), at(0)));
+    }
+
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    fn with_env<R>(value: Option<&str>, f: impl FnOnce() -> R) -> R {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::remove_var(ENV_ANSWER);
+        if let Some(v) = value {
+            std::env::set_var(ENV_ANSWER, v);
+        }
+        let out = f();
+        std::env::remove_var(ENV_ANSWER);
+        out
+    }
+
+    #[test]
+    fn env_answer_wins() {
+        let yes = UsageStatsConfig {
+            enabled: Some(true),
+            endpoint: None,
+        };
+        let none = UsageStatsConfig::default();
+        assert_eq!(with_env(Some("0"), || answer(&yes)), Answer::No);
+        assert_eq!(with_env(Some("1"), || answer(&none)), Answer::Yes);
+        assert_eq!(with_env(Some("maybe"), || answer(&yes)), Answer::Yes);
+        assert_eq!(
+            with_env(Some("maybe"), || answer(&none)),
+            Answer::Unanswered
+        );
+        assert_eq!(with_env(Some(""), || answer(&yes)), Answer::Yes);
+        assert_eq!(with_env(None, || answer(&none)), Answer::Unanswered);
     }
 }

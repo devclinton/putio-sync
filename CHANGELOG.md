@@ -38,6 +38,8 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Changed
 
+- Usage stats now tell "not asked yet" apart from "no"; `PUTIO_SYNC_USAGE_STATS=0|1` answers for
+  headless installs.
 - A download link that the download server says is gone (`410` or `404`) is asked for
   again once in the same attempt, for a provider whose links expire (069, step 6).
   Put.io's links last, so nothing changes for Put.io.

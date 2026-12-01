@@ -28,6 +28,7 @@ async fn default_is_off_and_shows_the_payload() {
     let res = app.get("/usage-stats").await;
     assert_eq!(res.status(), StatusCode::OK);
     let body = body_json(res).await;
+    assert_eq!(body["answer"], "unanswered");
     assert_eq!(body["enabled"], false);
     assert_eq!(body["endpoint_set"], false);
     assert!(body["last_sent"].is_null());
@@ -75,10 +76,9 @@ async fn enable_and_disable_are_saved() {
         )
         .await;
     assert_eq!(res.status(), StatusCode::OK);
-    assert_eq!(
-        body_json(app.get("/usage-stats").await).await["enabled"],
-        false
-    );
+    let body = body_json(app.get("/usage-stats").await).await;
+    assert_eq!(body["enabled"], false);
+    assert_eq!(body["answer"], "no");
 }
 
 #[tokio::test]
@@ -114,7 +114,7 @@ async fn reset_id_makes_a_new_one() {
 #[tokio::test]
 async fn an_endpoint_in_the_config_shows_as_set_without_leaking_it() {
     let app = test_app_with(|config| {
-        config.usage_stats.endpoint = "https://stats.example.com/in".into();
+        config.usage_stats.endpoint = Some("https://stats.example.com/in".into());
     })
     .await;
     let body = body_json(app.get("/usage-stats").await).await;

@@ -88,12 +88,16 @@ pub async fn execute(
             let id = stats::load(&file).install_id;
             let json = serde_json::to_string_pretty(&stats::payload(&config, &inputs, &id))
                 .unwrap_or_default();
-            let status = match (config.usage_stats.enabled, config.usage_stats.active()) {
-                (false, _) => "off: nothing is sent",
-                (true, false) => {
+            let status = match (
+                stats::answer(&config.usage_stats),
+                stats::sending(&config.usage_stats),
+            ) {
+                (stats::Answer::Unanswered, _) => "not answered yet: nothing is recorded or sent",
+                (stats::Answer::No, _) => "off: nothing is sent",
+                (stats::Answer::Yes, false) => {
                     "on, but no receiver is set up yet ([usage_stats] endpoint): nothing is sent"
                 }
-                (true, true) => "on: sent about once a day",
+                (stats::Answer::Yes, true) => "on: sent about once a day",
             };
             let _ = writeln!(
                 out,
@@ -109,13 +113,13 @@ pub async fn execute(
                 eprintln!("{}", t!("No config file at {0}", path.display()));
                 return 1;
             }
-            config.usage_stats.enabled = on;
+            config.usage_stats.enabled = Some(on);
             if let Err(e) = config.save_keeping_file_credentials(&path) {
                 eprintln!("{e}");
                 return 1;
             }
             let _ = writeln!(out, "{}", t!("Usage stats are now {0}. A running putio-sync picks this up after a restart, or turn it {1} in Settings.", if on { "on" } else { "off" }, if on { "off" } else { "on" }));
-            if on && config.usage_stats.endpoint.trim().is_empty() {
+            if on && stats::endpoint(&config.usage_stats).is_empty() {
                 let _ = writeln!(out, "{}", t!("No receiver is set up yet ([usage_stats] endpoint is empty), so nothing is sent."));
             }
             0

@@ -5,7 +5,9 @@ use putio_sync_core::config::{ArrKind, ArrServer, AuthConfig, Config};
 use putio_sync_core::hooks::{HookConfig, HookStage};
 use putio_sync_core::net_guard::Reach;
 use putio_sync_core::plugins::PluginSettings;
-use putio_sync_core::usage_stats::{self as stats, Inputs, Schedule, SendError};
+use putio_sync_core::usage_stats::{
+    self as stats, Answer, Inputs, Schedule, SendError, UsageStatsConfig,
+};
 use std::time::Duration;
 
 fn hook(name: &str, stage: Option<HookStage>) -> HookConfig {
@@ -57,8 +59,8 @@ fn sensitive() -> Config {
         plugin("ntfy", true),
         plugin("plex", false),
     ];
-    c.usage_stats.enabled = true;
-    c.usage_stats.endpoint = "https://stats.example/ingest".into();
+    c.usage_stats.enabled = Some(true);
+    c.usage_stats.endpoint = Some("https://stats.example/ingest".into());
     c
 }
 
@@ -146,8 +148,8 @@ fn at(h: i64) -> DateTime<Utc> {
 
 fn config_for(endpoint: &str, enabled: bool) -> Config {
     let mut c = sensitive();
-    c.usage_stats.enabled = enabled;
-    c.usage_stats.endpoint = endpoint.into();
+    c.usage_stats.enabled = Some(enabled);
+    c.usage_stats.endpoint = Some(endpoint.into());
     c
 }
 
@@ -300,13 +302,62 @@ fn the_config_round_trips_and_defaults_stay_out_of_a_saved_file() {
         .unwrap()
         .contains("usage_stats"));
     let mut c = Config::default();
-    c.usage_stats.enabled = true;
-    c.usage_stats.endpoint = "https://stats.example/ingest".into();
+    c.usage_stats.enabled = Some(true);
+    c.usage_stats.endpoint = Some("https://stats.example/ingest".into());
     c.save(&path).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("[usage_stats]"), "{text}");
     let back: Config = toml::from_str(&text).unwrap();
     assert_eq!(back.usage_stats, c.usage_stats);
-    c.usage_stats.endpoint = "ftp://x".into();
+    c.usage_stats.endpoint = Some("ftp://x".into());
     assert!(c.validate().is_err());
+}
+
+fn parse(text: &str) -> Config {
+    toml::from_str(text).unwrap()
+}
+
+#[test]
+fn no_key_is_unanswered() {
+    let c = UsageStatsConfig::default();
+    assert_eq!(stats::answer(&c), Answer::Unanswered);
+    assert!(!stats::recording(&c));
+}
+
+#[test]
+fn answered_no_survives_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let mut c = Config::default();
+    c.usage_stats.enabled = Some(false);
+    c.save(&path).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("[usage_stats]"), "{text}");
+    assert!(text.contains("enabled = false"), "{text}");
+    assert_eq!(stats::answer(&parse(&text).usage_stats), Answer::No);
+}
+
+#[test]
+fn upgrade_from_058_on_keeps_endpoint() {
+    let c = parse("[usage_stats]\nenabled = true\nendpoint = \"https://stats.example/\"\n");
+    assert_eq!(stats::answer(&c.usage_stats), Answer::Yes);
+    assert_eq!(stats::endpoint(&c.usage_stats), "https://stats.example/");
+}
+
+#[test]
+fn empty_endpoint_records_but_does_not_send() {
+    let c = UsageStatsConfig {
+        enabled: Some(true),
+        endpoint: Some(String::new()),
+    };
+    assert!(stats::recording(&c));
+    assert!(!stats::sending(&c));
+}
+
+#[test]
+fn answer_serializes_lowercase() {
+    let json = |a: Answer| serde_json::to_string(&a).unwrap();
+    assert_eq!(json(Answer::Unanswered), "\"unanswered\"");
+    assert_eq!(json(Answer::Yes), "\"yes\"");
+    assert_eq!(json(Answer::No), "\"no\"");
 }
