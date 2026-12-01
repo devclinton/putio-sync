@@ -12,6 +12,7 @@ pub(crate) mod putio;
 pub(crate) mod search;
 pub(crate) mod sign_in;
 pub(crate) mod sync;
+pub(crate) mod ui_errors;
 pub(crate) mod verify;
 
 use crate::report::{CheckId, CheckResult, Finding, Status};
@@ -225,6 +226,7 @@ async fn detect(ctx: &Ctx, id: CheckId) -> Finding {
         Plugins => Finding::skipped(msg!("Skipped: this putio-sync build has no plugins.")),
         SignIn => sign_in::sign_in(ctx).await,
         Crashes => crashes::crashes(ctx).await,
+        UiErrors => ui_errors::ui_errors(ctx).await,
     }
 }
 

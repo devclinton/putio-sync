@@ -143,6 +143,7 @@ ids!(
         LogLevel => "log_level",
         SignIn => "sign_in",
         Crashes => "crashes",
+        UiErrors => "ui_errors",
     }
 );
 
@@ -155,7 +156,7 @@ impl CheckId {
             DeadQueueRows | FailingDownloads | OrphanPartials | Bandwidth | Verification
             | Library => Area::Sync,
             DownloadDir | DiskSpace | Database | Config | Hooks | Plugins | LogLevel | SignIn
-            | Crashes => Area::Local,
+            | Crashes | UiErrors => Area::Local,
             Reachability | RateLimit | ClockSkew | Tailscale | Listen | ReleaseSearch => {
                 Area::Connectivity
             }
@@ -193,6 +194,7 @@ impl CheckId {
             LogLevel => "Log level",
             SignIn => "Sign-in options",
             Crashes => "Crashes",
+            UiErrors => "Web UI errors",
         }
     }
 
@@ -623,7 +625,7 @@ mod tests {
                 format!("\"{}\"", fix.as_str())
             );
         }
-        assert_eq!(CheckId::ALL.len(), 28);
+        assert_eq!(CheckId::ALL.len(), 29);
         assert!("nope".parse::<FixId>().is_err());
     }
 
