@@ -41,6 +41,7 @@ pub mod tailscale;
 pub mod transfers;
 /// Subtitle translation metrics (feature 026)
 pub mod translation;
+pub mod ui;
 pub mod update;
 pub mod verify;
 pub mod watch;
