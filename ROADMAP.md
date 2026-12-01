@@ -549,6 +549,20 @@ to that transfer only and wins over folder rules and glob filters for it;
 unticked files are left on Put.io and shown as skipped by choice (066).
 Queue order and priority already exist and are not part of this.
 
+### 072 Usage and error reports from the web UI
+
+The web UI reports which pages, settings sections and features are used,
+and front-end errors (a script that fails to load or parse, uncaught errors,
+failed API calls), to its own putio-sync server. The server counts them on
+`/metrics`, logs errors for the Logs page and the Doctor, and adds a coarse
+summary (7-day usage buckets and error signatures, never messages, URLs or
+paths) to the 058 daily ping. The project runs the 058 receiver and its
+address becomes the default endpoint. People are asked once, on the 056
+review screen or a card after sign-in, with Yes ticked; nothing is recorded
+or sent until they answer, and one switch in Settings › Advanced changes it.
+Prompted by the 071 syntax error that only showed up in a browser on the
+NAS. Spec: `specs/072-ui-telemetry/`.
+
 ### Magnet file lists from peers (deferred from 043)
 
 When the .torrent caches never have a magnet's file list, fetch it from
