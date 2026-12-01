@@ -194,3 +194,51 @@ async fn old_days_are_pruned_once_a_day() {
     post(&app, pages(1)).await;
     assert_eq!(counted(&app).await, 1);
 }
+
+/// Every `.js` file under `dir`, with the translation files left out
+fn js_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            if path.file_name().is_some_and(|n| n != "i18n") {
+                js_files(&path, out);
+            }
+        } else if path.extension().is_some_and(|e| e == "js") {
+            out.push(path);
+        }
+    }
+}
+
+/// Each feature name the UI reports is one the daemon counts, so nothing is dropped silently.
+#[test]
+fn feature_names_match_server_list() {
+    use putio_sync_core::ui_events::FEATURES;
+    let mut files = Vec::new();
+    js_files(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui"),
+        &mut files,
+    );
+    let mut found = 0;
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap();
+        for call in text.split("putioReport").skip(1) {
+            let call: String = call.chars().take(120).collect();
+            let compact: String = call.chars().filter(|c| !c.is_whitespace()).collect();
+            if !compact.contains("type:\"feature\"") {
+                continue;
+            }
+            let rest = compact
+                .split("name:\"")
+                .nth(1)
+                .expect("feature report without a name");
+            let name = rest.split('"').next().unwrap();
+            assert!(
+                FEATURES.contains(&name),
+                "{} reports unknown feature {name}",
+                file.display()
+            );
+            found += 1;
+        }
+    }
+    assert!(found >= 10, "only {found} feature reports found");
+}

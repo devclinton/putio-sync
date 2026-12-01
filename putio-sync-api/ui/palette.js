@@ -51,6 +51,7 @@ let ctl = null;
 let opened = 0;
 
 async function sync() {
+  globalThis.putioReport?.({ type: "feature", name: "manual_sync" });
   try {
     await syncNow();
     toast("Sync started");
@@ -62,6 +63,7 @@ async function sync() {
 
 async function clearCompleted() {
   if (!(await confirm({ title: "Clear completed", text: "Remove completed items?", verb: "Remove" }))) return;
+  globalThis.putioReport?.({ type: "feature", name: "clear_completed" });
   try {
     const res = await post("/local/queue/clear");
     toast((res && res.message) || "Done");
@@ -72,6 +74,7 @@ async function clearCompleted() {
 
 // The update card is on What's new; it reads the result of the check when it loads
 async function checkUpdates() {
+  globalThis.putioReport?.({ type: "feature", name: "update_check" });
   try {
     await post("/update/check");
   } catch (e) {
@@ -107,7 +110,10 @@ function results(q) {
   out.guides = rank(q, GUIDES, (g) => `${words(g.title)} ${g.words}`, LIMIT).map((g) => ({
     label: g.title,
     detail: KIND_LABELS[g.kind],
-    run: () => window.open(`https://devclinton.github.io/putio-sync/docs/${g.slug}.html`, "_blank", "noopener"),
+    run: () => {
+      globalThis.putioReport?.({ type: "feature", name: "guide_open" });
+      window.open(`https://devclinton.github.io/putio-sync/docs/${g.slug}.html`, "_blank", "noopener");
+    },
   }));
   if (queue) {
     out.queue = rank(q, queue, (i) => i.filename, LIMIT).map((i) => ({ label: i.filename, detail: i.status, run: () => navigate(`#/queue?file=${i.file_id}`) }));
@@ -294,6 +300,7 @@ export function open() {
   if (paletteBlocked()) return;
   if (!dialog) build();
   if (dialog.open) return void input.select();
+  globalThis.putioReport?.({ type: "feature", name: "palette_open" });
   back = document.activeElement;
   input.value = "";
   files = null;

@@ -57,6 +57,7 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
         include_bytes!("../ui/tour_content.js"),
     ),
     ("theme.js", JS, include_bytes!("../ui/theme.js")),
+    ("errors.js", JS, include_bytes!("../ui/errors.js")),
     ("i18n.js", JS, include_bytes!("../ui/i18n.js")),
     ("translate.js", JS, include_bytes!("../ui/translate.js")),
     ("rules.js", JS, include_bytes!("../ui/rules.js")),

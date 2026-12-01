@@ -95,7 +95,8 @@ export function h(tag, attrs = {}, ...children) {
 }
 
 /** A link to the docs book's `page`, at heading `id` (055) */
-export const docs = (page, id, text = "Docs") => h("a", { href: `https://devclinton.github.io/putio-sync/docs/${page}.html${id ? "#" + id : ""}`, target: "_blank", rel: "noopener" }, text);
+export const docs = (page, id, text = "Docs") =>
+  h("a", { href: `https://devclinton.github.io/putio-sync/docs/${page}.html${id ? "#" + id : ""}`, target: "_blank", rel: "noopener", onclick: () => globalThis.putioReport?.({ type: "feature", name: "guide_open" }) }, text);
 
 /**
  * A row's reason line (066) from ui/waiting.js: the words, a link to the setting or page
@@ -221,6 +222,8 @@ function route() {
     return void current.update({ path, query });
   }
   mount(name, { path, query });
+  // Reported for the pages the daemon counts (the sign-in and setup pages are not among them)
+  if (name !== "login" && name !== "setup") globalThis.putioReport?.({ type: "page", name });
   if (!crashChecked) {
     crashChecked = true;
     import("./crash.js").then((m) => m.checkCrash()).then((ok) => (crashChecked = ok), () => (crashChecked = false));

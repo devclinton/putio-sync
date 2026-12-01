@@ -112,6 +112,7 @@ function onSearch(ev) {
 async function run() {
   const path = searchPath(els.q.value);
   if (!path) return void els.q.focus();
+  globalThis.putioReport?.({ type: "feature", name: "release_search" });
   const mine = ++seq;
   els.go.disabled = true;
   els.list.setAttribute("aria-busy", "true");

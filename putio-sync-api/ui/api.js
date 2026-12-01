@@ -57,6 +57,13 @@ function expired(err) {
   if (expiredHandler) expiredHandler(err);
 }
 
+// Server errors and network failures are reported (feature 072) with the first path segment
+// as the route group and the status as the line; never the path itself or any answer text
+function reportApi(path, status) {
+  const group = String(path).replace(/^\//, "").split(/[/?#]/)[0];
+  globalThis.putioReport?.({ type: "error", kind: "api", name: group, file: "api.js", line: status, message: "" });
+}
+
 /** `signal` (an AbortSignal) cancels the request; it then rejects with the AbortError */
 export async function request(method, path, body, signal = undefined) {
   const headers = { Accept: "application/json" };
@@ -74,6 +81,7 @@ export async function request(method, path, body, signal = undefined) {
     res = await fetch(path, init);
   } catch (e) {
     if (signal && signal.aborted) throw e;
+    reportApi(path, 0);
     throw new ApiError(0, "Can't reach the daemon");
   }
 
@@ -96,6 +104,7 @@ export async function request(method, path, body, signal = undefined) {
     (data && data.details) || null,
     Number.isFinite(retry) ? retry : null,
   );
+  if (res.status >= 500) reportApi(path, res.status);
   err.body = data; // the whole answer, for errors that carry more than `error`
   if (!path.startsWith("/auth/")) {
     if (res.status === 401) {

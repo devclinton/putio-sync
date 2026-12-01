@@ -11,6 +11,7 @@ import { get, previewSettings, put, settingsAssistant } from "../api.js";
 import { describeEntry } from "../bandwidth.js";
 import { describeWindow } from "../download_limits.js";
 import { docs, h, toast } from "../app.js";
+import { sectionOfKey } from "./sections.js";
 
 let assist = null;
 
@@ -225,6 +226,7 @@ function form(g, data, reload, help, ctx, start = null) {
     try {
       const res = await put(`/settings/${g.key}`, body);
       const message = (res && res.message) || "Saved";
+      globalThis.putioReport?.({ type: "section", name: document.getElementById(`card-${g.id}`)?.closest("[data-section]")?.dataset.section || sectionOfKey(g.key) });
       toast(message);
       ctx.onSaved();
       await reload();
