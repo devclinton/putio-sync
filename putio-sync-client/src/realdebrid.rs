@@ -172,6 +172,24 @@ struct Torrent {
 }
 
 impl Torrent {
+    /// A torrent Real-Debrid took that could not be looked at yet
+    fn added(id: &str) -> Self {
+        Self {
+            id: id.to_string(),
+            filename: String::new(),
+            hash: String::new(),
+            bytes: 0,
+            progress: 0.0,
+            status: "magnet_conversion".to_string(),
+            added: String::new(),
+            ended: None,
+            speed: None,
+            seeders: None,
+            links: Vec::new(),
+            files: Vec::new(),
+        }
+    }
+
     fn finished(&self) -> bool {
         self.status == "downloaded"
     }
@@ -282,16 +300,24 @@ fn own(id: &RemoteId) -> ClientResult<Own<'_>> {
         .map_err(|_| not_ours())
 }
 
+/// An id of ours. Real-Debrid never answers with an empty torrent id; if it did, the id
+/// would be `rd:` alone rather than 0, which is Put.io's top folder.
+fn text_id(rest: &str) -> RemoteId {
+    RemoteId::text(PREFIX, rest)
+        .or_else(|_| RemoteId::text(PREFIX, "?"))
+        .expect("a fixed id is valid")
+}
+
 fn torrent_id(torrent: &str) -> RemoteId {
-    RemoteId::text(PREFIX, torrent).unwrap_or_default()
+    text_id(torrent)
 }
 
 fn file_id(torrent: &str, file: i64) -> RemoteId {
-    RemoteId::text(PREFIX, &format!("{torrent}:{file}")).unwrap_or_default()
+    text_id(&format!("{torrent}:{file}"))
 }
 
 fn dir_id(torrent: &str, n: usize) -> RemoteId {
-    RemoteId::text(PREFIX, &format!("{torrent}:d{n}")).unwrap_or_default()
+    text_id(&format!("{torrent}:d{n}"))
 }
 
 fn not_found() -> ClientError {
@@ -435,10 +461,15 @@ pub mod device;
 /// How long before an access token runs out it is renewed
 const RENEW_BEFORE: i64 = 10 * 60;
 
+/// After a renewal fails, how long before it is tried again
+const RENEW_BACKOFF: Duration = Duration::from_secs(30);
+
 /// A device sign-in in use: what renews the token, and who is told
 struct Renewal {
     signin: device::Signin,
     saved: Option<device::SigninSaved>,
+    /// When a renewal last failed
+    failed_at: Option<std::time::Instant>,
 }
 
 /// The API's address: [`DEFAULT_BASE_URL`] unless a debug build has [`BASE_URL_VAR`] set
@@ -467,6 +498,8 @@ pub struct RealDebrid {
     marked: Mutex<HashMap<String, HashSet<i64>>>,
     /// Torrents putio-sync added, kept in the ledger when there is one (071, FR-018)
     ours: Mutex<HashSet<String>>,
+    /// Torrents of `ours` the ledger has not saved yet: tried again on the next read
+    unsaved: Mutex<HashSet<String>>,
     /// What to do with the torrents putio-sync did not add
     existing: Existing,
     /// Where `ours` and `marked` outlive a restart; set once the database is open
@@ -475,6 +508,10 @@ pub struct RealDebrid {
     loaded: tokio::sync::Mutex<bool>,
     /// Set for a device sign-in, whose token runs out and is renewed
     renewal: tokio::sync::Mutex<Option<Renewal>>,
+    /// Tokens the device sign-in held: the config handing one back is not a new token
+    issued: Mutex<Vec<String>>,
+    /// A token was pasted over the device sign-in: the renewal is dropped
+    pasted: std::sync::atomic::AtomicBool,
 }
 
 impl std::fmt::Debug for RealDebrid {
@@ -514,10 +551,13 @@ impl RealDebrid {
             to_select: Mutex::default(),
             marked: Mutex::default(),
             ours: Mutex::default(),
+            unsaved: Mutex::default(),
             existing: Existing::Download,
             ledger: std::sync::RwLock::new(None),
             loaded: tokio::sync::Mutex::new(false),
             renewal: tokio::sync::Mutex::new(None),
+            issued: Mutex::default(),
+            pasted: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -530,8 +570,21 @@ impl RealDebrid {
         saved: Option<device::SigninSaved>,
     ) -> Self {
         self.token = std::sync::RwLock::new(signin.token.trim().to_string());
-        self.renewal = tokio::sync::Mutex::new(Some(Renewal { signin, saved }));
+        self.issued = Mutex::new(vec![signin.token.trim().to_string()]);
+        self.renewal = tokio::sync::Mutex::new(Some(Renewal {
+            signin,
+            saved,
+            failed_at: None,
+        }));
         self
+    }
+
+    /// `token` was held by the device sign-in. The last few are kept.
+    fn note_issued(&self, token: &str) {
+        let mut issued = locked(&self.issued);
+        issued.push(token.trim().to_string());
+        let extra = issued.len().saturating_sub(4);
+        issued.drain(..extra);
     }
 
     fn current_token(&self) -> String {
@@ -542,10 +595,21 @@ impl RealDebrid {
     /// (the token Real-Debrid just refused), now. `true` when the token in use is
     /// another one than before. A pasted API token has nothing to renew.
     async fn renew(&self, refused: Option<&str>) -> bool {
-        let mut renewal = self.renewal.lock().await;
-        let Some(renewal) = renewal.as_mut() else {
+        let mut held = self.renewal.lock().await;
+        if self.pasted.swap(false, std::sync::atomic::Ordering::SeqCst) && held.is_some() {
+            debug!("A token was pasted over the Real-Debrid code sign-in; it is no longer renewed");
+            *held = None;
+            locked(&self.issued).clear();
+        }
+        let Some(renewal) = held.as_mut() else {
             return false;
         };
+        if renewal
+            .failed_at
+            .is_some_and(|at| at.elapsed() < RENEW_BACKOFF)
+        {
+            return false;
+        }
         match refused {
             // Another call renewed it while this one waited
             Some(refused) if refused != self.current_token() => return true,
@@ -559,8 +623,10 @@ impl RealDebrid {
         }
         match device::renew(Some(&self.base), &renewal.signin).await {
             Ok(new) => {
+                self.note_issued(&new.token);
                 *self.token.write().unwrap_or_else(|e| e.into_inner()) = new.token.clone();
                 renewal.signin = new;
+                renewal.failed_at = None;
                 debug!("Real-Debrid token renewed");
                 if let Some(saved) = &renewal.saved {
                     saved(&renewal.signin);
@@ -568,15 +634,19 @@ impl RealDebrid {
                 true
             }
             Err(e) => {
-                warn!("Real-Debrid token not renewed: {e}");
+                warn!(
+                    "Real-Debrid token not renewed: {e}; trying again in {}s",
+                    RENEW_BACKOFF.as_secs()
+                );
+                renewal.failed_at = Some(std::time::Instant::now());
                 false
             }
         }
     }
 
-    /// What to do with the torrents putio-sync did not add. [`Existing::Ignore`] takes
-    /// effect once a ledger is set: without one, which torrents are ours is not known
-    /// past a restart, so every torrent is listed.
+    /// What to do with the torrents putio-sync did not add. With [`Existing::Ignore`]
+    /// and no ledger, only the torrents this process added are listed: the others are
+    /// never taken as ours, even though ours from before a restart are not known.
     pub fn with_existing(mut self, existing: Existing) -> Self {
         self.existing = existing;
         self
@@ -589,43 +659,53 @@ impl RealDebrid {
             .clone()
     }
 
-    /// Only putio-sync's own torrents are listed
+    /// Only putio-sync's own torrents are listed. Without a ledger that is the ones
+    /// this process added: ignore never falls back to listing every torrent.
     fn only_ours(&self) -> bool {
-        self.existing == Existing::Ignore && self.ledger().is_some()
+        self.existing == Existing::Ignore
     }
 
-    /// Read the ledger in, once. A read that fails is tried again next time.
-    async fn load(&self) {
+    /// Read the ledger in, once, and save what an earlier write could not. A read that
+    /// fails is tried again next time, and is the error.
+    async fn load(&self) -> ClientResult<()> {
         let Some(ledger) = self.ledger() else {
-            return;
+            return Ok(());
         };
         let mut loaded = self.loaded.lock().await;
-        if *loaded {
-            return;
-        }
-        match ledger.load(NAME).await {
-            Ok(kept) => {
-                locked(&self.ours).extend(kept.ours);
-                let mut marked = locked(&self.marked);
-                for (torrent, files) in kept.marks {
-                    marked.entry(torrent).or_default().extend(files);
-                }
-                *loaded = true;
+        if !*loaded {
+            let kept = ledger.load(NAME).await.map_err(|e| {
+                warn!(error = %e, "Could not read which Real-Debrid torrents are putio-sync's");
+                ClientError::InternalError(format!(
+                    "Could not read which Real-Debrid torrents putio-sync added: {e}"
+                ))
+            })?;
+            locked(&self.ours).extend(kept.ours);
+            let mut marked = locked(&self.marked);
+            for (torrent, files) in kept.marks {
+                marked.entry(torrent).or_default().extend(files);
             }
-            Err(e) => {
-                warn!(error = %e, "Could not read which Real-Debrid torrents are putio-sync's")
+            *loaded = true;
+        }
+        drop(loaded);
+        let unsaved: Vec<String> = locked(&self.unsaved).iter().cloned().collect();
+        for torrent in unsaved {
+            if ledger.added(NAME, &torrent).await.is_ok() {
+                locked(&self.unsaved).remove(&torrent);
             }
         }
+        Ok(())
     }
 
-    /// `torrent` is putio-sync's: listed, and its files chosen, after a restart too
+    /// `torrent` is putio-sync's: listed, and its files chosen, after a restart too. A
+    /// write the ledger refuses is tried again on the next read of the torrents.
     async fn remember(&self, torrent: &str) {
         if !locked(&self.ours).insert(torrent.to_string()) {
             return;
         }
         if let Some(ledger) = self.ledger() {
             if let Err(e) = ledger.added(NAME, torrent).await {
-                warn!(torrent, error = %e, "Could not save that putio-sync added the torrent");
+                warn!(torrent, error = %e, "Could not save that putio-sync added the torrent; trying again later");
+                locked(&self.unsaved).insert(torrent.to_string());
             }
         }
     }
@@ -726,8 +806,9 @@ impl RealDebrid {
         self.get("/user", &[]).await
     }
 
-    /// The torrents to show: every one, or with [`Existing::Ignore`] and a ledger only
-    /// those putio-sync added
+    /// The torrents to show: every one, or with [`Existing::Ignore`] only those
+    /// putio-sync added. With ignore, a ledger that cannot be read is an error, not an
+    /// empty list.
     async fn torrents(&self) -> ClientResult<Vec<Torrent>> {
         let mut all = self.all_torrents().await?;
         if self.only_ours() {
@@ -739,7 +820,11 @@ impl RealDebrid {
 
     /// Every torrent of the account, page by page
     async fn all_torrents(&self) -> ClientResult<Vec<Torrent>> {
-        self.load().await;
+        if let Err(e) = self.load().await {
+            if self.only_ours() {
+                return Err(e);
+            }
+        }
         let mut all: Vec<Torrent> = Vec::new();
         let mut page = 1usize;
         loop {
@@ -779,12 +864,11 @@ impl RealDebrid {
             let mut to_select = locked(&self.to_select);
             to_select.retain(|id| torrents.iter().any(|t| &t.id == id));
             let ours = locked(&self.ours);
-            let kept = self.ledger().is_some();
             torrents
                 .iter()
                 .filter(|t| {
                     t.status == "waiting_files_selection"
-                        && (to_select.contains(&t.id) || (kept && ours.contains(&t.id)))
+                        && (to_select.contains(&t.id) || ours.contains(&t.id))
                 })
                 .map(|t| t.id.clone())
                 .collect()
@@ -815,6 +899,25 @@ impl RealDebrid {
             false => None,
         };
         self.as_transfer(torrent, info.as_deref()).ok()
+    }
+
+    /// After an add: wait for a magnet to become a torrent, then choose every file
+    async fn start_added(&self, id: &str) -> ClientResult<Transfer> {
+        let mut info = self.info(id).await?;
+        for _ in 0..CONVERSION_CHECKS {
+            if info.status != "magnet_conversion" {
+                break;
+            }
+            tokio::time::sleep(self.busy_delay.min(Duration::from_secs(1))).await;
+            info = self.info(id).await?;
+        }
+        let mut torrent = (*info).clone();
+        if torrent.status == "waiting_files_selection" {
+            self.select_all(id).await?;
+            torrent.status = "queued".to_string();
+        }
+        // Still converting: the next look at the transfer list chooses the files
+        self.as_transfer(&torrent, Some(&torrent))
     }
 
     /// `selectFiles` with `all`: the torrent starts
@@ -848,6 +951,7 @@ impl RealDebrid {
         locked(&self.infos).remove(torrent);
         locked(&self.marked).remove(torrent);
         locked(&self.to_select).remove(torrent);
+        locked(&self.unsaved).remove(torrent);
         let was_kept = locked(&self.ours).remove(torrent);
         if let Some(ledger) = self.ledger() {
             if let Err(e) = ledger.forget(NAME, torrent).await {
@@ -1093,13 +1197,20 @@ impl Provider for RealDebrid {
         true
     }
 
+    /// A token the device sign-in held (the config handing back a renewed one) changes
+    /// nothing. Any other token replaces the sign-in: it is no longer renewed, so the
+    /// old sign-in is not written back over it.
     fn set_token(&self, token: String) -> bool {
         let token = token.trim().to_string();
+        if locked(&self.issued).contains(&token) {
+            return false;
+        }
         let mut current = self.token.write().unwrap_or_else(|e| e.into_inner());
         if *current == token {
             return false;
         }
         *current = token;
+        self.pasted.store(true, std::sync::atomic::Ordering::SeqCst);
         true
     }
 
@@ -1186,22 +1297,15 @@ impl Provider for RealDebrid {
                 };
             locked(&self.to_select).insert(added.id.clone());
             self.remember(&added.id).await;
-            // A magnet is first turned into a torrent; its files can be chosen after
-            let mut info = self.info(&added.id).await?;
-            for _ in 0..CONVERSION_CHECKS {
-                if info.status != "magnet_conversion" {
-                    break;
+            // Real-Debrid holds the torrent now: what fails after this is not a failed
+            // add. The next look at the transfer list chooses its files.
+            match self.start_added(&added.id).await {
+                Ok(transfer) => Ok(transfer),
+                Err(e) => {
+                    warn!(torrent = %added.id, error = %e, "Added to Real-Debrid, but could not start it yet; trying again on the next sync");
+                    self.as_transfer(&Torrent::added(&added.id), None)
                 }
-                tokio::time::sleep(self.busy_delay.min(Duration::from_secs(1))).await;
-                info = self.info(&added.id).await?;
             }
-            let mut torrent = (*info).clone();
-            if torrent.status == "waiting_files_selection" {
-                self.select_all(&added.id).await?;
-                torrent.status = "queued".to_string();
-            }
-            // Still converting: the next look at the transfer list chooses the files
-            self.as_transfer(&torrent, Some(&torrent))
         })
     }
 
@@ -1305,6 +1409,7 @@ impl Provider for RealDebrid {
                 files,
                 parent: parent_entry,
                 cursor: None,
+                partial: false,
             })
         })
     }
@@ -1358,6 +1463,8 @@ impl Provider for RealDebrid {
             }
             let magnet = format!("magnet:?xt=urn:btih:{}", info.hash.to_ascii_lowercase());
             self.delete_torrent(torrent).await?;
+            // An error here is the add itself refused: a torrent Real-Debrid took is an
+            // answer, even if it could not be started yet
             self.add_transfer(NewTransfer::link(&magnet, None))
                 .await
                 .map_err(|e| {
@@ -1441,7 +1548,8 @@ impl Provider for RealDebrid {
     /// Every torrent that can be deleted is, before an error for the rest is returned.
     fn delete_files(&self, ids: Vec<RemoteId>) -> BoxFuture<'_, ClientResult<()>> {
         Box::pin(async move {
-            self.load().await;
+            // Marks that cannot be read only delay a delete: never a reason to fail it
+            let _ = self.load().await;
             let ledger = self.ledger();
             let mut whole: Vec<String> = Vec::new();
             let mut touched: Vec<String> = Vec::new();
@@ -1484,6 +1592,15 @@ impl Provider for RealDebrid {
                     }
                     Err(e) => return Err(e),
                 };
+                // An unfinished torrent has no chosen files yet: nothing is done
+                if !info.finished() || info.chosen().is_empty() {
+                    kept.get_or_insert(format!(
+                        "Real-Debrid deletes a whole torrent only: \"{}\" has not finished, so \
+                         it stays",
+                        info.filename
+                    ));
+                    continue;
+                }
                 let left = {
                     let marked = locked(&self.marked);
                     let marks = marked.get(&torrent);

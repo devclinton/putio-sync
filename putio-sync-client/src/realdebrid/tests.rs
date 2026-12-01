@@ -1231,9 +1231,9 @@ async fn with_ignore_and_a_ledger_only_putio_syncs_own_torrents_are_listed() {
     let ledger = Arc::new(crate::MemoryLedger::default());
     ledger.added(NAME, "ONE").await.unwrap();
 
-    // Without a ledger, `ignore` cannot know which are ours, so all are listed
+    // Without a ledger, `ignore` lists only what this process added: none here
     let alone = rd(&server).with_existing(Existing::Ignore);
-    assert_eq!(alone.list_transfers().await.unwrap().len(), 3);
+    assert!(alone.list_transfers().await.unwrap().is_empty());
 
     let ignoring = rd(&server).with_existing(Existing::Ignore);
     assert!(ignoring.set_ledger(ledger.clone()));
@@ -1377,4 +1377,214 @@ async fn after_a_restart_files_are_still_chosen_and_done_files_still_count() {
     restarted.list_transfers().await.unwrap();
     chosen.assert_async().await;
     theirs.assert_async().await;
+}
+
+/// A ledger whose reads, or writes, fail until told otherwise
+#[derive(Default)]
+struct Flaky {
+    inner: crate::MemoryLedger,
+    reads_fail: std::sync::atomic::AtomicBool,
+    writes_fail: std::sync::atomic::AtomicBool,
+}
+
+impl Flaky {
+    fn failing(&self, flag: &std::sync::atomic::AtomicBool) -> ClientResult<()> {
+        match flag.load(std::sync::atomic::Ordering::SeqCst) {
+            true => Err(ClientError::InternalError("database is locked".to_string())),
+            false => Ok(()),
+        }
+    }
+}
+
+impl Ledger for Flaky {
+    fn load<'a>(&'a self, provider: &'a str) -> BoxFuture<'a, ClientResult<crate::Kept>> {
+        Box::pin(async move {
+            self.failing(&self.reads_fail)?;
+            self.inner.load(provider).await
+        })
+    }
+    fn added<'a>(&'a self, provider: &'a str, torrent: &'a str) -> BoxFuture<'a, ClientResult<()>> {
+        Box::pin(async move {
+            self.failing(&self.writes_fail)?;
+            self.inner.added(provider, torrent).await
+        })
+    }
+    fn mark<'a>(
+        &'a self,
+        provider: &'a str,
+        torrent: &'a str,
+        file: i64,
+    ) -> BoxFuture<'a, ClientResult<()>> {
+        self.inner.mark(provider, torrent, file)
+    }
+    fn forget<'a>(
+        &'a self,
+        provider: &'a str,
+        torrent: &'a str,
+    ) -> BoxFuture<'a, ClientResult<()>> {
+        self.inner.forget(provider, torrent)
+    }
+}
+
+#[tokio::test]
+async fn with_ignore_a_ledger_that_cannot_be_read_is_an_error_not_an_empty_list() {
+    let mut server = mockito::Server::new_async().await;
+    account(&mut server).await;
+    let ledger = Arc::new(Flaky::default());
+    ledger.inner.added(NAME, "ONE").await.unwrap();
+    ledger
+        .reads_fail
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let provider = rd(&server).with_existing(Existing::Ignore);
+    provider.set_ledger(ledger.clone());
+    assert!(provider.list_transfers().await.is_err());
+
+    // Read again once the database answers
+    ledger
+        .reads_fail
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(names(&provider.list_transfers().await.unwrap()), ["rd:ONE"]);
+
+    // `download` lists every torrent even when the ledger cannot be read
+    let ledger = Arc::new(Flaky::default());
+    ledger
+        .reads_fail
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let downloading = rd(&server).with_existing(Existing::Download);
+    downloading.set_ledger(ledger);
+    assert_eq!(downloading.list_transfers().await.unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_torrent_the_ledger_could_not_save_is_saved_on_the_next_list() {
+    let mut server = mockito::Server::new_async().await;
+    account(&mut server).await;
+    let ledger = Arc::new(Flaky::default());
+    ledger
+        .writes_fail
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let provider = rd(&server).with_existing(Existing::Ignore);
+    provider.set_ledger(ledger.clone());
+    provider.remember("ONE").await;
+    assert!(ledger.inner.load(NAME).await.unwrap().ours.is_empty());
+
+    ledger
+        .writes_fail
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(names(&provider.list_transfers().await.unwrap()), ["rd:ONE"]);
+    assert!(ledger.inner.load(NAME).await.unwrap().ours.contains("ONE"));
+}
+
+#[tokio::test]
+async fn a_torrent_taken_but_not_started_is_an_answer_not_a_failed_add() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("POST", "/torrents/addMagnet")
+        .with_status(201)
+        .with_body(r#"{"id":"NEW1","uri":"x"}"#)
+        .expect(1)
+        .create_async()
+        .await;
+    server
+        .mock("GET", "/torrents/info/NEW1")
+        .with_status(500)
+        .with_body(r#"{"error":"internal_error","error_code":-1}"#)
+        .create_async()
+        .await;
+    let provider = rd(&server).with_existing(Existing::Ignore);
+    let transfer = provider
+        .add_transfer(NewTransfer::link("magnet:?xt=urn:btih:abc", None))
+        .await
+        .unwrap();
+    assert_eq!(transfer.id.to_string(), "rd:NEW1");
+    // It is ours, so it is listed and its files chosen later
+    assert!(locked(&provider.ours).contains("NEW1"));
+    assert!(locked(&provider.to_select).contains("NEW1"));
+}
+
+#[tokio::test]
+async fn an_unfinished_torrent_is_never_deleted_for_its_files() {
+    let mut server = mockito::Server::new_async().await;
+    get(
+        &mut server,
+        "/torrents/info/BUSY",
+        page("BUSY", "busy", "downloading", &[(1, "/a.mkv", 10, 0)]),
+    )
+    .await;
+    let never = server
+        .mock("DELETE", "/torrents/delete/BUSY")
+        .expect(0)
+        .create_async()
+        .await;
+    let error = rd(&server)
+        .delete_files(vec![id("rd:BUSY:1")])
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("has not finished"), "{error}");
+    never.assert_async().await;
+}
+
+#[tokio::test]
+async fn a_pasted_token_replaces_a_code_sign_in_and_its_renewal() {
+    let mut server = mockito::Server::new_async().await;
+    let never = server
+        .mock("POST", "/oauth/v2/token")
+        .expect(0)
+        .create_async()
+        .await;
+    server
+        .mock("GET", "/user")
+        .match_header("authorization", "Bearer PASTED")
+        .with_body(user_body())
+        .expect(1)
+        .create_async()
+        .await;
+    let saved: Arc<Mutex<Vec<device::Signin>>> = Arc::default();
+    let seen = saved.clone();
+    // About to run out: it would be renewed on the next call
+    let provider = rd(&server).with_signin(
+        signin(device::now() + 60),
+        Some(Arc::new(move |new| locked(&seen).push(new.clone()))),
+    );
+    // The config handing back the sign-in's own token changes nothing
+    assert!(!provider.set_token(TOKEN.to_string()));
+    assert!(provider.set_token("PASTED".to_string()));
+    provider.account().await.unwrap();
+    never.assert_async().await;
+    assert!(
+        locked(&saved).is_empty(),
+        "the old sign-in is not written back"
+    );
+    assert!(provider.renewal.lock().await.is_none());
+}
+
+#[tokio::test]
+async fn a_failed_renewal_waits_before_it_is_tried_again() {
+    let mut server = mockito::Server::new_async().await;
+    let tries = server
+        .mock("POST", "/oauth/v2/token")
+        .with_status(503)
+        .with_body(r#"{"error":"service_unavailable","error_code":25}"#)
+        .expect(1)
+        .create_async()
+        .await;
+    server
+        .mock("GET", "/user")
+        .with_body(user_body())
+        .expect(3)
+        .create_async()
+        .await;
+    let provider = rd(&server)
+        .with_signin(signin(device::now() + 60), None)
+        .with_busy_delay(Duration::from_millis(1));
+    for _ in 0..3 {
+        provider.account().await.unwrap();
+    }
+    tries.assert_async().await;
+}
+
+#[test]
+fn an_empty_torrent_id_is_never_put_ios_top_folder() {
+    assert_ne!(torrent_id(""), RemoteId::default());
+    assert_eq!(torrent_id("").to_string(), "rd:?");
 }

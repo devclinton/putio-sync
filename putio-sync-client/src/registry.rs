@@ -91,7 +91,7 @@ pub fn connect_with(
     options: Options,
 ) -> ClientResult<Arc<dyn Provider>> {
     match name {
-        "putio" => Ok(Arc::new(connect_putio(credentials))),
+        "putio" => Ok(Arc::new(connect_putio(credentials)?)),
         realdebrid::NAME => match credentials {
             Credentials::Token(token) => Ok(Arc::new(
                 realdebrid::RealDebrid::new(token).with_existing(options.existing),
@@ -109,14 +109,17 @@ pub fn connect_with(
     }
 }
 
-/// The Put.io client for `credentials`
-pub fn connect_putio(credentials: Credentials) -> PutioApiClient {
+/// The Put.io client for `credentials`. A Real-Debrid code sign-in is refused: its
+/// token would be sent to Put.io.
+pub fn connect_putio(credentials: Credentials) -> ClientResult<PutioApiClient> {
     match credentials {
-        Credentials::Token(token) => PutioApiClient::new(token),
-        // Put.io has no device sign-in of this kind; the token is what it has
-        Credentials::Device { signin, .. } => PutioApiClient::new(signin.token),
+        Credentials::Token(token) => Ok(PutioApiClient::new(token)),
+        Credentials::Device { .. } => Err(ClientError::AuthError(
+            "Put.io signs in with a token or a password, not a Real-Debrid code sign-in"
+                .to_string(),
+        )),
         Credentials::AppPassword { username, password } => {
-            PutioApiClient::with_credentials(username, password)
+            Ok(PutioApiClient::with_credentials(username, password))
         }
     }
 }

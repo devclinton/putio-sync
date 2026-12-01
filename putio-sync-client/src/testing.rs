@@ -186,6 +186,7 @@ impl Provider for FakeProvider {
                 files,
                 parent: root,
                 cursor: None,
+                partial: false,
             })
         })
     }

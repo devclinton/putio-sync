@@ -124,6 +124,7 @@ impl Provider for Fake {
                 files,
                 parent: entry(parent.number().unwrap(), "", 0, true),
                 cursor: None,
+                partial: false,
             })
         })
     }

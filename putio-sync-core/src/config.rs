@@ -1665,6 +1665,7 @@ impl Config {
     /// config.save(&PathBuf::from("config.toml")).unwrap();
     /// ```
     pub fn save<P: AsRef<Path>>(&self, path: P) -> CoreResult<()> {
+        let _writing = config_writes();
         let path = path.as_ref();
 
         // Create parent directory if it doesn't exist (0700 on Unix)
@@ -1703,6 +1704,7 @@ impl Config {
     /// so no secret leaks into it. The write goes to a temp file renamed over the
     /// original, which keeps its mode (a new file is 0600).
     pub fn save_keeping_file_credentials<P: AsRef<Path>>(&self, path: P) -> CoreResult<()> {
+        let _writing = config_writes();
         let path = path.as_ref();
         let unreadable = |what: &str| {
             CoreError::ConfigError(format!(
@@ -2876,6 +2878,7 @@ impl Config {
     /// environment override. Same file handling as
     /// [`Config::save_keeping_file_credentials`].
     pub fn save_arr_section<P: AsRef<Path>>(path: P, arr: &ArrConfig) -> CoreResult<()> {
+        let _writing = config_writes();
         let path = path.as_ref();
         let unreadable = |what: &str| {
             CoreError::ConfigError(format!(
@@ -2911,6 +2914,16 @@ impl Config {
     }
 }
 
+/// Real-Debrid signed in beside another provider gets `existing = "ignore"` written
+/// down, unless the section says otherwise: left to the default, switching the other
+/// provider off would turn it into `download`, and every torrent of the account would
+/// be downloaded (and deleted, with delete after download) on the next start
+fn pin_existing(name: &str, section: &mut crate::provider::ProviderSection) {
+    if name == putio_sync_client::realdebrid::NAME && section.existing.is_none() {
+        section.existing = Some(putio_sync_client::Existing::Ignore);
+    }
+}
+
 impl Config {
     /// Save a renewed device sign-in of the provider `name` (feature 071): its token
     /// goes to `[auth]` when `name` is the file's default provider and to
@@ -2933,6 +2946,8 @@ impl Config {
         path: P,
         change: impl FnOnce(&mut Config),
     ) -> CoreResult<()> {
+        // Read and written under the lock, so a renewal saved meanwhile is not lost
+        let _writing = config_writes();
         let path = path.as_ref();
         let unreadable = |what: &str| {
             CoreError::ConfigError(format!(
@@ -2989,6 +3004,7 @@ impl Config {
             let section = self.providers.entry(name.to_string()).or_default();
             section.enabled = true;
             section.token = Some(token.to_string());
+            pin_existing(name, section);
         }
     }
 
@@ -3011,6 +3027,7 @@ impl Config {
             }
         } else {
             section.token = Some(signin.token.clone());
+            pin_existing(name, section);
         }
     }
 
@@ -3023,6 +3040,7 @@ impl Config {
     /// new one as `<name>.bak` and replaced. A new file is 0600; an existing one keeps
     /// its mode.
     pub fn save_setup<P: AsRef<Path>>(&self, path: P, with_api_token: bool) -> CoreResult<()> {
+        let _writing = config_writes();
         let path = path.as_ref();
         let table = |config: &Config| -> CoreResult<toml::Table> {
             let mut table = toml::Table::try_from(config).map_err(|e| {
@@ -3261,6 +3279,13 @@ fn create_private_dir(dir: &Path) -> std::io::Result<()> {
         builder.mode(0o700);
     }
     builder.create(dir)
+}
+
+/// Held while the config file is read and written back, so two writers in one process
+/// (a renewed token being saved, a settings change) do not undo each other
+fn config_writes() -> std::sync::MutexGuard<'static, ()> {
+    static WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    WRITES.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn write_atomically(
@@ -5487,6 +5512,11 @@ impl Config {
         for v in self.sign_in.secret_values() {
             add(Some(&v));
         }
+        for section in self.providers.values() {
+            add(section.token.as_ref());
+            add(section.client_secret.as_ref());
+            add(section.refresh_token.as_ref());
+        }
         for hook in &self.hooks {
             add(hook.url.as_ref());
             hook.headers.values().for_each(|v| add(Some(v)));
@@ -5549,6 +5579,11 @@ mod secret_values_tests {
             Authorization = "s-translation-header"
             [notifications.smtp]
             password = "s-smtp-password"
+            [providers.real-debrid]
+            token = "s-rd-token"
+            client_id = "rd-client-id"
+            client_secret = "s-rd-client-secret"
+            refresh_token = "s-rd-refresh"
             "#,
         )
         .unwrap();
@@ -5570,9 +5605,42 @@ mod secret_values_tests {
             "s-hook-env",
             "s-plugin-secret",
             "s-smtp-password",
+            "s-rd-token",
+            "s-rd-client-secret",
+            "s-rd-refresh",
         ] {
             assert!(values.iter().any(|v| v == expected), "{expected} missing");
         }
+    }
+
+    #[test]
+    fn real_debrid_beside_another_provider_is_pinned_to_ignore() {
+        use putio_sync_client::Existing;
+        let mut config: Config = toml::from_str("").unwrap();
+        config.set_provider_token("real-debrid", "t");
+        assert_eq!(
+            config.providers["real-debrid"].existing,
+            Some(Existing::Ignore)
+        );
+        // A choice already written stays
+        let mut config: Config =
+            toml::from_str("[providers.real-debrid]\nexisting = \"download\"").unwrap();
+        config.set_provider_token("real-debrid", "t");
+        assert_eq!(
+            config.providers["real-debrid"].existing,
+            Some(Existing::Download)
+        );
+        // As the default provider it is alone until another is added: nothing pinned
+        let mut config: Config = toml::from_str("[provider]\nname = \"real-debrid\"").unwrap();
+        config.set_provider_token("real-debrid", "t");
+        assert!(config
+            .providers
+            .get("real-debrid")
+            .is_none_or(|s| s.existing.is_none()));
+        // Put.io has no such key
+        let mut config: Config = toml::from_str("[provider]\nname = \"real-debrid\"").unwrap();
+        config.set_provider_token("putio", "t");
+        assert_eq!(config.providers["putio"].existing, None);
     }
 
     #[test]

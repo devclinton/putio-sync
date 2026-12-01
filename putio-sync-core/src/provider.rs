@@ -372,13 +372,34 @@ pub fn connect_all_saving(config: &Config, path: Option<&Path>) -> CoreResult<Co
             None => credentials,
         };
         if info.name == DEFAULT_PROVIDER {
-            let made = Arc::new(registry::connect_putio(credentials));
+            let made = Arc::new(registry::connect_putio(credentials).map_err(client)?);
             putio = Some(made.clone());
             members.push(made);
         } else {
             let options = registry::Options {
                 existing: existing(config, info.name, alone),
             };
+            if info.name == putio_sync_client::realdebrid::NAME && path.is_some() {
+                let written = config
+                    .providers
+                    .get(info.name)
+                    .and_then(|section| section.existing)
+                    .is_some();
+                tracing::info!(
+                    provider = info.name,
+                    existing = options.existing.as_str(),
+                    "Torrents putio-sync did not add: {} ({})",
+                    match options.existing {
+                        putio_sync_client::Existing::Ignore => "left alone",
+                        putio_sync_client::Existing::Download => "downloaded",
+                    },
+                    match (written, alone) {
+                        (true, _) => "set in the config",
+                        (false, true) => "the default for the only provider",
+                        (false, false) => "the default beside another provider",
+                    }
+                );
+            }
             members.push(registry::connect_with(info.name, credentials, options).map_err(client)?);
         }
     }

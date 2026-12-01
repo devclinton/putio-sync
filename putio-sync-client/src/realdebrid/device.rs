@@ -149,6 +149,14 @@ pub async fn check(api_base: Option<&str>, device_code: &str) -> ClientResult<Op
     let status = response.status();
     let text = response.text().await?;
     if status.is_client_error() {
+        // A code that ran out, or an app that is not allowed, will not pass by waiting
+        let lower = text.to_lowercase();
+        if status == reqwest::StatusCode::UNAUTHORIZED
+            || lower.contains("expired")
+            || lower.contains("denied")
+        {
+            return Err(error_for(status, &text));
+        }
         // "An error message until the user has entered the code"
         return Ok(None);
     }

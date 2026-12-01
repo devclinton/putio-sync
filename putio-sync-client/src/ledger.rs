@@ -48,7 +48,8 @@ pub trait Ledger: Send + Sync {
 #[serde(rename_all = "lowercase")]
 pub enum Existing {
     /// Leave them alone: only the torrents putio-sync added are listed and downloaded.
-    /// Needs a ledger to know which those are; without one, every torrent is listed.
+    /// A ledger keeps which those are across a restart; without one, only those this
+    /// process added are listed, never every torrent.
     Ignore,
     /// List and download every torrent of the account
     #[default]

@@ -437,9 +437,13 @@ impl ArrService {
     }
 
     /// The provider each category's releases are added to (feature 071): category name
-    /// to provider name. A category left out goes to the default provider.
+    /// to provider name. A category left out goes to the default provider. Names are
+    /// matched without regard to case, spaces or slashes around them.
     pub fn with_category_providers(mut self, providers: HashMap<String, String>) -> Self {
-        self.category_providers = providers;
+        self.category_providers = providers
+            .into_iter()
+            .map(|(category, provider)| (category_key(&category), provider))
+            .collect();
         self
     }
 
@@ -655,7 +659,7 @@ impl ArrService {
     ) -> Result<putio_sync_client::Transfer, ArrError> {
         // A new transfer goes to the provider named for its category, else to the
         // default one (feature 071)
-        let to = match self.category_providers.get(category) {
+        let to = match self.category_providers.get(&category_key(category)) {
             Some(name) => putio_sync_client::named(&self.client, name)
                 .map_err(|e| ArrError::Refused(e.to_string()))?,
             None => putio_sync_client::default_of(&self.client),
@@ -1353,7 +1357,27 @@ impl ArrService {
         check: Option<&PendingCheck>,
     ) -> Result<(), ArrError> {
         let repo = self.db.arr();
-        let Some(transfer) = item.transfer_id.clone().and_then(|id| transfers.get(&id)) else {
+        let asked;
+        let transfer = match item.transfer_id.clone() {
+            Some(id) => match transfers.get(&id) {
+                Some(transfer) => Some(transfer),
+                // Missing from the list: asked for on its own before it counts as gone,
+                // since a provider that did not answer is left out of the list (071)
+                None => match self.client.transfer(id).await {
+                    Ok(found) => {
+                        asked = found;
+                        Some(&asked)
+                    }
+                    Err(e) if e.is_not_found() => None,
+                    Err(e) => {
+                        debug!(hash = %item.hash, error = %e, "Transfer not listed and not reachable; checked again next poll");
+                        return Ok(());
+                    }
+                },
+            },
+            None => None,
+        };
+        let Some(transfer) = transfer else {
             if let Some(check) = check {
                 self.check_gone(item, check).await;
             }
@@ -2208,9 +2232,20 @@ fn delete_allowed(target: &Path, path: &Path, mut protected: Vec<PathBuf>) -> bo
     !protected.iter().any(|p| p.starts_with(path))
 }
 
+/// A category name as `[arr.categories.<name>]` and a release are compared
+fn category_key(category: &str) -> String {
+    category.trim().trim_matches('/').to_lowercase()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn category_names_match_without_case_spaces_or_slashes() {
+        assert_eq!(category_key(" Sonarr/ "), "sonarr");
+        assert_eq!(category_key("/tv-sonarr"), "tv-sonarr");
+    }
 
     #[test]
     fn delete_refuses_shared_folders() {

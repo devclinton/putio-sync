@@ -46,7 +46,12 @@ impl Providers {
             let twice = members[..i]
                 .iter()
                 .any(|m| m.name() == member.name() || m.id_prefix() == member.id_prefix());
-            if twice || member.members().is_some() {
+            if member.members().is_some() {
+                return Err(ClientError::InternalError(
+                    "a set of providers cannot hold another set".to_string(),
+                ));
+            }
+            if twice {
                 return Err(ClientError::InternalError(format!(
                     "the provider {} is in the list twice",
                     member.name()
@@ -108,9 +113,12 @@ impl Provider for Providers {
         }
     }
 
+    /// Every member's transfers. A member that cannot answer shows the last list it
+    /// gave, or none if it never answered; the list fails only when no member answers.
     fn list_transfers(&self) -> BoxFuture<'_, ClientResult<Vec<Transfer>>> {
         Box::pin(async move {
             let answers = join_all(self.members.iter().map(|m| m.list_transfers())).await;
+            let none_answered = answers.iter().all(Result::is_err);
             let mut last = self.transfers.lock().unwrap_or_else(|e| e.into_inner());
             let mut all = Vec::new();
             for (i, answer) in answers.into_iter().enumerate() {
@@ -128,7 +136,12 @@ impl Provider for Providers {
                             );
                             all.extend(kept.iter().cloned());
                         }
-                        None => return Err(e),
+                        None if none_answered => return Err(e),
+                        None => tracing::warn!(
+                            provider = self.members[i].name(),
+                            error = %e,
+                            "Could not list this provider's transfers; they are left out until it answers"
+                        ),
                     },
                 }
             }
@@ -151,8 +164,8 @@ impl Provider for Providers {
     }
 
     /// The root is every member's root, joined; any other folder is its owner's. A
-    /// member whose root cannot be listed is left out with a warning, and the listing
-    /// fails only when no member answers.
+    /// member whose root cannot be listed is left out with a warning and the listing
+    /// marked `partial`; it fails only when no member answers.
     fn list_files(&self, parent: RemoteId) -> BoxFuture<'_, ClientResult<FilesListResponse>> {
         if parent != 0 {
             return match owner(self, &parent) {
@@ -172,8 +185,16 @@ impl Provider for Providers {
                             all.files.extend(listing.files);
                         }
                         None => {
+                            let mut parent = listing.parent;
+                            // The joined root is id 0, also when the default member
+                            // (whose root that is) did not answer
+                            if parent.id != 0 {
+                                parent.id = RemoteId::from(0);
+                                parent.parent_id = None;
+                            }
                             joined = Some(FilesListResponse {
                                 cursor: None,
+                                parent,
                                 ..listing
                             })
                         }
@@ -189,7 +210,10 @@ impl Provider for Providers {
                 }
             }
             match (joined, failed) {
-                (Some(all), _) => Ok(all),
+                (Some(mut all), failed) => {
+                    all.partial = failed.is_some();
+                    Ok(all)
+                }
                 (None, Some(e)) => Err(e),
                 (None, None) => Err(ClientError::InternalError("no provider".to_string())),
             }
@@ -463,6 +487,7 @@ mod tests {
         assert_eq!(names, ["film.mkv", "other.mkv"]);
         assert_eq!(listing.total, 2);
         assert_eq!(listing.parent.name, "Your Files");
+        assert!(!listing.partial);
 
         // Put.io stops answering: the other provider's files are still listed
         root.remove_async().await;
@@ -475,6 +500,9 @@ mod tests {
         let listing = set.list_files(0.into()).await.unwrap();
         let names: Vec<_> = listing.files.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["other.mkv"]);
+        // Marked, so a sync does not take Put.io's files as gone; still the top, id 0
+        assert!(listing.partial);
+        assert_eq!(listing.parent.id, 0);
     }
 
     #[tokio::test]
@@ -482,13 +510,13 @@ mod tests {
         let mut server = Server::new_async().await;
         let set = Providers::new(putio(&server).await, vec![fake()]).unwrap();
 
-        // Never answered: the whole list fails, so nothing reads as deleted
+        // Never answered: the other provider's transfers are still listed
         let down = server
             .mock("GET", "/transfers/list")
             .with_status(400)
             .create_async()
             .await;
-        assert!(set.list_transfers().await.is_err());
+        assert!(set.list_transfers().await.unwrap().is_empty());
         down.remove_async().await;
 
         let up = server
@@ -519,5 +547,17 @@ mod tests {
             .err()
             .expect("twice");
         assert!(error.to_string().contains("twice"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn no_member_answering_fails_the_transfer_list() {
+        let mut server = Server::new_async().await;
+        server
+            .mock("GET", "/transfers/list")
+            .with_status(400)
+            .create_async()
+            .await;
+        let set = Providers::new(putio(&server).await, vec![]).unwrap();
+        assert!(set.list_transfers().await.is_err());
     }
 }

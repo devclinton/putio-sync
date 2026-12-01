@@ -2562,13 +2562,19 @@ impl DownloadManager {
         })?;
 
         // List the tree from Put.io (root folder 0 for the sync)
-        let (files_with_paths, root_name) = match self.list_tree(root_id.clone()).await {
+        let (files_with_paths, root_name, partial) = match self.list_tree(root_id.clone()).await {
             Ok(listed) => listed,
             Err(e) => {
                 error!(root_id = root_id.log(), error = %error_chain(&e), "Failed to list files from Put.io");
                 return Err(e);
             }
         };
+        // A whole pass of the top can forget what is no longer listed; not when a
+        // provider that did not answer was left out of it (071)
+        let full = root_id == 0 && !partial;
+        if partial {
+            warn!("A provider did not answer; what it holds is kept as it was until it does");
+        }
         let files_with_paths = match base.map(|b| b.trim_matches('/')).filter(|b| !b.is_empty()) {
             Some(base) => files_with_paths
                 .into_iter()
@@ -2594,7 +2600,7 @@ impl DownloadManager {
         // File choices (feature 070) apply to the sync only: an explicit "Download" and
         // the *arr still take every file. With no choice stored this costs one query.
         let choices = if honour_stream {
-            self.load_choices(db, &parents, root_id == 0).await
+            self.load_choices(db, &parents, full).await
         } else {
             Choices::default()
         };
@@ -2899,7 +2905,7 @@ impl DownloadManager {
                 .filter(|s| s.enabled(&config))
                 .cloned()
                 .collect();
-            self.note_streamed(db, &streamed, &known_streamed, &steps, root_id == 0)
+            self.note_streamed(db, &streamed, &known_streamed, &steps, full)
                 .await;
             arrived::run_pending(db, &steps, arrived::STEPS_PER_PASS).await;
         }
@@ -3119,7 +3125,7 @@ impl DownloadManager {
                 files: Vec::new(),
             });
         };
-        let (listed, root_name) = self.list_tree(root.clone()).await?;
+        let (listed, root_name, _) = self.list_tree(root.clone()).await?;
         let nodes: Nodes = listed
             .iter()
             .map(|(f, _)| {
@@ -4205,10 +4211,11 @@ impl DownloadManager {
     async fn list_tree(
         &self,
         root_id: impl Into<RemoteId>,
-    ) -> DownloadResult<(Vec<(FileEntry, String)>, Option<String>)> {
+    ) -> DownloadResult<(Vec<(FileEntry, String)>, Option<String>, bool)> {
         let root_id: RemoteId = root_id.into();
         if root_id == 0 {
-            return Ok((self.list_all_files(0, String::new()).await?, None));
+            let (files, partial) = self.list_all_files(0, String::new()).await?;
+            return Ok((files, None, partial));
         }
 
         let root = self
@@ -4220,9 +4227,10 @@ impl DownloadManager {
         let root_name = Some(sanitize_filename(&root.name));
         if root.file_type == "FOLDER" {
             let path = join_path(&parent_path, &sanitize_filename(&root.name));
-            Ok((self.list_all_files(root.id, path).await?, root_name))
+            let (files, partial) = self.list_all_files(root.id, path).await?;
+            Ok((files, root_name, partial))
         } else {
-            Ok((vec![(root, parent_path)], root_name))
+            Ok((vec![(root, parent_path)], root_name, false))
         }
     }
 
@@ -4247,12 +4255,13 @@ impl DownloadManager {
     }
 
     /// List all files recursively from Put.io, up to [`LIST_CONCURRENCY`] folders at a time
-    /// Returns a list of (FileEntry, relative_path) tuples, with paths under `base_path`
+    /// Returns a list of (FileEntry, relative_path) tuples, with paths under `base_path`,
+    /// and whether the top listing left out a provider that did not answer
     async fn list_all_files(
         &self,
         parent_id: impl Into<RemoteId>,
         base_path: String,
-    ) -> DownloadResult<Vec<(FileEntry, String)>> {
+    ) -> DownloadResult<(Vec<(FileEntry, String)>, bool)> {
         let parent_id: RemoteId = parent_id.into();
         use futures_util::stream::{FuturesUnordered, StreamExt};
 
@@ -4261,6 +4270,7 @@ impl DownloadManager {
         let mut pending = std::collections::VecDeque::from([parent_id.clone()]);
         let mut seen = HashSet::from([parent_id.clone()]);
         let mut in_flight = FuturesUnordered::new();
+        let mut partial = false;
         loop {
             while in_flight.len() < LIST_CONCURRENCY {
                 let Some(id) = pending.pop_front() else {
@@ -4274,7 +4284,11 @@ impl DownloadManager {
             let Some((id, response)) = in_flight.next().await else {
                 break;
             };
-            let files = response.map_err(DownloadError::ClientError)?.files;
+            let response = response.map_err(DownloadError::ClientError)?;
+            if id == parent_id && response.partial {
+                partial = true;
+            }
+            let files = response.files;
             for file in &files {
                 if file.file_type == "FOLDER" && seen.insert(file.id.clone()) {
                     pending.push_back(file.id.clone());
@@ -4306,7 +4320,7 @@ impl DownloadManager {
         }
 
         debug!("Found {} total items on Put.io", all_files.len());
-        Ok(all_files)
+        Ok((all_files, partial))
     }
 
     /// Get overall progress

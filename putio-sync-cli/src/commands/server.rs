@@ -460,10 +460,12 @@ fn spawn_download_daemon(
             if config.provider.name != putio_sync_client::DEFAULT_PROVIDER {
                 return;
             }
-            let client = match putio_sync_core::provider::credentials(&config) {
-                Ok(credentials) => {
-                    Arc::new(putio_sync_client::registry::connect_putio(credentials))
-                }
+            let client = match putio_sync_core::provider::credentials(&config)
+                .map_err(|e| e.to_string())
+                .and_then(|c| {
+                    putio_sync_client::registry::connect_putio(c).map_err(|e| e.to_string())
+                }) {
+                Ok(client) => Arc::new(client),
                 Err(e) => {
                     warn!("Download daemon: {}, stopping", e);
                     return;
