@@ -119,6 +119,13 @@ pub async fn execute(
                 return 1;
             }
             let _ = writeln!(out, "{}", t!("Usage stats are now {0}. A running putio-sync picks this up after a restart, or turn it {1} in Settings.", if on { "on" } else { "off" }, if on { "off" } else { "on" }));
+            if std::env::var_os(stats::ENV_ANSWER).is_some_and(|v| !v.is_empty()) {
+                let _ = writeln!(
+                    out,
+                    "{}",
+                    t!("PUTIO_SYNC_USAGE_STATS is set and overrides this saved answer.")
+                );
+            }
             if on && stats::endpoint(&config.usage_stats).is_empty() {
                 let _ = writeln!(out, "{}", t!("No receiver is set up yet ([usage_stats] endpoint is empty), so nothing is sent."));
             }

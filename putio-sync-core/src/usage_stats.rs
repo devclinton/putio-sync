@@ -108,16 +108,19 @@ impl UsageStatsConfig {
 /// The answer: `PUTIO_SYNC_USAGE_STATS` (`1`/`0`) wins; an empty or unknown value counts as unset
 /// (an unknown one logs a warning once)
 pub fn answer(config: &UsageStatsConfig) -> Answer {
+    answer_with(config, std::env::var(ENV_ANSWER).ok().as_deref())
+}
+
+/// [`answer`] with the variable's value passed in
+pub fn answer_with(config: &UsageStatsConfig, env: Option<&str>) -> Answer {
     static WARNED: AtomicBool = AtomicBool::new(false);
-    if let Ok(value) = std::env::var(ENV_ANSWER) {
-        match value.trim() {
-            "1" => return Answer::Yes,
-            "0" => return Answer::No,
-            "" => {}
-            _ => {
-                if !WARNED.swap(true, Ordering::Relaxed) {
-                    tracing::warn!("{ENV_ANSWER} must be 1 or 0; ignoring it");
-                }
+    match env.map(str::trim) {
+        Some("1") => return Answer::Yes,
+        Some("0") => return Answer::No,
+        None | Some("") => {}
+        Some(_) => {
+            if !WARNED.swap(true, Ordering::Relaxed) {
+                tracing::warn!("{ENV_ANSWER} must be 1 or 0; ignoring it");
             }
         }
     }
@@ -657,19 +660,6 @@ mod tests {
         assert!(s.due(&on(), Some(at(500)), at(0)));
     }
 
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
-
-    fn with_env<R>(value: Option<&str>, f: impl FnOnce() -> R) -> R {
-        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        std::env::remove_var(ENV_ANSWER);
-        if let Some(v) = value {
-            std::env::set_var(ENV_ANSWER, v);
-        }
-        let out = f();
-        std::env::remove_var(ENV_ANSWER);
-        out
-    }
-
     #[test]
     fn env_answer_wins() {
         let yes = UsageStatsConfig {
@@ -677,14 +667,11 @@ mod tests {
             endpoint: None,
         };
         let none = UsageStatsConfig::default();
-        assert_eq!(with_env(Some("0"), || answer(&yes)), Answer::No);
-        assert_eq!(with_env(Some("1"), || answer(&none)), Answer::Yes);
-        assert_eq!(with_env(Some("maybe"), || answer(&yes)), Answer::Yes);
-        assert_eq!(
-            with_env(Some("maybe"), || answer(&none)),
-            Answer::Unanswered
-        );
-        assert_eq!(with_env(Some(""), || answer(&yes)), Answer::Yes);
-        assert_eq!(with_env(None, || answer(&none)), Answer::Unanswered);
+        assert_eq!(answer_with(&yes, Some("0")), Answer::No);
+        assert_eq!(answer_with(&none, Some("1")), Answer::Yes);
+        assert_eq!(answer_with(&yes, Some("maybe")), Answer::Yes);
+        assert_eq!(answer_with(&none, Some("maybe")), Answer::Unanswered);
+        assert_eq!(answer_with(&yes, Some("")), Answer::Yes);
+        assert_eq!(answer_with(&none, None), Answer::Unanswered);
     }
 }
