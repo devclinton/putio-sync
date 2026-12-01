@@ -18,6 +18,12 @@ export function reviewDefaults() {
   return { checked: true };
 }
 
+/** The answer setup saves: the box's state if a Review step showed it, else null (unanswered) */
+export function usageAnswerToSend(state) {
+  const box = state && state.usageAnswer;
+  return box && typeof box.checked === "boolean" ? box.checked : null;
+}
+
 /** The exact JSON that would be sent, in a closed <details>; `load` returns the payload */
 function sentDetails(h, load) {
   const pre = h("pre", { class: "usage-json", tabindex: "0", "aria-label": "Usage stats payload" });
