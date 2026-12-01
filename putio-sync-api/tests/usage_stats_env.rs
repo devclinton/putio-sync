@@ -46,14 +46,23 @@ async fn both_views_report_the_env_override() {
     assert_eq!(v["env_override"], true);
     assert_eq!(v["enabled"], false);
     let s = setup_get().await;
-    assert_eq!((s["env_override"].clone(), s["enabled"].clone()), (true.into(), false.into()));
+    assert_eq!(
+        (s["env_override"].clone(), s["enabled"].clone()),
+        (true.into(), false.into())
+    );
 
     std::env::set_var("PUTIO_SYNC_USAGE_STATS", "1");
-    assert_eq!(body_json(app.get("/usage-stats").await).await["enabled"], true);
+    assert_eq!(
+        body_json(app.get("/usage-stats").await).await["enabled"],
+        true
+    );
     assert_eq!(setup_get().await["enabled"], true);
 
     // An unknown value is ignored, so nothing is locked
     std::env::set_var("PUTIO_SYNC_USAGE_STATS", "maybe");
-    assert_eq!(body_json(app.get("/usage-stats").await).await["env_override"], false);
+    assert_eq!(
+        body_json(app.get("/usage-stats").await).await["env_override"],
+        false
+    );
     std::env::remove_var("PUTIO_SYNC_USAGE_STATS");
 }

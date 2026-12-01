@@ -273,7 +273,11 @@ async fn counts_are_cleared_once_when_not_recording_by_any_path() {
         line: 0,
         version: env!("CARGO_PKG_VERSION").into(),
     };
-    app.db().ui_usage().add("2099-01-01", &key, 1).await.unwrap();
+    app.db()
+        .ui_usage()
+        .add("2099-01-01", &key, 1)
+        .await
+        .unwrap();
     clear_when_not_recording(&app.state, &mut cleared).await;
     assert_eq!(counted(&app).await, 1);
 
