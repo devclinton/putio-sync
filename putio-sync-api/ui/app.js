@@ -71,6 +71,8 @@ let setupMode = false;
 let newsChecked = false;
 // The crash notice (feature 058) is checked once per page load the same way
 let crashChecked = false;
+// ...and so is the question about usage and error reports (feature 072), after the crash check
+let consentChecked = false;
 
 // DOM helper
 
@@ -227,6 +229,10 @@ function route() {
   if (!crashChecked) {
     crashChecked = true;
     import("./crash.js").then((m) => m.checkCrash()).then((ok) => (crashChecked = ok), () => (crashChecked = false));
+  }
+  if (!consentChecked) {
+    consentChecked = true;
+    import("./consent.js").then((m) => m.checkConsent()).then((ok) => (consentChecked = ok), () => (consentChecked = false));
   }
   if (!newsChecked) {
     newsChecked = true;

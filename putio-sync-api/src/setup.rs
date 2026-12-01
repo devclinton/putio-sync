@@ -327,6 +327,10 @@ pub fn setup_router(state: SetupState) -> Router {
         .route("/setup/arr/run", post(handlers::arr_run))
         .route("/setup/profile/detect", get(handlers::profile_detect))
         .route("/setup/profile", post(handlers::profile_set))
+        .route(
+            "/setup/usage-stats",
+            get(handlers::usage_stats_show).put(handlers::usage_stats_set),
+        )
         .route("/setup/dry-run", post(handlers::dry_run))
         .route("/setup/finish", post(handlers::finish))
         .route_layer(axum::middleware::from_fn_with_state(

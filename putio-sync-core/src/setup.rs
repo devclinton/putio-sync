@@ -457,6 +457,8 @@ pub struct SetupChoices {
     pub metrics: Option<bool>,
     /// Metrics listen address
     pub metrics_bind: Option<String>,
+    /// The answer to "help improve putio-sync" (feature 072); `None` leaves it unanswered
+    pub usage_stats: Option<bool>,
     /// API token to save (when setup created one)
     pub api_token: Option<String>,
     /// `[arr]` after the Radarr/Sonarr step
@@ -474,6 +476,7 @@ impl std::fmt::Debug for SetupChoices {
             .field("watch_dir", &self.watch_dir)
             .field("metrics", &self.metrics)
             .field("metrics_bind", &self.metrics_bind)
+            .field("usage_stats", &self.usage_stats)
             .field("api_token", &set(self.api_token.is_some()))
             .field("arr", &set(self.arr.is_some()))
             .finish()
@@ -559,6 +562,9 @@ impl SetupChoices {
         }
         if let Some(bind) = &self.metrics_bind {
             config.metrics.bind = crate::listen::BindList::from_env(bind);
+        }
+        if let Some(answer) = self.usage_stats {
+            config.usage_stats.enabled = Some(answer);
         }
         if let Some(token) = &self.api_token {
             config.api.auth_token = Some(token.clone());

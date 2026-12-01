@@ -10,6 +10,7 @@
 import { arrStatus } from "../api.js";
 import { docs, fill, h, toast } from "../app.js";
 import { guideFor } from "../guides.js";
+import { reviewDefaults, reviewLine } from "../consent.js";
 import { bytes } from "../format.js";
 import { LANGUAGES, choice, nativeName, setLanguage } from "../i18n.js";
 import { afterStartApps, codeFromHash, startAnswers } from "../profile.js";
@@ -762,6 +763,7 @@ function reviewStep() {
     ),
     h("p", { class: "muted", text: "Nothing is downloaded until you start. A dry run shows what the first sync would fetch." }),
     dryRunBox(),
+    reviewLine(state, async () => (await call("GET", "/setup/usage-stats")).payload, h),
     form(nav({ next: "Save and start syncing" }), finish),
   ];
 }
@@ -769,6 +771,9 @@ function reviewStep() {
 async function finish(err) {
   let res;
   try {
+    // The Review box answers the question; it starts ticked (feature 072)
+    const usage = state.usageAnswer || reviewDefaults();
+    await call("PUT", "/setup/usage-stats", { enabled: usage.checked });
     res = await call("POST", "/setup/finish");
   } catch (e) {
     if (e.body && e.body.missing) {

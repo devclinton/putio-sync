@@ -4,6 +4,7 @@
 
 import { get, post, put } from "./api.js";
 import { h, toast, toastError } from "./app.js";
+import { CONSENT_TEXT } from "./consent.js";
 
 /** Fill `card` (a section element) with the usage stats controls */
 export async function fillUsageStats(card, alive = () => true) {
@@ -14,8 +15,10 @@ export async function fillUsageStats(card, alive = () => true) {
   const show = (v) => {
     box.checked = v.enabled;
     pre.textContent = JSON.stringify(v.payload, null, 2);
-    status.textContent = !v.enabled
-      ? "Off: nothing is sent."
+    status.textContent = v.answer === "unanswered"
+      ? "Not answered yet: nothing is recorded or sent."
+      : !v.enabled
+      ? "Off: nothing is recorded or sent."
       : !v.endpoint_set
         ? "On, but no receiver is set up yet, so nothing is sent."
         : v.last_sent
@@ -45,9 +48,10 @@ export async function fillUsageStats(card, alive = () => true) {
   }
   if (!alive()) return;
   card.replaceChildren(
-    h("h2", { text: "Usage stats" }),
-    h("p", { class: "muted", text: "Off by default. Turn it on to help show which features are used: a random id, version, install kind, OS, which features are on and rough size buckets. Never names, paths, hosts, Put.io data or tokens." }),
-    h("label", { class: "field check", for: "set-usage-stats-enabled" }, box, h("span", { text: "Send anonymous usage stats once a day" })),
+    h("h2", { text: "Usage and error reports" }),
+    h("p", { class: "muted", text: "Off until you say yes. The summary has a random id, version, install kind, OS, which features are on, rough size buckets, and counts of pages, features and UI errors. Never names, paths, hosts, Put.io data or tokens." }),
+    h("label", { class: "field check", for: "set-usage-stats-enabled" }, box, h("span", { text: "Help improve putio-sync" })),
+    h("p", { class: "muted", text: CONSENT_TEXT }),
     status,
     h("h3", { text: "This is exactly what would be sent" }),
     pre,
