@@ -163,6 +163,11 @@ pub struct Telemetry {
     pub(crate) update_available: IntGauge,
     pub(crate) update_attempts: IntCounterVec,
     pub(crate) update_verify_failures: IntCounterVec,
+    // Feature 072
+    pub(crate) ui_page_views: IntCounterVec,
+    pub(crate) ui_settings_saved: IntCounterVec,
+    pub(crate) ui_features_used: IntCounterVec,
+    pub(crate) ui_errors: IntCounterVec,
     // Feature 022
     pub(crate) dlna_up: IntGauge,
     pub(crate) dlna_streams_active: IntGaugeVec,
@@ -759,6 +764,38 @@ impl Telemetry {
                 &["stage"],
             )
             .unwrap(),
+            ui_page_views: IntCounterVec::new(
+                opts(
+                    "ui_page_views_total",
+                    "Web UI pages opened, by page. Counted only when usage stats are on.",
+                ),
+                &["page"],
+            )
+            .unwrap(),
+            ui_settings_saved: IntCounterVec::new(
+                opts(
+                    "ui_settings_saved_total",
+                    "Settings sections saved in the web UI, by section.",
+                ),
+                &["section"],
+            )
+            .unwrap(),
+            ui_features_used: IntCounterVec::new(
+                opts(
+                    "ui_features_used_total",
+                    "Web UI features used, by feature.",
+                ),
+                &["feature"],
+            )
+            .unwrap(),
+            ui_errors: IntCounterVec::new(
+                opts(
+                    "ui_errors_total",
+                    "Web UI errors, by kind and the shipped script they came from.",
+                ),
+                &["kind", "file"],
+            )
+            .unwrap(),
             dlna_up: IntGauge::with_opts(opts(
                 "dlna_up",
                 "1 while the DLNA media server is running.",
@@ -1055,6 +1092,10 @@ impl Telemetry {
             Box::new(self.update_available.clone()),
             Box::new(self.update_attempts.clone()),
             Box::new(self.update_verify_failures.clone()),
+            Box::new(self.ui_page_views.clone()),
+            Box::new(self.ui_settings_saved.clone()),
+            Box::new(self.ui_features_used.clone()),
+            Box::new(self.ui_errors.clone()),
             Box::new(self.dlna_up.clone()),
             Box::new(self.dlna_streams_active.clone()),
             Box::new(self.dlna_bytes_sent.clone()),
@@ -1160,6 +1201,7 @@ impl Telemetry {
         for stage in update::VERIFY_STAGES {
             self.update_verify_failures.with_label_values(&[stage]);
         }
+        self.zero_init_ui();
         for root_kind in dlna::ROOT_KINDS {
             self.dlna_streams_active.with_label_values(&[root_kind]);
             self.dlna_bytes_sent.with_label_values(&[root_kind]);
