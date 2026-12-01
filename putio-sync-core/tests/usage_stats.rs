@@ -462,8 +462,10 @@ fn payload_has_no_message() {
         .errors
         .iter()
         .all(|(k, _)| k.name == "other" || k.name == "SyntaxError"));
-    let mut i = Inputs::default();
-    i.ui = counts;
+    let i = Inputs {
+        ui: counts,
+        ..Default::default()
+    };
     let json = serde_json::to_string(&stats::payload(&Config::default(), &i, "id")).unwrap();
     assert!(!json.contains(secret), "{json}");
     assert!(!json.contains("/home"), "{json}");

@@ -89,7 +89,6 @@ pub async fn inputs(state: &AppState) -> Inputs {
     }
     .to_string();
     let (mut downloads_7d, mut library_bytes) = (0, 0);
-    let mut ui = putio_sync_core::usage_stats::UiCounts::default();
     if let Some(db) = &state.database {
         let since = (Utc::now() - chrono::Duration::days(7))
             .format("%Y-%m-%d %H:%M:%S")
@@ -100,8 +99,11 @@ pub async fn inputs(state: &AppState) -> Inputs {
             .await
             .map_or(0, |(n, _, _)| n.max(0) as u64);
         library_bytes = repo.library_bytes().await.map_or(0, |b| b.max(0) as u64);
-        ui = ui_counts(&db).await;
     }
+    let ui = match &state.database {
+        Some(db) => ui_counts(db).await,
+        None => Default::default(),
+    };
     let dir = putio_sync_core::crash::dir_for(state.config_path.as_deref().map(|p| p.as_path()));
     let crash_reports = tokio::task::spawn_blocking(move || {
         dir.is_some_and(|d| !putio_sync_core::crash::list(&d).is_empty())

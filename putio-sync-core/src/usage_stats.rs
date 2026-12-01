@@ -742,14 +742,14 @@ pub async fn send_now(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn env_override_is_only_one_or_zero() {
         assert!(env_override_with(Some("1")) && env_override_with(Some(" 0 ")));
         assert!(!env_override_with(None) && !env_override_with(Some("")));
         assert!(!env_override_with(Some("maybe")));
     }
-
-    use super::*;
 
     #[test]
     fn files_per_day_edges() {
