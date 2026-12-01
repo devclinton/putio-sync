@@ -7,7 +7,7 @@
 
 use anyhow::{Context, Result};
 use notify::{Event, EventKind, RecursiveMode, Watcher};
-use putio_sync_client::{error_chain, PutioApiClient, Transfer};
+use putio_sync_client::{error_chain, NewTransfer, Provider, Transfer};
 use putio_sync_db::models::{Origin, TransferOrigin};
 use putio_sync_db::{
     CheckState, Database, Held, NewCheck, NewHeld, NewReport, PendingCheck, ReportKind,
@@ -211,7 +211,7 @@ impl TorrentWatchCore {
     pub async fn scan_directories(
         &self,
         directories: &[PathBuf],
-        client: &PutioApiClient,
+        client: &dyn Provider,
         parent_id: Option<i64>,
         archive_dir: Option<&PathBuf>,
         delete_after_upload: bool,
@@ -371,10 +371,13 @@ impl TorrentWatchCore {
     pub async fn process_torrent_file(
         &self,
         path: &Path,
-        client: &PutioApiClient,
+        client: &dyn Provider,
         parent_id: Option<i64>,
         database: Option<&Database>,
     ) -> Result<ProcessOutcome> {
+        // A provider without folders saves nowhere in particular: the folder set for
+        // the watch does not apply
+        let parent_id = parent_id.filter(|_| client.capabilities().save_into_folder);
         // A kept file the database already has, unchanged since: skip the read and hash
         let signature = file_signature(path).await;
         if let Some(signature) = signature {
@@ -522,7 +525,9 @@ impl TorrentWatchCore {
                 Ok(magnet_content) => {
                     let magnet_link = magnet_content.trim();
                     if magnet_link.starts_with("magnet:") {
-                        client.add_transfer_url(magnet_link, parent_id, None).await
+                        client
+                            .add_transfer(NewTransfer::link(magnet_link, parent_id.map(Into::into)))
+                            .await
                     } else {
                         return Ok(ProcessOutcome::Invalid(
                             "magnet file content doesn't start with 'magnet:'".to_string(),
@@ -537,8 +542,7 @@ impl TorrentWatchCore {
                 }
             }
         } else {
-            // Upload torrent file
-            client.add_transfer_file(path, parent_id, None).await
+            add_torrent_file(client, path, parent_id).await
         };
 
         match transfer_result {
@@ -722,7 +726,7 @@ impl TorrentWatchCore {
     async fn precheck_file(
         &self,
         path: &Path,
-        client: &PutioApiClient,
+        client: &dyn Provider,
         parent_id: Option<i64>,
         database: Option<&Database>,
     ) -> Result<Option<FileCheck>> {
@@ -989,7 +993,7 @@ impl TorrentWatchCore {
 
     /// The Put.io path of an upload folder, as 009 rules name folders. The root, and an
     /// unset `parent_id` (the account's default folder), are `""`.
-    async fn folder_path(&self, client: &PutioApiClient, parent_id: Option<i64>) -> Result<String> {
+    async fn folder_path(&self, client: &dyn Provider, parent_id: Option<i64>) -> Result<String> {
         let Some(id) = parent_id.filter(|id| *id > 0) else {
             return Ok(String::new());
         };
@@ -1008,10 +1012,9 @@ impl TorrentWatchCore {
                 break;
             }
             let entry = client
-                .get_file_details(current)
+                .file(current.into())
                 .await
-                .context("read the upload folder on Put.io")?
-                .file;
+                .context("read the upload folder on Put.io")?;
             names.push(entry.name);
             next = entry.parent_id.and_then(|parent| parent.number());
         }
@@ -1026,7 +1029,7 @@ impl TorrentWatchCore {
 
     /// Check the watch magnets that reached Put.io unchecked, once their transfer
     /// finished (042 US4). Runs before the scan; the sync holds their files until then.
-    async fn check_pending_on_putio(&self, client: &PutioApiClient, db: &Database) {
+    async fn check_pending_on_putio(&self, client: &dyn Provider, db: &Database) {
         let Some(precheck) = &self.precheck else {
             return;
         };
@@ -1053,11 +1056,7 @@ impl TorrentWatchCore {
             .list_transfers()
             .await
         {
-            Ok(listing) => listing
-                .transfers
-                .into_iter()
-                .map(|t| (t.id.clone(), t))
-                .collect(),
+            Ok(listing) => listing.into_iter().map(|t| (t.id.clone(), t)).collect(),
             Err(e) => {
                 warn!(error = %error_chain(&e), "Failed to list Put.io transfers for release checks");
                 return;
@@ -1099,7 +1098,7 @@ impl TorrentWatchCore {
     async fn check_transfer(
         &self,
         precheck: &Prechecker,
-        client: &PutioApiClient,
+        client: &dyn Provider,
         db: &Database,
         check: &PendingCheck,
         transfer: &Transfer,
@@ -1334,6 +1333,30 @@ impl Default for TorrentWatchCore {
 }
 
 /// Wait for Ctrl+C, or SIGTERM on Unix
+/// Add the `.torrent` at `path` as a transfer. Put.io takes the file as an upload, sent
+/// the way it always was; another provider is given its bytes (feature 071).
+async fn add_torrent_file(
+    client: &dyn Provider,
+    path: &Path,
+    parent_id: Option<i64>,
+) -> putio_sync_client::ClientResult<Transfer> {
+    if let Some(putio) = client.as_putio() {
+        return putio.add_transfer_file(path, parent_id, None).await;
+    }
+    let bytes = tokio::fs::read(path).await?;
+    let filename = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "upload.torrent".to_string());
+    client
+        .add_transfer(NewTransfer::torrent(
+            &filename,
+            bytes,
+            parent_id.map(Into::into),
+        ))
+        .await
+}
+
 async fn shutdown_signal() {
     #[cfg(unix)]
     {
@@ -1675,7 +1698,7 @@ impl TorrentWatcher {
     /// and processes any new .torrent/.magnet files found.
     pub async fn scan_once(
         &self,
-        client: &PutioApiClient,
+        client: &dyn Provider,
         delete_after_upload: bool,
         database: Option<&Database>,
     ) -> Result<WatchStats> {
@@ -1702,7 +1725,7 @@ impl TorrentWatcher {
     ///
     /// Watches directories for new .torrent/.magnet files and automatically uploads them.
     /// Runs until interrupted with Ctrl+C.
-    pub async fn run_daemon(&self, client: &PutioApiClient) -> Result<()> {
+    pub async fn run_daemon(&self, client: &dyn Provider) -> Result<()> {
         // Read initial config for logging
         let initial_config = self
             .config
@@ -1792,7 +1815,7 @@ impl TorrentWatcher {
     async fn process_events(
         &self,
         rx: &Receiver<notify::Result<Event>>,
-        client: &PutioApiClient,
+        client: &dyn Provider,
     ) -> Result<()> {
         // Process all available events (non-blocking)
         while let Ok(result) = rx.try_recv() {
@@ -1811,7 +1834,7 @@ impl TorrentWatcher {
     }
 
     /// Handle a filesystem event
-    async fn handle_event(&self, event: Event, client: &PutioApiClient) -> Result<()> {
+    async fn handle_event(&self, event: Event, client: &dyn Provider) -> Result<()> {
         debug!("Filesystem event: {:?}", event.kind);
 
         // Only process Create and Modify events
@@ -1832,7 +1855,7 @@ impl TorrentWatcher {
     }
 
     /// Process existing .torrent and .magnet files in watch directories
-    async fn process_existing_files(&self, client: &PutioApiClient) -> Result<()> {
+    async fn process_existing_files(&self, client: &dyn Provider) -> Result<()> {
         // Snapshot config for consistency during initial scan
         let config = self
             .config
@@ -1861,7 +1884,7 @@ impl TorrentWatcher {
     }
 
     /// Process a single .torrent or .magnet file
-    async fn process_file(&self, path: &Path, client: &PutioApiClient) -> Result<()> {
+    async fn process_file(&self, path: &Path, client: &dyn Provider) -> Result<()> {
         // Snapshot config for parent_id
         let config = self
             .config

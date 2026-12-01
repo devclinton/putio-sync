@@ -61,6 +61,7 @@ pub const CAPABILITIES: Capabilities = Capabilities {
     clean_transfers: false,
     transfer_callback: false,
     upload: false,
+    torrent_file: true,
     authenticated_downloads: false,
     lasting_links: false,
 };

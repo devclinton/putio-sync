@@ -61,9 +61,9 @@ How a result is added depends on what the indexer gave:
 | A download link on your search server | putio-sync fetches it from your server. If the server redirects to a magnet link, that is added; otherwise the `.torrent` file is uploaded. |
 | A download link on another host | Nothing: it is not fetched, and the result has no Add button. |
 
-With **Real-Debrid** (experimental) magnet links and info hashes work. A `.torrent` file
-cannot be uploaded and there are no folders, so a link result that does not redirect to a
-magnet link is refused with a message that says so.
+With **Real-Debrid** (experimental) all three work: a magnet link, an info hash, and a
+`.torrent` file fetched from your search server. There are no folders, so the folder
+choice is off.
 
 ### What goes where
 

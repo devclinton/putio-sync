@@ -157,7 +157,7 @@ pub(crate) fn not_for_this_provider(provider: &dyn Provider, id: CheckId) -> boo
     use CheckId::*;
     let feature = match id {
         EmptyFolders | Duplicates | OrphanedTorrents | Library => Some(Feature::Folders),
-        StuckWatchFiles => Some(Feature::Upload),
+        StuckWatchFiles => Some(Feature::TorrentFile),
         // Written against Put.io's account, transfer list and file walk
         Auth | Storage | Transfers | DeadQueueRows | Reachability | RateLimit | ClockSkew => None,
         _ => return false,

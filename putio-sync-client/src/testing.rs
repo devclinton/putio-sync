@@ -34,6 +34,7 @@ pub const FAKE_CAPABILITIES: Capabilities = Capabilities {
     clean_transfers: false,
     transfer_callback: false,
     upload: false,
+    torrent_file: false,
     authenticated_downloads: false,
     lasting_links: false,
 };

@@ -8,7 +8,7 @@ use crate::models::transfers::{
 use crate::models::{ListResponse, SuccessResponse};
 use base64::Engine;
 use putio_sync_client::RemoteId;
-use putio_sync_client::{putio_for, Feature, NewTransfer, Provider, PutioApiClient, ReaddError};
+use putio_sync_client::{Feature, NewTransfer, Provider, PutioApiClient, ReaddError};
 use putio_sync_core::stall::StallTracker;
 use std::time::SystemTime;
 
@@ -69,7 +69,7 @@ pub async fn add_transfer(
         putio_sync_client::require(client, Feature::SaveIntoFolder)?;
     }
     if request.url.is_none() && request.file_data.is_some() {
-        putio_for(client, Feature::Upload)?;
+        putio_sync_client::require(client, Feature::TorrentFile)?;
     }
     // Add transfer based on what's provided
     let transfer = if let Some(url) = request.url {
@@ -83,6 +83,14 @@ pub async fn add_transfer(
             .decode(&file_data)
             .map_err(|e| ApiError::BadRequest(format!("Invalid base64 file data: {}", e)))?;
 
+        // A provider that is not Put.io takes the bytes as they are
+        let Some(putio) = client.as_putio() else {
+            let transfer = client
+                .add_transfer(NewTransfer::torrent("upload.torrent", file_bytes, None))
+                .await?;
+            return Ok(crate::models::transfers::TransferResponse::from(transfer));
+        };
+
         // Write to temporary file
         let temp_dir = std::env::temp_dir();
         let temp_file_path = temp_dir.join(format!("upload_{}.torrent", uuid::Uuid::new_v4()));
@@ -92,8 +100,8 @@ pub async fn add_transfer(
             ApiError::InternalError("Failed to store the uploaded file".to_string())
         })?;
 
-        // Upload the file; only Put.io takes one this way
-        let result = putio_for(client, Feature::Upload)?
+        // Put.io takes the file as an upload
+        let result = putio
             .add_transfer_file(
                 &temp_file_path,
                 Some(super::putio_id(&request.parent_id)?),

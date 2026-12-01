@@ -388,7 +388,7 @@ async fn add(
         },
         Source::Torrent(bytes) => {
             // Asked here so the refusal names the feature, before anything is written
-            putio_sync_client::putio_for(&*state.client, Feature::Upload)?;
+            putio_sync_client::require(&*state.client, Feature::TorrentFile)?;
             AddTransferRequest {
                 url: None,
                 file_data: Some(base64::engine::general_purpose::STANDARD.encode(bytes)),

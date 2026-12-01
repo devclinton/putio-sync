@@ -114,8 +114,8 @@ pub async fn execute_daemon(
         }
     };
 
-    // Determine watch directories; none on a provider that takes no .torrent upload
-    let watch_dirs = if !capabilities.upload {
+    // Determine watch directories; none on a provider that takes no .torrent file
+    let watch_dirs = if !capabilities.torrent_file {
         Vec::new()
     } else if watch_paths.is_empty() {
         config.watch.paths.clone()
@@ -602,7 +602,7 @@ pub(crate) fn jobs_off(
 ) -> Vec<(&'static str, putio_sync_client::Feature)> {
     use putio_sync_client::Feature;
     [
-        ("watch folders", Feature::Upload),
+        ("watch folders", Feature::TorrentFile),
         ("empty-folder cleanup", Feature::Folders),
         ("media server cloud folder", Feature::Folders),
         ("MP4 conversion", Feature::Mp4Conversion),
@@ -693,7 +693,7 @@ mod tests {
         assert_eq!(none.len(), 6);
         let only_search = Capabilities {
             search: true,
-            upload: true,
+            torrent_file: true,
             ..Capabilities::default()
         };
         let off = jobs_off(&only_search);

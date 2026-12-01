@@ -87,15 +87,25 @@ fn it_says_what_it_cannot_do() {
     let info = crate::provider_info(NAME).expect("registered");
     assert_eq!(info.label, "Real-Debrid");
     assert_eq!(info.capabilities, CAPABILITIES);
-    // None of the optional features, links that run out, no token on a download
-    assert_eq!(CAPABILITIES, Capabilities::default());
+    // A .torrent file and nothing else of the optional features; links that run out, no
+    // token on a download
+    assert_eq!(
+        CAPABILITIES,
+        Capabilities {
+            torrent_file: true,
+            ..Capabilities::default()
+        }
+    );
     let provider = crate::connect(NAME, crate::Credentials::Token("t".into())).unwrap();
     assert_eq!(provider.name(), "real-debrid");
     assert!(provider.as_putio().is_none());
     for feature in crate::Feature::ALL {
-        assert!(crate::require(&*provider, feature)
-            .unwrap_err()
-            .is_not_available());
+        let asked = crate::require(&*provider, feature);
+        if feature == crate::Feature::TorrentFile {
+            asked.unwrap();
+        } else {
+            assert!(asked.unwrap_err().is_not_available());
+        }
     }
     let refused = crate::connect(
         NAME,

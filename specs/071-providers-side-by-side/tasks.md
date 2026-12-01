@@ -30,9 +30,9 @@ the docs page brought up to date.
 
 ## Step 3: `.torrent` adds and watch folders
 
-- [ ] T030 `torrent_file` capability and gates
-- [ ] T031 The watcher on `&dyn Provider`
-- [ ] T032 Tests; Put.io's upload request pinned
+- [x] T030 `torrent_file` capability and gates
+- [x] T031 The watcher on `&dyn Provider`
+- [x] T032 Tests; Put.io's upload request pinned
 
 ## Step 4: several providers
 

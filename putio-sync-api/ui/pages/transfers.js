@@ -91,7 +91,7 @@ export function mount(el, { query } = {}) {
     if (els !== mounted) return;
     provider = p;
     gate(p, "clean_transfers", ...clears);
-    gate(p, "upload", els.file);
+    gate(p, "torrent_file", els.file);
     if (!gate(p, "retry_transfer", els.retry)) ((shown = null), render(current));
   });
   timer = poll(load, REFRESH_MS);

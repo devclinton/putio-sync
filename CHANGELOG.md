@@ -23,8 +23,13 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   putio-sync holds no indexers: only that server's address and key, which is masked
   everywhere and sent to that server only. Download links are fetched from that server
   alone and never shown. `putio-sync search <words>` lists results (`--json`), and the
-  doctor has a Release search check. With Real-Debrid, magnet links work; `.torrent`
-  upload and folders do not. See the Release search page of the docs.
+  doctor has a Release search check. With Real-Debrid, magnet links and `.torrent`
+  files work; folders do not. See the Release search page of the docs.
+- `.torrent` files and watch folders work with Real-Debrid (071, step 3; experimental,
+  tested against a stand-in server only): a `.torrent` added in the web UI, through the
+  API or from a release search, and `.torrent` and `.magnet` files dropped in a watch
+  folder. The Put.io folder set for a watch is not used there. `GET /status` has a new
+  capability, `torrent_file`. Put.io installs see no change.
 - Radarr and Sonarr work with Real-Debrid (071, step 2; experimental, tested against a
   stand-in server only). Real-Debrid has no folders, so a category is no longer made
   there: it decides the folder on disk, `<download directory>/<category>/<name>`, as with

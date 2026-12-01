@@ -456,23 +456,28 @@ impl PutioDaemon {
         }
 
         // Spawn watch task if file watcher is configured
-        // The watcher uploads through Put.io's client; without it the task is not started
-        let watch_task =
-            if self.file_watcher.is_some() && self.putio.is_some() && self.database.is_some() {
-                // Clone Arc (cheap) - watcher remains accessible for API hot reload
-                let watcher = self.file_watcher.clone().unwrap();
-                let client = self.putio.clone().unwrap();
-                let database = self.database.clone().unwrap();
-                let config = self.config.clone();
-                let wake = self.reconfigured.subscribe();
+        // The watcher adds .torrent files; on a provider that takes none the task is not
+        // started
+        let takes_torrents = self
+            .client
+            .as_ref()
+            .is_some_and(|client| client.capabilities().torrent_file);
+        let watch_task = if self.file_watcher.is_some() && takes_torrents && self.database.is_some()
+        {
+            // Clone Arc (cheap) - watcher remains accessible for API hot reload
+            let watcher = self.file_watcher.clone().unwrap();
+            let client = self.client.clone().unwrap();
+            let database = self.database.clone().unwrap();
+            let config = self.config.clone();
+            let wake = self.reconfigured.subscribe();
 
-                Some(tokio::spawn(async move {
-                    Self::run_watch_loop(watcher, client, database, config, wake).await;
-                }))
-            } else {
-                info!("File watcher not configured, skipping watch task");
-                None
-            };
+            Some(tokio::spawn(async move {
+                Self::run_watch_loop(watcher, client, database, config, wake).await;
+            }))
+        } else {
+            info!("File watcher not configured, skipping watch task");
+            None
+        };
 
         // Spawn download tasks if in local mode (not API mode)
         let (sync_task, download_task, pipeline_task) = match &self.download_mode {
@@ -767,7 +772,7 @@ impl PutioDaemon {
     /// Start/Stop endpoints all reach it without a restart.
     async fn run_watch_loop(
         watcher: Arc<TorrentWatcher>,
-        client: Arc<PutioApiClient>,
+        client: Arc<dyn Provider>,
         database: Arc<Database>,
         config: Arc<RwLock<DaemonConfig>>,
         wake: watch::Receiver<u64>,
@@ -776,7 +781,7 @@ impl PutioDaemon {
             let (watcher, client, database) = (watcher.clone(), client.clone(), database.clone());
             async move {
                 match watcher
-                    .scan_once(&client, delete_after_upload, Some(&database))
+                    .scan_once(&*client, delete_after_upload, Some(&database))
                     .await
                 {
                     Ok(stats) => {
@@ -2108,7 +2113,7 @@ mod tests {
         daemon.initialize().await.unwrap();
         let watcher = daemon.get_file_watcher().expect("a watcher");
         let client = daemon.get_putio().unwrap();
-        let stats = watcher.scan_once(&client, false, None).await.unwrap();
+        let stats = watcher.scan_once(&*client, false, None).await.unwrap();
         assert_eq!(stats.files_found, 0);
         assert_eq!(stats.files_failed, 0);
 

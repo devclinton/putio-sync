@@ -29,8 +29,11 @@ section, run `putio-sync login` again and restart.
 
 ## What works
 
-- Adding a torrent by magnet link, from the web UI or the API. Every file of a torrent
-  putio-sync added is chosen for download on Real-Debrid.
+- Adding a torrent by magnet link or from a `.torrent` file, from the web UI or the API.
+  Every file of a torrent putio-sync added is chosen for download on Real-Debrid.
+- Watch folders: a `.torrent` or `.magnet` file dropped in a watch folder is added to
+  Real-Debrid. The Put.io folder set for the watch (`parent_folder_id`) is not used,
+  because Real-Debrid has no folders.
 - Waiting for Real-Debrid to finish, then downloading each file to your download
   directory, with the usual queue, workers, retries, speed limits and history.
 - Deleting the torrent from Real-Debrid after its files are downloaded, where your
@@ -39,7 +42,7 @@ section, run `putio-sync login` again and restart.
 - Cancelling a torrent that has not finished.
 - `putio-sync status` and `GET /status`, which name the provider and what it can do.
 - `putio-sync daemon`, the command a NAS or a container runs. The jobs Real-Debrid has
-  no use for (watch folders, empty-folder cleanup, MP4 conversion, organising, Put.io's
+  no use for (empty-folder cleanup, MP4 conversion, organising, Put.io's
   subtitle lookup, the media server's cloud folder) are not started, and the log says so
   once each at startup. A new `[auth] token` in the config file is used from the next
   request, without a restart.
@@ -63,7 +66,6 @@ a command says it is not available):
 - Put.io's subtitle lookup and MP4 conversion
 - Searching files by name
 - Retrying a failed transfer, and clearing finished transfers from the list
-- Uploading a `.torrent` file, and with it the watch folder. Use magnet links
 - Disk space numbers: Real-Debrid has no storage quota, so used and free space show as 0
 
 Also not there yet:

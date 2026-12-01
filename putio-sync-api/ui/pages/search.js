@@ -179,7 +179,7 @@ function row(r) {
       { class: "actions-cell" },
       why
         ? null
-        : h("button", { type: "button", class: "btn btn-small btn-primary", "data-key": `add-${r.id}`, disabled: done, title: addHint(r.via, has(provider, "upload")), "aria-label": done ? `Added ${r.title}` : `Add ${r.title}`, onclick: (ev) => onAdd(ev.currentTarget, r) }, done ? "Added" : "Add"),
+        : h("button", { type: "button", class: "btn btn-small btn-primary", "data-key": `add-${r.id}`, disabled: done, title: addHint(r.via, has(provider, "torrent_file")), "aria-label": done ? `Added ${r.title}` : `Add ${r.title}`, onclick: (ev) => onAdd(ev.currentTarget, r) }, done ? "Added" : "Add"),
     ),
   );
 }

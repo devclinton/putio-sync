@@ -65,7 +65,7 @@ async fn calls_only_putio_can_answer_are_refused_with_501() {
             Method::POST,
             "/putio/transfers",
             Some(json!({ "file_data": "ZDg6YW5ub3VuY2U=" })),
-            "uploading",
+            ".torrent",
         ),
         // The stand-in can search, but the search here is written against Put.io
         (Method::GET, "/putio/files/search?q=film", None, "search"),
@@ -76,7 +76,7 @@ async fn calls_only_putio_can_answer_are_refused_with_501() {
             Some(json!({ "dry_run": true })),
             "folders",
         ),
-        (Method::POST, "/local/watcher/scan", None, "uploading"),
+        (Method::POST, "/local/watcher/scan", None, ".torrent"),
     ];
     for (method, path, body, feature) in cases {
         let error = refused(&app, method.clone(), path, body).await;
@@ -109,7 +109,7 @@ async fn status_names_the_provider_and_what_it_can_do() {
     let provider = &status["provider"];
     assert_eq!(provider["name"], "fake");
     let capabilities = provider["capabilities"].as_object().unwrap();
-    assert_eq!(capabilities.len(), 12);
+    assert_eq!(capabilities.len(), 13);
     for (name, on) in capabilities {
         assert_eq!(on.as_bool().unwrap(), name == "search", "{name}");
     }
@@ -120,7 +120,7 @@ async fn status_names_the_provider_and_what_it_can_do() {
     assert_eq!(provider["name"], "putio");
     assert_eq!(provider["label"], "Put.io");
     let capabilities = provider["capabilities"].as_object().unwrap();
-    assert_eq!(capabilities.len(), 12);
+    assert_eq!(capabilities.len(), 13);
     assert!(capabilities.values().all(|on| on == true));
 }
 

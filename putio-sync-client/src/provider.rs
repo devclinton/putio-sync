@@ -277,6 +277,9 @@ pub struct Capabilities {
     pub transfer_callback: bool,
     /// A file can be uploaded to the account
     pub upload: bool,
+    /// A transfer can be added from a `.torrent` file, which is also what a watch
+    /// folder needs
+    pub torrent_file: bool,
     /// A download link is fetched with the account's credentials on the request
     pub authenticated_downloads: bool,
     /// A download link stays good for as long as the file does and costs no call to
@@ -298,6 +301,7 @@ impl Capabilities {
         clean_transfers: true,
         transfer_callback: true,
         upload: true,
+        torrent_file: true,
         authenticated_downloads: true,
         lasting_links: true,
     };
@@ -423,11 +427,13 @@ pub enum Feature {
     TransferCallback,
     /// Uploading a file to the account
     Upload,
+    /// Adding a transfer from a `.torrent` file
+    TorrentFile,
 }
 
 impl Feature {
     /// Every feature, in the order of the [`Capabilities`] fields
-    pub const ALL: [Feature; 10] = [
+    pub const ALL: [Feature; 11] = [
         Feature::Folders,
         Feature::MoveRename,
         Feature::SaveIntoFolder,
@@ -438,6 +444,7 @@ impl Feature {
         Feature::CleanTransfers,
         Feature::TransferCallback,
         Feature::Upload,
+        Feature::TorrentFile,
     ];
 
     /// The name of the [`Capabilities`] field, which is also the key in the API
@@ -453,6 +460,7 @@ impl Feature {
             Feature::CleanTransfers => "clean_transfers",
             Feature::TransferCallback => "transfer_callback",
             Feature::Upload => "upload",
+            Feature::TorrentFile => "torrent_file",
         }
     }
 
@@ -469,6 +477,7 @@ impl Feature {
             Feature::CleanTransfers => "Clearing finished transfers",
             Feature::TransferCallback => "Transfer callbacks",
             Feature::Upload => "Uploading a file",
+            Feature::TorrentFile => "Adding a .torrent file",
         }
     }
 }
@@ -487,6 +496,7 @@ impl Capabilities {
             Feature::CleanTransfers => self.clean_transfers,
             Feature::TransferCallback => self.transfer_callback,
             Feature::Upload => self.upload,
+            Feature::TorrentFile => self.torrent_file,
         }
     }
 
