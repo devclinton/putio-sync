@@ -1,0 +1,187 @@
+//! The one-shot commands on the provider interface with `--provider` (feature 071, step
+//! 8). Real-Debrid is a mock server (`PUTIO_SYNC_REAL_DEBRID_URL`); nothing here has met
+//! a real account.
+
+use assert_cmd::Command;
+use mockito::{Matcher, Server, ServerGuard};
+use predicates::prelude::*;
+
+const TOKEN: &str = "rd-cli-token-5c1e";
+const NOT_AVAILABLE: &str = "not available with the provider in use (Real-Debrid)";
+
+fn cli(server: &ServerGuard) -> Command {
+    let mut cmd = Command::cargo_bin("putio-sync").unwrap();
+    cmd.env_remove("PUTIO_SYNC_CONFIG")
+        .env_remove("PUTIO_SYNC_PUTIO_TOKEN")
+        .env("PUTIO_SYNC_REAL_DEBRID_URL", server.url())
+        .env("PUTIO_SYNC_LANG", "en");
+    cmd
+}
+
+/// A config with Real-Debrid as the only provider
+fn config(dir: &tempfile::TempDir) -> std::path::PathBuf {
+    let path = dir.path().join("config.toml");
+    let log = dir.path().join("logs").join("putio-sync.log");
+    std::fs::write(
+        &path,
+        format!(
+            "[logging]\nfile = \"{}\"\n\n[provider]\nname = \"real-debrid\"\n\n[auth]\nauth_method = \"Token\"\ntoken = \"{TOKEN}\"\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    path
+}
+
+fn listed(id: &str, name: &str, status: &str) -> String {
+    format!(
+        r#"{{"id":"{id}","filename":"{name}","hash":"h","bytes":30,"host":"real-debrid.com","split":2000,"progress":100,"status":"{status}","added":"2026-01-02T03:04:05.000Z","links":["https://real-debrid.com/d/{id}0"],"ended":"2026-01-02T04:00:00.000Z","speed":7,"seeders":3}}"#
+    )
+}
+
+async fn get(server: &mut ServerGuard, path: &str, body: String) -> mockito::Mock {
+    server
+        .mock("GET", path)
+        .match_query(Matcher::Any)
+        .match_header("authorization", format!("Bearer {TOKEN}").as_str())
+        .with_header("content-type", "application/json")
+        .with_body(body)
+        .create_async()
+        .await
+}
+
+/// Run `args` in a thread of its own: the mock server lives on the test's runtime
+async fn run(cmd: Command, args: &[&str]) -> assert_cmd::assert::Assert {
+    let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    tokio::task::spawn_blocking(move || {
+        let mut cmd = cmd;
+        cmd.args(&args).assert()
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn transfers_are_listed_from_real_debrid_with_no_provider_field_for_one_provider() {
+    let mut server = Server::new_async().await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = config(&dir);
+    get(
+        &mut server,
+        "/torrents",
+        format!("[{}]", listed("ABC", "Film.2020.mkv", "downloading")),
+    )
+    .await;
+
+    let mut cmd = cli(&server);
+    cmd.arg("--config").arg(&path);
+    let out = run(cmd, &["transfers", "list", "-o", "json"])
+        .await
+        .success();
+    let stdout = String::from_utf8_lossy(&out.get_output().stdout).to_string();
+    assert!(stdout.contains("rd:ABC"), "{stdout}");
+    assert!(stdout.contains("Film.2020.mkv"), "{stdout}");
+    assert!(!stdout.contains("\"provider\""), "{stdout}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_transfer_is_cancelled_on_real_debrid_by_its_id() {
+    let mut server = Server::new_async().await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = config(&dir);
+    // Real-Debrid is asked first whether the torrent is still downloading
+    let one = listed("ABC", "Film.2020.mkv", "downloading");
+    get(
+        &mut server,
+        "/torrents/info/ABC",
+        format!(
+            r#"{},"original_filename":"Film.2020.mkv","files":[{{"id":1,"path":"/Film.2020.mkv","bytes":30,"selected":1}}]}}"#,
+            one.trim_end_matches('}')
+        ),
+    )
+    .await;
+    let deleted = server
+        .mock("DELETE", "/torrents/delete/ABC")
+        .match_header("authorization", format!("Bearer {TOKEN}").as_str())
+        .with_status(204)
+        .create_async()
+        .await;
+
+    let mut cmd = cli(&server);
+    cmd.arg("--config").arg(&path);
+    run(cmd, &["transfers", "cancel", "rd:ABC", "--yes"])
+        .await
+        .success()
+        .stdout(predicate::str::contains("Successfully cancelled 1"));
+    deleted.assert_async().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn free_space_says_real_debrid_has_no_quota_and_what_it_has() {
+    let mut server = Server::new_async().await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = config(&dir);
+    get(
+        &mut server,
+        "/user",
+        r#"{"id":7,"username":"ada","email":"a@b.c","type":"premium","premium":172800}"#.into(),
+    )
+    .await;
+    get(
+        &mut server,
+        "/torrents/activeCount",
+        r#"{"nb":3,"limit":25}"#.into(),
+    )
+    .await;
+
+    let mut cmd = cli(&server);
+    cmd.arg("--config").arg(&path);
+    run(cmd, &["files", "free-space", "--dry-run"])
+        .await
+        .success()
+        .stdout(predicate::str::contains("Real-Debrid has no storage quota"))
+        .stdout(predicate::str::contains("Active torrents: 3 of 25"))
+        .stdout(predicate::str::contains("Premium days left: 2"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_still_putio_only_is_refused_before_anything_is_asked() {
+    let server = Server::new_async().await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = config(&dir);
+    for args in [
+        &["transfers", "retry", "5"][..],
+        &["files", "clean-empty", "--dry-run"][..],
+        &["files", "list", "Movies"][..],
+    ] {
+        let mut cmd = cli(&server);
+        cmd.arg("--config").arg(&path);
+        run(cmd, args)
+            .await
+            .failure()
+            .stderr(predicate::str::contains(NOT_AVAILABLE));
+    }
+    // No request reached the mock: nothing was mocked, and an unmatched request is a 501
+    // the commands above would have reported instead
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_provider_that_is_not_in_use_or_unknown_is_refused() {
+    let server = Server::new_async().await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = config(&dir);
+
+    let mut cmd = cli(&server);
+    cmd.arg("--config").arg(&path);
+    run(cmd, &["transfers", "list", "--provider", "putio"])
+        .await
+        .failure()
+        .stderr(predicate::str::contains("not a provider in use"));
+
+    let mut cmd = cli(&server);
+    cmd.arg("--config").arg(&path);
+    run(cmd, &["files", "list", "--provider", "nowhere"])
+        .await
+        .failure()
+        .stderr(predicate::str::contains("nowhere"));
+}

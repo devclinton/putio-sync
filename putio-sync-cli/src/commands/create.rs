@@ -1,8 +1,7 @@
 //! Create command implementation
 
 use anyhow::{Context, Result};
-use putio_sync_client::PutioApiClient;
-use putio_sync_core::config::{AuthMethod, Config};
+use putio_sync_client::{Feature, NewTransfer, Provider, RemoteId, Transfer};
 use putio_sync_core::t;
 use putio_sync_file_manager::TorrentWatcher;
 use std::path::PathBuf;
@@ -10,13 +9,15 @@ use tracing::{debug, info};
 
 /// Execute create command
 ///
-/// Adds torrents to Put.io from magnet links or .torrent files
+/// Adds torrents from magnet links or .torrent files to the provider `--provider` names,
+/// or to the default one (feature 071)
 pub async fn execute_create(
     sources: Vec<String>,
     watch: Vec<PathBuf>,
     parent_id: Option<i64>,
     daemon: bool,
     interval: u64,
+    provider: Option<String>,
     config_path: Option<PathBuf>,
 ) -> Result<()> {
     info!("Starting create command");
@@ -26,67 +27,41 @@ pub async fn execute_create(
         anyhow::bail!("No sources or watch directories specified. Provide torrent files, magnet links, or watch directories.");
     }
 
-    // Load configuration
-    let config = load_config(config_path)?;
-    // Adding from a file or a watch folder uploads the way Put.io takes it
-    crate::commands::putio_only(&config.provider, &[])?;
-
-    // Create API client
-    let auth_config = config.auth.ok_or_else(|| {
-        anyhow::anyhow!("No authentication configured. Please run 'putio-sync login' first.")
-    })?;
-
-    let client = match auth_config.auth_method {
-        AuthMethod::Token => {
-            let token = auth_config
-                .token
-                .ok_or_else(crate::commands::missing_token)?;
-            PutioApiClient::new(token)
-        }
-        AuthMethod::AppPassword => {
-            let username = auth_config
-                .username
-                .ok_or_else(crate::commands::missing_username)?;
-            let password = auth_config
-                .password
-                .ok_or_else(crate::commands::missing_password)?;
-            PutioApiClient::with_credentials(username, password)
-        }
+    let (config, path) = super::config_and_path(config_path)?;
+    // Saving into a folder needs a provider with folders
+    let needs: &[Feature] = if parent_id.is_some_and(|id| id != 0) {
+        &[Feature::Folders]
+    } else {
+        &[]
     };
+    let all = super::provider_for(&config, Some(&path), provider.as_deref(), needs)?;
+    let parent = parent_id.map(RemoteId::from);
+    let client = putio_sync_client::choose(&*all, None, parent.as_ref())?;
+    let several = all.members().is_some();
 
     // Process source files/links if provided
     if !sources.is_empty() {
-        add_sources(&client, &sources, parent_id).await?;
+        add_sources(client, several, &sources, parent_id).await?;
     }
 
     // Handle watch mode
     if !watch.is_empty() {
         if daemon {
             info!("Starting daemon mode with watch directories: {:?}", watch);
-            watch_daemon(&client, &watch, parent_id, interval).await?;
+            watch_daemon(client, &watch, parent_id, interval).await?;
         } else {
             info!("Processing watch directories once: {:?}", watch);
-            process_watch_directories(&client, &watch, parent_id).await?;
+            process_watch_directories(client, several, &watch, parent_id).await?;
         }
     }
 
     Ok(())
 }
 
-/// Load configuration from file or use default
-fn load_config(config_path: Option<PathBuf>) -> Result<Config> {
-    let path = config_path.unwrap_or_else(|| {
-        Config::default_path().expect("Failed to determine default config path")
-    });
-
-    Config::load(&path)
-        .or_else(|_| Ok::<Config, anyhow::Error>(Config::default()))
-        .context("Failed to load configuration")
-}
-
-/// Add sources (torrent files or magnet links) to Put.io
+/// Add sources (torrent files or magnet links)
 async fn add_sources(
-    client: &PutioApiClient,
+    client: &dyn Provider,
+    several: bool,
     sources: &[String],
     parent_id: Option<i64>,
 ) -> Result<()> {
@@ -97,9 +72,9 @@ async fn add_sources(
 
         // Detect if source is a file or magnet link
         if is_magnet_link(source) {
-            add_magnet_link(client, source, parent_id).await?;
+            add_magnet_link(client, several, source, parent_id).await?;
         } else if is_torrent_file(source) {
-            add_torrent_file(client, source, parent_id).await?;
+            add_torrent_file(client, several, source, parent_id).await?;
         } else {
             anyhow::bail!(
                 "Invalid source: '{}'. Must be a magnet link (magnet:?...) or .torrent file",
@@ -122,9 +97,10 @@ fn is_torrent_file(s: &str) -> bool {
     path.exists() && path.extension().and_then(|e| e.to_str()) == Some("torrent")
 }
 
-/// Add a magnet link to Put.io
+/// Add a magnet link
 async fn add_magnet_link(
-    client: &PutioApiClient,
+    client: &dyn Provider,
+    several: bool,
     magnet: &str,
     parent_id: Option<i64>,
 ) -> Result<()> {
@@ -132,33 +108,17 @@ async fn add_magnet_link(
     debug!("Magnet: {}", magnet);
 
     let transfer = client
-        .add_transfer_url(magnet, parent_id, None)
+        .add_transfer(NewTransfer::link(magnet, parent_id.map(RemoteId::from)))
         .await
         .context("Failed to add magnet link")?;
-
-    println!(
-        "{}",
-        t!(
-            "✓ Transfer added: {0} (ID: {1})",
-            transfer.name,
-            transfer.id
-        )
-    );
-    println!("  {}", t!("Status: {0}", transfer.status));
-    println!(
-        "  {}",
-        t!("Size: {0}", format_bytes(transfer.size.unwrap_or(0)))
-    );
-    if let Some(parent) = parent_id {
-        println!("  {}", t!("Parent folder: {0}", parent));
-    }
-
+    print_added(client, several, &transfer, parent_id);
     Ok(())
 }
 
-/// Add a .torrent file to Put.io
+/// Add a .torrent file
 async fn add_torrent_file(
-    client: &PutioApiClient,
+    client: &dyn Provider,
+    several: bool,
     file_path: &str,
     parent_id: Option<i64>,
 ) -> Result<()> {
@@ -175,11 +135,26 @@ async fn add_torrent_file(
         anyhow::bail!("Invalid file extension. Expected .torrent file");
     }
 
+    let bytes =
+        std::fs::read(path).with_context(|| format!("Failed to read {}", path.display()))?;
+    let filename = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file.torrent".into());
     let transfer = client
-        .add_transfer_file(path, parent_id, None)
+        .add_transfer(NewTransfer::torrent(
+            &filename,
+            bytes,
+            parent_id.map(RemoteId::from),
+        ))
         .await
         .context("Failed to upload .torrent file")?;
+    print_added(client, several, &transfer, parent_id);
+    Ok(())
+}
 
+/// What was added, and where; the provider is named when several are in use
+fn print_added(client: &dyn Provider, several: bool, transfer: &Transfer, parent_id: Option<i64>) {
     println!(
         "{}",
         t!(
@@ -188,6 +163,9 @@ async fn add_torrent_file(
             transfer.id
         )
     );
+    if several {
+        println!("  {}", t!("Provider: {0}", client.name()));
+    }
     println!("  {}", t!("Status: {0}", transfer.status));
     println!(
         "  {}",
@@ -196,13 +174,12 @@ async fn add_torrent_file(
     if let Some(parent) = parent_id {
         println!("  {}", t!("Parent folder: {0}", parent));
     }
-
-    Ok(())
 }
 
 /// Process watch directories once
 async fn process_watch_directories(
-    client: &PutioApiClient,
+    client: &dyn Provider,
+    several: bool,
     watch_dirs: &[PathBuf],
     parent_id: Option<i64>,
 ) -> Result<()> {
@@ -243,7 +220,7 @@ async fn process_watch_directories(
             );
 
             for file in torrent_files {
-                add_torrent_file(client, &file.to_string_lossy(), parent_id).await?;
+                add_torrent_file(client, several, &file.to_string_lossy(), parent_id).await?;
             }
         }
     }
@@ -253,7 +230,7 @@ async fn process_watch_directories(
 
 /// Watch directories in daemon mode
 async fn watch_daemon(
-    client: &PutioApiClient,
+    client: &dyn Provider,
     watch_dirs: &[PathBuf],
     parent_id: Option<i64>,
     interval: u64,

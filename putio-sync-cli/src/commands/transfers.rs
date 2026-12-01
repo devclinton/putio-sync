@@ -1,8 +1,7 @@
 //! Transfers command implementation
 
 use anyhow::{Context, Result};
-use putio_sync_client::PutioApiClient;
-use putio_sync_core::config::{AuthMethod, Config};
+use putio_sync_client::RemoteId;
 use putio_sync_core::t;
 use serde::Serialize;
 use std::path::PathBuf;
@@ -12,6 +11,9 @@ use tracing::info;
 #[derive(Debug, Serialize)]
 struct TransferDisplay {
     id: putio_sync_client::RemoteId,
+    /// The provider that holds it, only when several are in use (feature 071)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provider: Option<&'static str>,
     name: String,
     status: String,
     size: Option<i64>,
@@ -21,24 +23,27 @@ struct TransferDisplay {
     error_message: Option<String>,
 }
 
-/// Execute transfers list subcommand
-pub async fn execute_list(output_format: String, config_path: Option<PathBuf>) -> Result<()> {
+/// Execute transfers list subcommand: every provider's transfers, or the one
+/// `--provider` names
+pub async fn execute_list(
+    output_format: String,
+    provider: Option<String>,
+    config_path: Option<PathBuf>,
+) -> Result<()> {
     info!("Starting transfers list command");
 
-    let config = load_config(config_path)?;
-    crate::commands::putio_only(&config.provider, &[])?;
-    let client = create_api_client(&config)?;
+    let (config, path) = super::config_and_path(config_path)?;
+    let client = super::provider_for(&config, Some(&path), provider.as_deref(), &[])?;
 
-    // Get transfers from API
     let response = client
         .list_transfers()
         .await
-        .context("Failed to list transfers from Put.io")?;
+        .context("Failed to list transfers")?;
 
     let transfers: Vec<TransferDisplay> = response
-        .transfers
         .into_iter()
         .map(|t| TransferDisplay {
+            provider: super::owner_name(&*client, &t.id),
             id: t.id,
             name: t.name,
             status: t.status,
@@ -59,10 +64,11 @@ pub async fn execute_list(output_format: String, config_path: Option<PathBuf>) -
     Ok(())
 }
 
-/// Execute transfers cancel subcommand
+/// Execute transfers cancel subcommand; each id goes to the provider that holds it
 pub async fn execute_cancel(
-    transfer_ids: Vec<i64>,
+    transfer_ids: Vec<RemoteId>,
     yes: bool,
+    provider: Option<String>,
     config_path: Option<PathBuf>,
 ) -> Result<()> {
     info!("Starting transfers cancel command");
@@ -71,9 +77,8 @@ pub async fn execute_cancel(
         anyhow::bail!("Must specify at least one transfer ID to cancel");
     }
 
-    let config = load_config(config_path)?;
-    crate::commands::putio_only(&config.provider, &[])?;
-    let client = create_api_client(&config)?;
+    let (config, path) = super::config_and_path(config_path)?;
+    let client = super::provider_for(&config, Some(&path), provider.as_deref(), &[])?;
 
     // Confirm deletion unless --yes flag is provided
     if !yes {
@@ -90,30 +95,32 @@ pub async fn execute_cancel(
         }
     }
 
-    // Cancel transfers
+    let count = transfer_ids.len();
     client
-        .cancel_transfers(transfer_ids.clone())
+        .cancel_transfers(transfer_ids)
         .await
         .context("Failed to cancel transfers")?;
 
-    println!(
-        "{}",
-        t!("Successfully cancelled {0} transfer(s)", transfer_ids.len())
-    );
+    println!("{}", t!("Successfully cancelled {0} transfer(s)", count));
 
     Ok(())
 }
 
-/// Execute transfers retry subcommand
-pub async fn execute_retry(transfer_id: i64, config_path: Option<PathBuf>) -> Result<()> {
+/// Execute transfers retry subcommand (Put.io's; Real-Debrid has no retry yet)
+pub async fn execute_retry(
+    transfer_id: i64,
+    provider: Option<String>,
+    config_path: Option<PathBuf>,
+) -> Result<()> {
     info!("Starting transfers retry command");
 
-    let config = load_config(config_path)?;
-    crate::commands::putio_only(
-        &config.provider,
+    let (config, path) = super::config_and_path(config_path)?;
+    let client = super::putio_for(
+        &config,
+        Some(&path),
+        provider.as_deref(),
         &[putio_sync_client::Feature::RetryTransfer],
     )?;
-    let client = create_api_client(&config)?;
 
     // Retry transfer
     client
@@ -126,44 +133,6 @@ pub async fn execute_retry(transfer_id: i64, config_path: Option<PathBuf>) -> Re
     Ok(())
 }
 
-/// Load configuration from file or use default
-fn load_config(config_path: Option<PathBuf>) -> Result<Config> {
-    let path = config_path.unwrap_or_else(|| {
-        Config::default_path().expect("Failed to determine default config path")
-    });
-
-    Config::load(&path)
-        .or_else(|_| Ok::<Config, anyhow::Error>(Config::default()))
-        .context("Failed to load configuration")
-}
-
-/// Create API client from configuration
-fn create_api_client(config: &Config) -> Result<PutioApiClient> {
-    let auth_config = config.auth.clone().ok_or_else(|| {
-        anyhow::anyhow!("No authentication configured. Run 'putio-sync login' first.")
-    })?;
-
-    let client = match auth_config.auth_method {
-        AuthMethod::Token => {
-            let token = auth_config
-                .token
-                .ok_or_else(crate::commands::missing_token)?;
-            PutioApiClient::new(token)
-        }
-        AuthMethod::AppPassword => {
-            let username = auth_config
-                .username
-                .ok_or_else(crate::commands::missing_username)?;
-            let password = auth_config
-                .password
-                .ok_or_else(crate::commands::missing_password)?;
-            PutioApiClient::with_credentials(username, password)
-        }
-    };
-
-    Ok(client)
-}
-
 /// Display transfers in table format
 fn display_table(transfers: &[TransferDisplay]) -> Result<()> {
     if transfers.is_empty() {
@@ -173,10 +142,18 @@ fn display_table(transfers: &[TransferDisplay]) -> Result<()> {
 
     println!("\n{}", t!("Active Transfers"));
     println!("{}", "═".repeat(120));
-    println!(
-        "{:<8} {:<10} {:<50} {:>12} {:>8} {:>12} {:>8}",
-        "ID", "Status", "Name", "Size", "Progress", "Speed", "ETA"
-    );
+    let several = transfers.iter().any(|t| t.provider.is_some());
+    if several {
+        println!(
+            "{:<12} {:<12} {:<10} {:<50} {:>12} {:>8} {:>12} {:>8}",
+            "ID", "Provider", "Status", "Name", "Size", "Progress", "Speed", "ETA"
+        );
+    } else {
+        println!(
+            "{:<8} {:<10} {:<50} {:>12} {:>8} {:>12} {:>8}",
+            "ID", "Status", "Name", "Size", "Progress", "Speed", "ETA"
+        );
+    }
     println!("{}", "─".repeat(120));
 
     for transfer in transfers {
@@ -203,6 +180,20 @@ fn display_table(transfers: &[TransferDisplay]) -> Result<()> {
             .map(|p| format!("{}%", p))
             .unwrap_or_else(|| "N/A".to_string());
 
+        if let Some(provider) = transfer.provider {
+            println!(
+                "{:<12} {:<12} {:<10} {:<50} {:>12} {:>7} {:>12} {:>8}",
+                transfer.id.to_string(),
+                provider,
+                status_display,
+                name,
+                format_bytes(transfer.size.unwrap_or(0)),
+                percent_display,
+                format_speed(transfer.down_speed.unwrap_or(0) as f64),
+                eta
+            );
+            continue;
+        }
         println!(
             "{:<8} {:<10} {:<50} {:>12} {:>7} {:>12} {:>8}",
             transfer.id,

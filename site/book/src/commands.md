@@ -16,6 +16,26 @@ the install's default one is added beside it (`--provider putio` works the same 
 Real-Debrid is the default): see
 [Real-Debrid](real-debrid.md#putio-and-real-debrid-together).
 
+### Choosing the provider
+
+`files list`, `download`, `files delete`, `transfers` (`list`, `add`, `cancel`),
+`queue add` and `files free-space` work with Put.io and with Real-Debrid, and take
+`--provider putio` or `--provider real-debrid` to use one of them when both are in use.
+
+- With no `--provider`, a list shows what every provider in use holds; `transfers list`
+  adds a Provider column (a `provider` field in JSON) when there are several. An id you
+  pass is sent to
+  the provider that holds it: Real-Debrid ids start with `rd:`, such as `rd:ABC123`.
+- `transfers add` sends a new transfer to the default provider unless `--provider` names
+  another.
+- A command or option a provider cannot do stops before anything is sent: `transfers
+  retry`, `files clean-empty`, a folder path for `files list`, and `--parent-id` are Put.io's
+  only for now.
+- `files free-space` on Real-Debrid says it has no storage quota and shows the torrents
+  running and the premium days left instead, because there is nothing to free.
+- `queue add --all` on Real-Debrid's top level skips the torrents, which list as folders.
+  Pass their ids instead.
+
 ### `files list`
 
 List files and folders on Put.io. (The old top-level `list`, `delete` and `create` still

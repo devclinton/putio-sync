@@ -5,7 +5,7 @@
 //! Links are never printed (a Prowlarr link carries the server's API key); `--json` says
 //! how a result would be added instead.
 
-use super::clean_empty::load_config;
+use super::clean_empty::{load_config, resolve_path};
 use crate::output::{format_bytes, pad, pad_left};
 use anyhow::{anyhow, Result};
 use putio_sync_core::t;
@@ -36,7 +36,7 @@ pub async fn execute_search(
     json: bool,
     config_path: Option<PathBuf>,
 ) -> Result<()> {
-    let mut config = load_config(config_path)?;
+    let mut config = load_config(&resolve_path(config_path)?)?;
     if let Some(limit) = limit {
         config.search.limit = limit.clamp(1, putio_sync_core::search::MAX_LIMIT);
     }

@@ -189,8 +189,8 @@ Also not there yet:
   `putio-sync login`, or the setup wizard in the browser.
 - The setup wizard sets up one provider, the one the config names. A second provider is
   added with `putio-sync login --provider`.
-- The one-shot commands that talk to Put.io (`list`, `download`, `delete`, `transfers`,
-  `create`, `queue add`, `free-space`, `clean-empty`).
+- `transfers retry` and `files clean-empty`. The other one-shot commands work with
+  Real-Debrid: see [Choosing the provider](commands.md#choosing-the-provider).
 - Files that Real-Debrid already held before putio-sync added them are downloaded only if
   you chose their files on Real-Debrid yourself. putio-sync does not choose files for a
   torrent it did not add.

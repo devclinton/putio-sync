@@ -62,7 +62,7 @@ the docs page brought up to date.
 
 ## Step 8: one-shot commands
 
-- [ ] T080 `list`, `download`, `delete`, `transfers`, `create`, `queue add`, `free-space`
+- [x] T080 `list`, `download`, `delete`, `transfers`, `create`, `queue add`, `free-space`
 
 ## Step 9: retry, search, existing torrents
 

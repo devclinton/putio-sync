@@ -14,6 +14,15 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Added
 
+- The one-shot commands work with Real-Debrid (071, step 8; experimental, tested against
+  a stand-in server only): `files list`, `download`, `files delete`, `transfers list`,
+  `transfers add`, `transfers cancel`, `queue add` and `files free-space` take
+  `--provider putio|real-debrid`. With no `--provider` they list what every provider in
+  use holds (`transfers list` adds a Provider column when there are several) and send an id to the
+  provider that holds it; Real-Debrid ids start with `rd:`. `files free-space` on
+  Real-Debrid says it has no storage quota and shows the torrents running and the premium
+  days left. `transfers retry`, `files clean-empty` and folder paths stay Put.io's. A
+  Put.io-only install sees the new option and nothing else changes.
 - Release search (068): a search box that finds releases through your own Prowlarr or
   Jackett (the Torznab API) and adds a result in one click. Set the feed address and API
   key under **Settings › Integrations › Release search** or `[search]` in the config
