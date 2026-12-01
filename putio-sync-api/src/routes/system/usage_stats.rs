@@ -142,6 +142,16 @@ async fn set(
         Ok(())
     })
     .await?;
+    if !settings.enabled {
+        // Answering no deletes what was counted (feature 072)
+        if let Some(db) = &state.database {
+            db.ui_usage()
+                .clear()
+                .await
+                .map_err(|e| ApiError::Internal(e.to_string()))?;
+        }
+        putio_sync_telemetry::global().reset_ui();
+    }
     let message = super::settings::saved_message(
         "Usage stats",
         &changed,

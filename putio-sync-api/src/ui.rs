@@ -348,6 +348,16 @@ fn etag(bytes: &[u8]) -> HeaderValue {
         .expect("hex digits are a valid header value")
 }
 
+/// Every script the UI ships, as `/assets/` paths (`provider.js`, `settings/form.js`), without
+/// the translation files. `errors.js` reports its own file in this form.
+pub fn js_asset_names() -> Vec<&'static str> {
+    ASSETS
+        .iter()
+        .map(|(name, _, _)| *name)
+        .filter(|name| name.ends_with(".js"))
+        .collect()
+}
+
 /// ETags of `INDEX` and then each of `ASSETS`, computed once on first use
 fn etags() -> &'static [HeaderValue] {
     static ETAGS: OnceLock<Vec<HeaderValue>> = OnceLock::new();
