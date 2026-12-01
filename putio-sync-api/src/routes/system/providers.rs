@@ -134,7 +134,12 @@ async fn usage(
 ) -> Result<Json<Usage>, ApiError> {
     let provider = named(&*state.client, &name)
         .map_err(|_| ApiError::NotFound(format!("{name} is not a provider in use")))?;
-    Ok(Json(provider.usage().await?))
+    // The provider not answering is not this server's fault
+    let usage = provider
+        .usage()
+        .await
+        .map_err(|e| ApiError::BadGateway(format!("{} did not answer: {e}", provider.name())))?;
+    Ok(Json(usage))
 }
 
 fn label_of(name: &str) -> Result<&'static str, ApiError> {
@@ -250,10 +255,16 @@ async fn sign_out(
     Path(name): Path<String>,
 ) -> Result<Json<Changed>, ApiError> {
     let label = label_of(&name)?;
-    if state.config.read().await.provider.name == name {
-        return Err(ApiError::BadRequest(format!(
-            "{label} is the default provider; make another one the default first"
-        )));
+    {
+        let config = state.config.read().await;
+        if config.provider.name == name {
+            return Err(ApiError::BadRequest(format!(
+                "{label} is the default provider; make another one the default first"
+            )));
+        }
+        if !config.providers.contains_key(&name) {
+            return Err(ApiError::NotFound(format!("{label} is not signed in")));
+        }
     }
     save(&state, |config| {
         if let Some(section) = config.providers.get_mut(&name) {
@@ -298,7 +309,7 @@ async fn set_default(
     let Json(request) = request.map_err(|r| ApiError::BadRequest(r.body_text()))?;
     let name = request.default;
     let label = label_of(&name)?;
-    let (old, old_token, new_token) = {
+    {
         let config = state.config.read().await;
         if config.provider.name == name {
             return Ok(changed(
@@ -308,36 +319,48 @@ async fn set_default(
             )
             .await);
         }
-        let new_token = config
+        config
             .providers
             .get(&name)
             .and_then(|s| trimmed(s.token.as_deref()))
-            .map(str::to_string)
             .ok_or_else(|| ApiError::BadRequest(format!("Sign in to {label} first")))?;
-        let old_token = config
+        config
             .auth
             .as_ref()
             .and_then(|a| trimmed(a.token.as_deref()))
-            .map(str::to_string)
             .ok_or_else(|| {
                 ApiError::BadRequest(
                     "The default provider signs in without a token; change the default in the config file"
                         .into(),
                 )
             })?;
-        (config.provider.name.clone(), old_token, new_token)
-    };
+    }
+    // The tokens are read from the config being changed (the file, then memory), so a
+    // token renewed since the checks above is the one moved
     save(&state, |config| {
-        config.provider.name = name.clone();
-        let section = config.providers.entry(old.clone()).or_default();
+        let tokens = (
+            config
+                .auth
+                .as_ref()
+                .and_then(|a| trimmed(a.token.as_deref()))
+                .map(str::to_string),
+            config
+                .providers
+                .get(&name)
+                .and_then(|s| trimmed(s.token.as_deref()))
+                .map(str::to_string),
+        );
+        let (Some(old_token), Some(new_token)) = tokens else {
+            return;
+        };
+        let old = std::mem::replace(&mut config.provider.name, name.clone());
+        let section = config.providers.entry(old).or_default();
         section.enabled = true;
-        section.token = Some(old_token.clone());
+        section.token = Some(old_token);
         if let Some(section) = config.providers.get_mut(&name) {
             section.token = None;
         }
-        config.auth = Some(putio_sync_core::config::AuthConfig::with_token(
-            new_token.clone(),
-        ));
+        config.auth = Some(putio_sync_core::config::AuthConfig::with_token(new_token));
     })
     .await?;
     Ok(changed(

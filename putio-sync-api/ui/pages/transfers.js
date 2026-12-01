@@ -12,7 +12,7 @@ import { confirm, copyText, empty, h, poll, refill, toast } from "../app.js";
 import { bytes, duration, percent, speed, utc } from "../format.js";
 import { listControls } from "../listctl.js";
 import { chooseButton, pickFromList } from "../pick_dialog.js";
-import { gate, has, loadProviders, onProvider, providerLabel, providerOf, several } from "../provider.js";
+import { NOT_AVAILABLE, gate, has, loadProviders, onProvider, providerLabel, providerOf, several } from "../provider.js";
 import { selection } from "../select.js";
 
 const REFRESH_MS = 5000;
@@ -97,15 +97,23 @@ export function mount(el, { query } = {}) {
     providers = all;
     const p = all[0] || null;
     provider = p;
-    gate(p, "clean_transfers", ...clears);
     // With several providers, what each row can do is decided by the provider it is on
     const any = (feature) => all.some((x) => has(x, feature));
+    if (!any("clean_transfers")) gate(p, "clean_transfers", ...clears);
     if (!any("torrent_file")) gate(p, "torrent_file", els.file);
     if (!any("retry_transfer")) gate(p, "retry_transfer", els.retry);
     if (several(all)) {
       els.to.replaceChildren(...all.map((x, i) => h("option", { value: x.name, text: i === 0 ? `${x.label} (default)` : x.label })));
       els.only.replaceChildren(h("option", { value: "", text: "All providers" }), ...all.map((x) => h("option", { value: x.name, text: x.label })));
       els.to.hidden = false;
+      // A .torrent file can be sent only to a provider that takes one
+      const fileFits = () => {
+        const fits = has(all.find((x) => x.name === els.to.value) || p, "torrent_file");
+        els.file.disabled = !fits;
+        els.file.title = fits ? "" : NOT_AVAILABLE;
+      };
+      els.to.addEventListener("change", fileFits);
+      fileFits();
       els.only.hidden = false;
     }
     // Drawn again with each row's provider, once the list has been drawn at all

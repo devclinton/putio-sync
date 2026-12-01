@@ -49,6 +49,7 @@ Arguments:
   [PATH]                    Remote folder path or ID [default: root]
 
 Options:
+  --provider <NAME>         Use one provider: putio or real-debrid (see Choosing the provider)
   -i, --id <ID>             List a folder by ID instead of path
   -r, --recursive           List files recursively
   -l, --long                Long format (size, date, etc.)
@@ -73,6 +74,7 @@ Arguments:
   [FILES]...                Specific file IDs to download
 
 Options:
+  --provider <NAME>         Use one provider: putio or real-debrid (see Choosing the provider)
   -a, --all                 Download all files
   -f, --filter <PATTERN>    Filter by name pattern, as in folder rules (e.g., "*.mkv,*.mp4")
   -d, --dir <PATH>          Download directory [default: from config]
@@ -119,6 +121,7 @@ Arguments:
   [FILES]...                Specific file IDs to delete
 
 Options:
+  --provider <NAME>         Use one provider: putio or real-debrid (see Choosing the provider)
   -a, --all                 Delete all files
   -f, --filter <PATTERN>    Filter files with glob pattern
   -r, --recursive           Delete folders recursively
@@ -171,6 +174,7 @@ files are safe to delete.
 putio-sync files free-space [OPTIONS]
 
 Options:
+  --provider <NAME>         Use one provider: putio or real-debrid (see Choosing the provider)
   --dry-run                 List the files that would be deleted; delete nothing
   -y, --yes                 Skip the confirmation prompt
 ```
@@ -259,6 +263,7 @@ Arguments:
   [SOURCES]...              Torrent files or magnet links to add
 
 Options:
+  --provider <NAME>         Use one provider: putio or real-debrid (see Choosing the provider)
   -w, --watch <PATHS>...    Watch directories for .torrent and .magnet files
   --parent-id <ID>          Parent folder ID for downloads [default: 0]
   -d, --daemon              Run in daemon mode (continuous watching)

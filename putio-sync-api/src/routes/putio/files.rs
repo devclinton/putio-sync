@@ -83,10 +83,15 @@ async fn search(
         if let putio_sync_client::ClientError::NotAvailable { .. } = e {
             return ApiError::from(e);
         }
-        let label = putio_sync_client::provider_info(client.name())
-            .map(|info| info.label)
-            .unwrap_or("The provider");
-        tracing::warn!(error = %e, provider = client.name(), "file search failed");
+        // With several providers every one failed (one alone is left out), so no one
+        // provider is named
+        let label = match client.members() {
+            Some(_) => "File",
+            None => putio_sync_client::provider_info(client.name())
+                .map(|info| info.label)
+                .unwrap_or("The provider's"),
+        };
+        tracing::warn!(error = %e, "file search failed");
         ApiError::BadGateway(format!("{label} search failed")).with_details(e.to_string())
     })?;
     tracing::debug!(hits = found.len(), "file search");

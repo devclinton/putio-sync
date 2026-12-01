@@ -145,7 +145,8 @@ async fn putio_sign_in(state: &SetupState) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// POST /setup/putio/link: ask Put.io for a device-link code
+/// POST /setup/putio/link: ask the provider being set up (Put.io or Real-Debrid) for a
+/// device-link code
 pub async fn link_start(State(state): State<SetupState>) -> Result<Json<Value>, ApiError> {
     // Real-Debrid's device sign-in answers the same shape (feature 071); the route
     // keeps its name

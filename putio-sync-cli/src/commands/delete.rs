@@ -35,7 +35,7 @@ pub async fn execute_delete(
         None => Config::default_path()?,
     };
     let config = load_config(&path)?;
-    let client = super::provider_for(&config, Some(&path), provider.as_deref(), &[])?;
+    let client = super::provider_for(&config, Some(&path), provider.as_deref(), &[]).await?;
 
     // Validate arguments
     if !all && files.is_empty() {

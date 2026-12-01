@@ -101,15 +101,20 @@ existing = "ignore"   # or "download"
 ```
 
 - `"ignore"` lists and downloads only the torrents putio-sync added. This is the default
-  when Real-Debrid runs beside Put.io.
+  when Real-Debrid runs beside Put.io, and adding Real-Debrid beside another provider
+  (`login --provider real-debrid`, a token pasted under **Settings › Providers**, or a
+  code) writes it into the section, so signing out of Put.io later does not switch it to
+  `"download"`. Startup logs the setting in effect and where it came from.
 - `"download"` lists and downloads every torrent of the account. This is the default when
   Real-Debrid is the only provider. With delete after download on, those torrents are
   deleted from Real-Debrid once downloaded, as Put.io files are.
 
 putio-sync keeps the torrents it added, and which of their files are already downloaded,
 in its database, so a restart loses neither. A torrent you add on Real-Debrid yourself
-counts as putio-sync's once you ask putio-sync to add the same one. The commands that do
-not open the database (all one-shot commands except `download`) show every torrent.
+counts as putio-sync's once you ask putio-sync to add the same one. The one-shot commands
+read the same database as the daemon. If the database cannot be opened or read, `"ignore"`
+shows none of the account's torrents (the list fails rather than looking empty) instead
+of every one; a record that could not be written is written again on the next list.
 
 ## With both providers
 
@@ -117,12 +122,10 @@ not open the database (all one-shot commands except `download`) show every torre
   provider that holds it, with that provider's token and nobody else's.
 - A provider that cannot be reached is skipped with a warning, and the other carries on.
   Its transfers show as they were when it last answered.
-- What you can do to a file or a transfer is decided by the provider that holds it:
-  clearing finished transfers works for Put.io's and answers `501` for Real-Debrid's.
+- What you can do to a file or a transfer is decided by the provider that holds it.
 - New transfers, watch folders, Radarr and Sonarr go to the default provider unless you
   say otherwise. See [Choosing the provider](#choosing-the-provider).
-- Search asks both and lists what each holds. Clearing finished transfers acts on Put.io
-  only.
+- Search asks both and lists what each holds.
 - `GET /status` lists every provider under `providers`; `provider` is the default one.
 - `putio-sync daemon` syncs both. `putio-sync server --download` does too, with the same
   sync the daemon uses.

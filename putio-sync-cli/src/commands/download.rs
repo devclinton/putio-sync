@@ -54,7 +54,8 @@ pub async fn execute_download(
 
     let config = Config::load(&config_file_path)
         .context("Failed to load configuration. Have you run 'putio-sync login'?")?;
-    let client = super::provider_for(&config, Some(&config_file_path), provider.as_deref(), &[])?;
+    // The database is opened below and given to Real-Debrid there
+    let client = super::connect_for(&config, Some(&config_file_path), provider.as_deref(), &[])?;
     let services = Services::start(&config, &config_file_path);
     let db_path = putio_sync_core::database::prepare(&config, Some(&config_file_path)).await;
 
@@ -99,7 +100,7 @@ pub async fn execute_download(
 
     // Handle chunk size warning
     if chunk_size.is_some() {
-        warn!("--chunk-size is deprecated and ignored: Put.io does not support chunked downloads, files stream and resume");
+        warn!("--chunk-size is deprecated and ignored: files stream and resume, never in chunks");
     }
 
     // Store settings that need to be handled separately
@@ -249,7 +250,7 @@ async fn run_single_download(
         }
     };
 
-    // Fetch file list from Put.io
+    // Fetch the file list from the provider(s) in use
     info!("Fetching file list...");
     let mut files_to_download: Vec<FileEntry> = if all {
         // Get all files recursively

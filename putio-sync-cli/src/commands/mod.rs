@@ -116,8 +116,45 @@ pub(crate) fn putio_only(
 /// sends what is done to an id to the provider that holds it). A provider without a
 /// feature the command needs is refused before it signs in or reads anything (with no
 /// `--provider`, the default is asked), as is a name that is unknown or not in use. A
-/// renewed device sign-in is saved to the config at `path`.
-pub(crate) fn provider_for(
+/// renewed device sign-in is saved to the config at `path`. Real-Debrid is given the
+/// database's record of the torrents putio-sync added (its `existing = "ignore"` shows
+/// only those), so what a one-shot command adds or lists matches the daemon.
+pub(crate) async fn provider_for(
+    config: &putio_sync_core::config::Config,
+    path: Option<&std::path::Path>,
+    name: Option<&str>,
+    needs: &[putio_sync_client::Feature],
+) -> anyhow::Result<std::sync::Arc<dyn putio_sync_client::Provider>> {
+    let provider = connect_for(config, path, name, needs)?;
+    if keeps_a_ledger(&*provider) {
+        let db_path = putio_sync_core::database::prepare(config, path).await;
+        match putio_sync_db::Database::new(&db_path).await {
+            Ok(db) => {
+                provider.set_ledger(db.ledger());
+            }
+            // Real-Debrid with `existing = "ignore"` then shows none of its torrents
+            // rather than every one
+            Err(e) => tracing::warn!(
+                "The database at {} could not be opened ({e}); Real-Debrid cannot tell which torrents putio-sync added",
+                db_path.display()
+            ),
+        }
+    }
+    Ok(provider)
+}
+
+/// Whether `provider`, or a member of the set, is Real-Debrid (the one provider that
+/// keeps a ledger)
+fn keeps_a_ledger(provider: &dyn putio_sync_client::Provider) -> bool {
+    match provider.members() {
+        Some(members) => members.iter().any(|m| keeps_a_ledger(&**m)),
+        None => provider.name() == putio_sync_client::realdebrid::NAME,
+    }
+}
+
+/// [`provider_for`] without the ledger: for commands that open the database themselves
+/// (`download`) or work with Put.io only
+pub(crate) fn connect_for(
     config: &putio_sync_core::config::Config,
     path: Option<&std::path::Path>,
     name: Option<&str>,
@@ -186,7 +223,7 @@ pub(crate) fn putio_for(
         refuse_unless(info, info.name == putio_sync_client::DEFAULT_PROVIDER)?;
     }
     let name = name.or(Some(putio_sync_client::DEFAULT_PROVIDER));
-    let provider = provider_for(config, path, name, needs)?;
+    let provider = connect_for(config, path, name, needs)?;
     match provider.as_putio() {
         Some(_) => Ok(PutioCommand(provider)),
         None => Err(not_available(provider.name())),

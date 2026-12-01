@@ -216,6 +216,23 @@ async fn usage_is_asked_of_a_provider_in_use_only() {
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     let fake = body_json(app.get("/providers/fake/usage").await).await;
     assert!(fake.get("quota").is_some(), "{fake}");
+    // A provider that does not answer is a bad gateway, not this server failing
+    let down = app.get("/providers/putio/usage").await;
+    assert_eq!(down.status(), StatusCode::BAD_GATEWAY);
+}
+
+#[tokio::test]
+async fn signing_out_of_a_provider_never_signed_in_is_not_found() {
+    let (app, _fake) = test_app_with_both(&[]).await;
+    let out = app
+        .req(
+            Method::DELETE,
+            "/providers/real-debrid",
+            Some(&app.token),
+            None,
+        )
+        .await;
+    assert_eq!(out.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

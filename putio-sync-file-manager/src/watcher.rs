@@ -1334,7 +1334,6 @@ impl Default for TorrentWatchCore {
     }
 }
 
-/// Wait for Ctrl+C, or SIGTERM on Unix
 /// Add the `.torrent` at `path` as a transfer. Put.io takes the file as an upload, sent
 /// the way it always was; another provider is given its bytes (feature 071).
 async fn add_torrent_file(
@@ -1360,6 +1359,7 @@ async fn add_torrent_file(
         .await
 }
 
+/// Wait for Ctrl+C, or SIGTERM on Unix
 async fn shutdown_signal() {
     #[cfg(unix)]
     {

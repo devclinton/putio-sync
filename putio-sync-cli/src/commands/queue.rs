@@ -90,7 +90,7 @@ pub async fn execute_add(
     info!("Starting queue add command");
 
     let (config, path) = super::config_and_path(config_path.clone())?;
-    let client = super::provider_for(&config, Some(&path), provider.as_deref(), &[])?;
+    let client = super::provider_for(&config, Some(&path), provider.as_deref(), &[]).await?;
     let db = open_database(&config, config_path.as_deref()).await?;
     let queue_repo = db.queue();
 

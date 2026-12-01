@@ -41,10 +41,7 @@ pub async fn list_transfers(
     // `?provider=`: that provider's transfers only, and only it is asked (071)
     let several = client.members().is_some();
     let asked = match provider {
-        Some(name) => putio_sync_client::named(client, name).map_err(|e| match e {
-            putio_sync_client::ClientError::Refused(message) => ApiError::BadRequest(message),
-            e => e.into(),
-        })?,
+        Some(name) => putio_sync_client::named(client, name).map_err(ApiError::provider_choice)?,
         None => client,
     };
     let transfers = asked.list_transfers().await?;
@@ -89,10 +86,7 @@ pub async fn add_transfer(
         request.provider.as_deref(),
         Some(&request.parent_id),
     )
-    .map_err(|e| match e {
-        putio_sync_client::ClientError::Refused(message) => ApiError::BadRequest(message),
-        e => e.into(),
-    })?;
+    .map_err(ApiError::provider_choice)?;
     // Asked before anything is sent or stored: a folder to save into, and a .torrent
     // file to upload, are features a provider may lack (feature 069)
     if request.parent_id != 0 {

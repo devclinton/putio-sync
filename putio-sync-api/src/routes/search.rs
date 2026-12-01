@@ -397,10 +397,7 @@ async fn add(
                 pick.provider.as_deref(),
                 Some(&pick.parent_id),
             )
-            .map_err(|e| match e {
-                putio_sync_client::ClientError::Refused(message) => ApiError::BadRequest(message),
-                e => e.into(),
-            })?;
+            .map_err(ApiError::provider_choice)?;
             putio_sync_client::require(to, Feature::TorrentFile)?;
             AddTransferRequest {
                 url: None,

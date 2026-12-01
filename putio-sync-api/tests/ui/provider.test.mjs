@@ -65,6 +65,7 @@ test("where a provider stands", () => {
   assert.equal(standing({ signed_in: true, in_use: true, renewed: true }), "In use · token renewed automatically");
   assert.equal(standing({ signed_in: true, in_use: false }), "Signed in · restart putio-sync to use it");
   assert.equal(standing({ signed_in: true, switched_off: true }), "Signed in, switched off");
+  assert.equal(standing({ signed_in: true, default: true, in_use: false, renewed: true }), "Default provider · restart to use it · token renewed automatically");
 });
 
 test("usage: a quota, or what a provider without one limits", () => {

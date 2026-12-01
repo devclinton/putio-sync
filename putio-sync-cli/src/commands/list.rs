@@ -50,7 +50,7 @@ pub async fn execute_list(
         )?
         .provider()
     } else {
-        super::provider_for(&config, Some(&config_file_path), provider.as_deref(), &[])?
+        super::provider_for(&config, Some(&config_file_path), provider.as_deref(), &[]).await?
     };
 
     // Determine folder ID to list

@@ -32,7 +32,7 @@ pub async fn execute_free_space(
         None => config.provider.info()?.name,
     };
     if chosen != putio_sync_client::DEFAULT_PROVIDER {
-        let client = super::provider_for(&config, Some(&resolved), Some(chosen), &[])?;
+        let client = super::provider_for(&config, Some(&resolved), Some(chosen), &[]).await?;
         let usage = client.usage().await?;
         if usage.quota.is_some() {
             // A provider with storage that free-space is not written for yet

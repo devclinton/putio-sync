@@ -94,7 +94,8 @@ async fn get_status(
 async fn trigger_scan(State(state): State<AppState>) -> Result<Json<ScanResponse>, ApiError> {
     // The watcher adds .torrent files: refused up front on a provider that takes none
     let named = state.config.read().await.watch.provider.clone();
-    let client = putio_sync_client::member(&state.client, named.as_deref())?;
+    let client = putio_sync_client::member(&state.client, named.as_deref())
+        .map_err(ApiError::provider_choice)?;
     putio_sync_client::require(&*client, Feature::TorrentFile)?;
     // Check if watcher is available
     let watcher = state.file_watcher.as_ref().ok_or_else(|| {

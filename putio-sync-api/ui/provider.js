@@ -83,10 +83,11 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 export function standing(row) {
   if (!row.signed_in) return "Not signed in";
   if (row.switched_off) return "Signed in, switched off";
-  const renewed = row.renewed ? " · token renewed automatically" : "";
-  if (row.default) return `Default provider${row.in_use ? "" : " · restart to use it"}${renewed}`;
-  if (row.in_use) return `In use${renewed}`;
-  return `Signed in · restart putio-sync to use it${renewed}`;
+  // Whole sentences, so each can be translated (feature 051)
+  if (row.default && row.in_use) return row.renewed ? "Default provider · token renewed automatically" : "Default provider";
+  if (row.default) return row.renewed ? "Default provider · restart to use it · token renewed automatically" : "Default provider · restart to use it";
+  if (row.in_use) return row.renewed ? "In use · token renewed automatically" : "In use";
+  return row.renewed ? "Signed in · restart putio-sync to use it · token renewed automatically" : "Signed in · restart putio-sync to use it";
 }
 
 /**

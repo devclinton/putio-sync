@@ -33,7 +33,7 @@ pub async fn execute_list(
     info!("Starting transfers list command");
 
     let (config, path) = super::config_and_path(config_path)?;
-    let client = super::provider_for(&config, Some(&path), provider.as_deref(), &[])?;
+    let client = super::provider_for(&config, Some(&path), provider.as_deref(), &[]).await?;
 
     let response = client
         .list_transfers()
@@ -78,7 +78,7 @@ pub async fn execute_cancel(
     }
 
     let (config, path) = super::config_and_path(config_path)?;
-    let client = super::provider_for(&config, Some(&path), provider.as_deref(), &[])?;
+    let client = super::provider_for(&config, Some(&path), provider.as_deref(), &[]).await?;
 
     // Confirm deletion unless --yes flag is provided
     if !yes {
@@ -116,7 +116,7 @@ pub async fn execute_retry(
     info!("Starting transfers retry command");
 
     let (config, path) = super::config_and_path(config_path)?;
-    let client = super::provider_for(&config, Some(&path), provider.as_deref(), &[])?;
+    let client = super::provider_for(&config, Some(&path), provider.as_deref(), &[]).await?;
     putio_sync_client::require_for(
         &*client,
         &transfer_id,
@@ -154,22 +154,30 @@ fn display_table(transfers: &[TransferDisplay]) -> Result<()> {
     println!("\n{}", t!("Active Transfers"));
     println!("{}", "═".repeat(120));
     let several = transfers.iter().any(|t| t.provider.is_some());
+    // As wide as the longest id: Real-Debrid's (`rd:…`) are longer than Put.io's numbers
+    let w = transfers
+        .iter()
+        .map(|t| t.id.to_string().chars().count())
+        .max()
+        .unwrap_or(0)
+        .max(8);
     if several {
         println!(
-            "{:<12} {:<12} {:<10} {:<50} {:>12} {:>8} {:>12} {:>8}",
+            "{:<w$} {:<12} {:<10} {:<50} {:>12} {:>8} {:>12} {:>8}",
             "ID", "Provider", "Status", "Name", "Size", "Progress", "Speed", "ETA"
         );
     } else {
         println!(
-            "{:<8} {:<10} {:<50} {:>12} {:>8} {:>12} {:>8}",
+            "{:<w$} {:<10} {:<50} {:>12} {:>8} {:>12} {:>8}",
             "ID", "Status", "Name", "Size", "Progress", "Speed", "ETA"
         );
     }
     println!("{}", "─".repeat(120));
 
     for transfer in transfers {
-        let name = if transfer.name.len() > 50 {
-            format!("{}...", &transfer.name[..47])
+        // Cut on characters: a byte slice panics inside a multibyte character
+        let name = if transfer.name.chars().count() > 50 {
+            format!("{}...", transfer.name.chars().take(47).collect::<String>())
         } else {
             transfer.name.clone()
         };
@@ -193,7 +201,7 @@ fn display_table(transfers: &[TransferDisplay]) -> Result<()> {
 
         if let Some(provider) = transfer.provider {
             println!(
-                "{:<12} {:<12} {:<10} {:<50} {:>12} {:>7} {:>12} {:>8}",
+                "{:<w$} {:<12} {:<10} {:<50} {:>12} {:>7} {:>12} {:>8}",
                 transfer.id.to_string(),
                 provider,
                 status_display,
@@ -206,8 +214,8 @@ fn display_table(transfers: &[TransferDisplay]) -> Result<()> {
             continue;
         }
         println!(
-            "{:<8} {:<10} {:<50} {:>12} {:>7} {:>12} {:>8}",
-            transfer.id,
+            "{:<w$} {:<10} {:<50} {:>12} {:>7} {:>12} {:>8}",
+            transfer.id.to_string(),
             status_display,
             name,
             format_bytes(transfer.size.unwrap_or(0)),

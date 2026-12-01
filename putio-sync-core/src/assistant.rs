@@ -875,6 +875,14 @@ mod tests {
         config.download.target_directory = PathBuf::from(crate::path_utils::test_abs("/srv/dl"));
         config.auth = Some(AuthConfig::with_token("putio-secret-token".to_string()));
         config.api.auth_token = Some("api-secret-token".to_string());
+        // A provider beside Put.io (071): its sign-in is a credential like `[auth]`'s
+        let section = config
+            .providers
+            .entry("real-debrid".to_string())
+            .or_default();
+        section.enabled = true;
+        section.token = Some("rd-secret-token".to_string());
+        section.refresh_token = Some("rd-secret-refresh".to_string());
         config.subtitles.transcription.api_key = "whisper-secret-key".to_string();
         config.translation.chat.api_key = "translation-secret-key".to_string();
         config.notifications.smtp.password = "smtp-secret-password".to_string();
@@ -916,6 +924,8 @@ mod tests {
         for secret in [
             "putio-secret-token",
             "api-secret-token",
+            "rd-secret-token",
+            "rd-secret-refresh",
             "arr-secret-password",
             "arr-secret-key",
             "hook-secret-header",
@@ -935,6 +945,7 @@ mod tests {
         assert_no_secrets(&text);
         let table: toml::Table = text.parse().unwrap();
         assert!(table.get("auth").is_none());
+        assert!(table.get("providers").is_none());
         assert!(table.get("arr").is_none());
         assert!(table["api"].get("auth_token").is_none());
         assert!(table.contains_key("download"));
@@ -1100,14 +1111,21 @@ mod tests {
     #[test]
     fn partial_import_changes_only_its_keys_and_keeps_credentials() {
         let current = with_secrets();
-        let text = "[download]\nworkers = 7\n\n[auth]\noauth_token = \"other\"\n\n[api]\nauth_token = \"other\"\n\n[arr]\npassword = \"other\"\n";
+        let text = "[download]\nworkers = 7\n\n[auth]\noauth_token = \"other\"\n\n[providers.real-debrid]\ntoken = \"other\"\n\n[api]\nauth_token = \"other\"\n\n[arr]\npassword = \"other\"\n";
         let imported = import(&current, text).unwrap();
         let changes = diff(&current, &imported.config).unwrap();
         assert_eq!(changes.len(), 1);
         assert_eq!(changes[0].key, "download.workers");
         assert_eq!(changes[0].before, Some(serde_json::json!(2)));
         assert_eq!(changes[0].after, Some(serde_json::json!(7)));
-        assert_eq!(imported.ignored, ["auth", "arr", "api.auth_token"]);
+        assert_eq!(
+            imported.ignored,
+            ["auth", "providers", "arr", "api.auth_token"]
+        );
+        assert_eq!(
+            imported.config.providers["real-debrid"].token.as_deref(),
+            Some("rd-secret-token")
+        );
         assert_eq!(
             imported.config.api.auth_token.as_deref(),
             Some("api-secret-token")

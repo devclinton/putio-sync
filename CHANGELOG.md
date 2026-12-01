@@ -14,6 +14,26 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Added
 
+- Real-Debrid fails safe (071, polish; experimental, tested against stand-in servers
+  only). With `existing = "ignore"`, a torrent putio-sync added is never shown or deleted
+  as someone else's, nor someone else's as putio-sync's: when the database cannot be read
+  the list fails instead of looking empty, a record that could not be written is written
+  again, and the one-shot commands read the same record as the daemon. Adding Real-Debrid
+  beside another provider (with `login --provider`, a pasted token or a code) writes
+  `existing = "ignore"` into its section, so signing out of Put.io later never turns it
+  into "download every torrent"; startup logs the setting in effect. A torrent Real-Debrid
+  accepted but could not start is shown, not reported as failed; an unfinished torrent is
+  never deleted whole by `files delete`; a pasted token is no longer undone by the old
+  code sign-in renewing itself, and a failed renewal waits 30 seconds before the next
+  try. With Put.io and Real-Debrid together, one that cannot be reached no longer fails
+  the other's transfer list, and a sync pass that could not list it keeps its records
+  (stream marks, file choices) instead of forgetting them. Real-Debrid's tokens are
+  masked in logs like Put.io's. `[arr.categories.<name>]` matches the category whatever
+  its case or slashes. The API answers 502 when a provider does not answer for its usage,
+  404 when signing out of a provider never signed in, and 400 for a provider choice it
+  cannot use. `transfers list` no longer stops on a name with non-ASCII letters, and its
+  ID column fits Real-Debrid's ids. `putio-sync login --provider real-debrid` with no
+  config file yet makes Real-Debrid the install's provider.
 - A guide, [Use Put.io and Real-Debrid together](site/book/src/guides/two-providers.md),
   and the Real-Debrid page reworked as a provider page: how it differs from Put.io,
   setting it up alone or beside Put.io, and what works (071, step 10). The README
@@ -38,8 +58,8 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   use holds (`transfers list` adds a Provider column when there are several) and send an id to the
   provider that holds it; Real-Debrid ids start with `rd:`. `files free-space` on
   Real-Debrid says it has no storage quota and shows the torrents running and the premium
-  days left. `transfers retry`, `files clean-empty` and folder paths stay Put.io's. A
-  Put.io-only install sees the new option and nothing else changes.
+  days left. `files clean-empty` and folder paths stay Put.io's (retry on Real-Debrid came
+  in step 9, above). A Put.io-only install sees the new option and nothing else changes.
 - Release search (068): a search box that finds releases through your own Prowlarr or
   Jackett (the Torznab API) and adds a result in one click. Set the feed address and API
   key under **Settings › Integrations › Release search** or `[search]` in the config
@@ -80,7 +100,7 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   The API takes `"provider"` on `POST /putio/transfers` and `POST /search/add`,
   `GET /putio/transfers?provider=…` lists one provider's transfers, and each transfer in
   the list says which provider holds it. All of it is left out with one provider. The
-  web UI has no provider choice yet.
+  web UI's choice came in step 7 (above).
 - Put.io and Real-Debrid in one install (071, step 4; experimental, tested against
   stand-in servers only, never a real Real-Debrid account): add
   `[providers.real-debrid]` with `token = "…"` to the config file and restart, and one

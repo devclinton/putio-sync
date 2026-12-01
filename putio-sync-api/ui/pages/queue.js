@@ -470,7 +470,7 @@ function queueRow(item, index, last) {
     "tr",
     {},
     // 066: why the row is not downloading, with the setting behind it
-    h("td", { class: "name-cell name", "data-label": "Name" }, item.filename, providerLabel(providers, item) ? h("span", { class: "badge", title: "The provider it is on", text: providerLabel(providers, item) }) : null, reasonLine(waitingLine(item.waiting))),
+    h("td", { class: "name-cell name", "data-label": "Name" }, item.filename, badge(providerLabel(providers, item)), reasonLine(waitingLine(item.waiting))),
     h("td", { class: "num right", "data-label": "Size", text: bytes(item.file_size) }),
     h("td", { class: "name muted", "data-label": "Path", text: item.relative_path || "—" }),
     h("td", { "data-label": "State" }, h("span", { class: `badge ${BADGE[s] || ""}`, text: s || "—" })),
@@ -600,4 +600,9 @@ function clamp(x) {
   const n = Number(x);
   if (!Number.isFinite(n)) return 0;
   return Math.max(0, Math.min(100, n)).toFixed(1);
+}
+
+/** The provider badge of a queue row, or nothing for a row that names none */
+function badge(label) {
+  return label ? h("span", { class: "badge", title: "The provider it is on", text: label }) : null;
 }

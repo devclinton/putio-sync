@@ -957,7 +957,13 @@ fn generate() -> (String, Vec<Row>, Vec<String>) {
             } else {
                 let key_in_top = row.key[top.len()..].trim_start_matches('.');
                 let first = key_in_top.split(['.', '[']).next().unwrap_or(key_in_top);
-                putio_sync_core::restart::needs_restart(top, first)
+                // A provider's sign-in is taken by the running daemon (071), though the
+                // rest of `[providers.<name>]` is read at startup
+                let signin = top == "providers"
+                    && putio_sync_core::provider::SIGNIN_KEYS
+                        .iter()
+                        .any(|k| key_in_top.rsplit('.').next() == Some(*k));
+                !signin && putio_sync_core::restart::needs_restart(top, first)
             };
             if row.doc.is_empty() {
                 undocumented.push(row.key.clone());

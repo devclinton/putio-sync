@@ -34,7 +34,7 @@ pub async fn execute_create(
     } else {
         &[]
     };
-    let all = super::provider_for(&config, Some(&path), provider.as_deref(), needs)?;
+    let all = super::provider_for(&config, Some(&path), provider.as_deref(), needs).await?;
     let parent = parent_id.map(RemoteId::from);
     let client = putio_sync_client::choose(&*all, None, parent.as_ref())?;
     let several = all.members().is_some();

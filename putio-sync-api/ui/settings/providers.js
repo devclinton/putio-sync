@@ -44,7 +44,8 @@ export function cards(ctx) {
     if (!row.in_use) return out;
     out.textContent = "Reading usage…";
     get(`/providers/${encodeURIComponent(row.name)}/usage`)
-      .then((u) => (out.textContent = usageLines(u).join(" · ")))
+      // One text node a line, so each line is translated on its own
+      .then((u) => out.replaceChildren(...usageLines(u).flatMap((line, i) => (i ? [" · ", h("span", { text: line })] : [h("span", { text: line })])))))
       .catch((e) => (out.textContent = quiet(e) ? "" : `Usage could not be read: ${reason(e)}`));
     return out;
   };
@@ -112,7 +113,7 @@ export function cards(ctx) {
         "p",
         { class: "muted" },
         "The accounts putio-sync downloads from. Each file is downloaded from the provider that holds it. Tokens are checked with the provider before they are saved, and never shown again. ",
-        docs("real-debrid", "putio-and-real-debrid-together", "How two providers work together"),
+        docs("guides/two-providers", null, "How two providers work together"),
       ),
       h("div", { class: "stack" }, rows.map(item)),
       notice,

@@ -51,11 +51,11 @@ More providers to use beside the default one, each with its own token (`[provide
 | Key | Type | Default | Environment | Applies | Description |
 |-----|------|---------|-------------|---------|-------------|
 | `enabled` | true or false | `true` |  | restart | Whether this provider is used. `false` keeps the token and leaves the provider out. |
-| `token` | string | unset |  | restart | The provider's API token. |
-| `client_id` | string | unset |  | restart | Written by Real-Debrid's device sign-in: the client id made for this install. |
-| `client_secret` | string | unset |  | restart | Written by the device sign-in: the client's secret. |
-| `refresh_token` | string | unset |  | restart | Written by the device sign-in: what a new token is asked for with. |
-| `token_expires_at` | whole number | unset |  | restart | Written by the device sign-in: when the token runs out, in seconds since 1970. The token is renewed before then and the new one saved here. |
+| `token` | string | unset |  | live | The provider's API token. |
+| `client_id` | string | unset |  | live | Written by Real-Debrid's device sign-in: the client id made for this install. |
+| `client_secret` | string | unset |  | live | Written by the device sign-in: the client's secret. |
+| `refresh_token` | string | unset |  | live | Written by the device sign-in: what a new token is asked for with. |
+| `token_expires_at` | whole number | unset |  | live | Written by the device sign-in: when the token runs out, in seconds since 1970. The token is renewed before then and the new one saved here. |
 | `existing` | `"ignore"` or `"download"` | unset |  | restart | Real-Debrid: what to do with the torrents the account holds that putio-sync did not add, `ignore` or `download`. Unset: `ignore` beside another provider, `download` when Real-Debrid is the only one. |
 
 ## `[sync]`
