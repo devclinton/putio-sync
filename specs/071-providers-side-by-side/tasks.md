@@ -51,7 +51,8 @@ the docs page brought up to date.
 ## Step 6: sign-in
 
 - [ ] T060 Real-Debrid device sign-in and token renewal
-- [ ] T061 Setup routes, wizard, `setup`, `login --provider`
+- [x] T061a `login --provider real-debrid` saves the token beside the default provider
+- [ ] T061 Setup routes, wizard, `setup`; `login --provider putio` beside another default
 
 ## Step 7: web UI
 

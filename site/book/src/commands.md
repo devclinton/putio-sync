@@ -10,6 +10,10 @@ putio-sync login
 
 Opens your browser for authentication and saves the token to your config file.
 
+`putio-sync login --provider real-debrid` signs in to Real-Debrid instead, with a pasted
+API token. When Put.io is the install's provider, Real-Debrid is added beside it: see
+[Real-Debrid](real-debrid.md#putio-and-real-debrid-together).
+
 ### `files list`
 
 List files and folders on Put.io. (The old top-level `list`, `delete` and `create` still

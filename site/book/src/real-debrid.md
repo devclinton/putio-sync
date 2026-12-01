@@ -30,7 +30,15 @@ section, run `putio-sync login` again and restart.
 ## Put.io and Real-Debrid together
 
 One install can download from both accounts at once. Put.io stays the default provider,
-signed in as before; Real-Debrid is added in the config file:
+signed in as before. Add Real-Debrid with:
+
+```bash
+putio-sync login --provider real-debrid
+```
+
+It asks for your Real-Debrid API token (from <https://real-debrid.com/apitoken>), checks
+it with one call to Real-Debrid and saves it. That is the same as writing this in the
+config file yourself:
 
 ```toml
 [providers.real-debrid]
@@ -40,8 +48,8 @@ token = "your Real-Debrid API token"
 Restart after adding or changing it. `enabled = false` in that section switches the
 provider off without removing the token. The token is hidden in logs, crash reports and
 `putio-sync config show`, is not sent by the settings API and is left out of a settings
-export. For now it can only be set by editing the config file. With no `[providers.*]`
-section nothing changes for a Put.io install.
+export. The web UI cannot set it yet. With no `[providers.*]` section nothing changes
+for a Put.io install.
 
 With both in use:
 

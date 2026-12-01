@@ -123,6 +123,11 @@ pub enum Commands {
         /// Don't open browser automatically
         #[arg(long = "no-browser", help = "Don't open browser automatically")]
         no_browser: bool,
+
+        /// Sign in to this provider (`putio` or `real-debrid`). One that is not the
+        /// install's default provider is added beside it, as `[providers.<name>]`.
+        #[arg(long = "provider", value_name = "NAME")]
+        provider: Option<String>,
     },
 
     /// File management commands

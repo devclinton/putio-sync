@@ -25,6 +25,10 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   alone and never shown. `putio-sync search <words>` lists results (`--json`), and the
   doctor has a Release search check. With Real-Debrid, magnet links and `.torrent`
   files work; folders do not. See the Release search page of the docs.
+- `putio-sync login --provider real-debrid` adds Real-Debrid beside Put.io (071, step 6;
+  experimental): it asks for the API token, checks it with Real-Debrid and saves it as
+  `[providers.real-debrid]`, leaving the Put.io sign-in as it is. Restart to start using
+  it. Without `--provider`, `login` does what it always did.
 - Choosing the provider when several are in use (071, step 5; experimental):
   `provider = "…"` under `[watch]` sends the watch folders' files to that provider, and
   under `[arr.categories.<name>]` sends that Radarr or Sonarr category's releases to it.
@@ -38,11 +42,10 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   queue is filled from both accounts, each file downloaded from the provider that holds
   it with that provider's token only. A provider that cannot be reached is skipped and
   the other carries on. What can be done to a file or transfer is decided by the
-  provider that holds it. New transfers, watch folders, Radarr and Sonarr still go to
-  the default provider (Put.io), and the token can only be set in the config file for
-  now. `GET /status` gains `providers`, the list of every provider in use. Nothing
-  changes for an install without a `[providers.*]` section. See the Real-Debrid page of
-  the docs.
+  provider that holds it. New transfers, watch folders, Radarr and Sonarr go to the
+  default provider (Put.io) unless told otherwise (see the entries above). `GET /status`
+  gains `providers`, the list of every provider in use. Nothing changes for an install
+  without a `[providers.*]` section. See the Real-Debrid page of the docs.
 - `.torrent` files and watch folders work with Real-Debrid (071, step 3; experimental,
   tested against a stand-in server only): a `.torrent` added in the web UI, through the
   API or from a release search, and `.torrent` and `.magnet` files dropped in a watch

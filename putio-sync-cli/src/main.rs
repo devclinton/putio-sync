@@ -219,7 +219,8 @@ async fn run() {
         Commands::Login {
             no_save,
             no_browser,
-        } => commands::execute_login(no_save, no_browser, args.config).await,
+            provider,
+        } => commands::execute_login(no_save, no_browser, provider, args.config).await,
         Commands::Files(files_cmd) => match files_cmd {
             cli::FilesCommands::List {
                 path,

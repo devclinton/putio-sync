@@ -2,7 +2,7 @@
 //!
 //! Implements OAuth 2.0 Authorization Code Flow for obtaining access tokens from Put.io
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use axum::{extract::Query, response::Html, routing::get, Router};
 use putio_sync_client::PutioApiClient;
 use putio_sync_core::config::{AuthConfig, Config};
@@ -48,15 +48,16 @@ struct PutioTokenResponse {
 /// # use putio_sync_cli::commands::execute_login;
 /// # async fn example() {
 /// // Login and save token (default behavior)
-/// execute_login(false, false, None).await.unwrap();
+/// execute_login(false, false, None, None).await.unwrap();
 ///
 /// // Login without opening browser
-/// execute_login(false, true, None).await.unwrap();
+/// execute_login(false, true, None, None).await.unwrap();
 /// # }
 /// ```
 pub async fn execute_login(
     no_save: bool,
     no_browser: bool,
+    provider: Option<String>,
     config_path: Option<PathBuf>,
 ) -> Result<()> {
     // This is Put.io's sign-in. A config that names another provider is told so
@@ -66,10 +67,48 @@ pub async fn execute_login(
         .or_else(|| Config::default_path().ok())
         .filter(|path| path.exists())
         .and_then(|path| Config::load(&path).ok());
+    // `--provider`: the install's default provider signs in as it always did; another
+    // one is added beside it (feature 071)
+    let default = existing
+        .as_ref()
+        .map_or(putio_sync_client::DEFAULT_PROVIDER, |c| {
+            c.provider.name.as_str()
+        });
+    if let Some(name) = provider.as_deref().filter(|name| *name != default) {
+        let Some(info) = putio_sync_client::provider_info(name) else {
+            bail!(
+                "unknown provider \"{name}\"; this version supports: {}",
+                putio_sync_client::provider_names().join(", ")
+            );
+        };
+        if info.name != putio_sync_client::realdebrid::NAME {
+            bail!(
+                "{} can only be signed in to as the default provider for now. Set \
+                 [provider] name = \"{}\" and add the other provider beside it.",
+                info.label,
+                info.name
+            );
+        }
+        return real_debrid_login(
+            no_save,
+            config_path,
+            &mut TerminalToken,
+            None,
+            SaveAs::Beside,
+        )
+        .await;
+    }
     if let Some(config) = &existing {
         // Real-Debrid signs in with a pasted API token (069, T018)
         if config.provider.name == putio_sync_client::realdebrid::NAME {
-            return real_debrid_login(no_save, config_path, &mut TerminalToken, None).await;
+            return real_debrid_login(
+                no_save,
+                config_path,
+                &mut TerminalToken,
+                None,
+                SaveAs::Default,
+            )
+            .await;
         }
         crate::commands::putio_only(&config.provider, &[])?;
     }
@@ -298,11 +337,21 @@ impl TokenSource for TerminalToken {
 /// token, check it with one call to `/user`, and save it as `[auth] token` like a
 /// Put.io token (same file, same 0600 mode). The token is never printed. `base_url` is
 /// for tests.
+/// Where a provider's checked token is saved
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SaveAs {
+    /// `[auth] token`: the install's default provider
+    Default,
+    /// `[providers.<name>] token`: a provider beside the default one (feature 071)
+    Beside,
+}
+
 pub(crate) async fn real_debrid_login(
     no_save: bool,
     config_path: Option<PathBuf>,
     source: &mut dyn TokenSource,
     base_url: Option<&str>,
+    save_as: SaveAs,
 ) -> Result<()> {
     println!(
         "{}",
@@ -333,7 +382,17 @@ pub(crate) async fn real_debrid_login(
     }
     let config_file_path = determine_config_path(config_path)?;
     let mut config = load_or_create_config(&config_file_path)?;
-    config.auth = Some(AuthConfig::with_token(token));
+    match save_as {
+        SaveAs::Default => config.auth = Some(AuthConfig::with_token(token)),
+        SaveAs::Beside => {
+            let section = config
+                .providers
+                .entry(putio_sync_client::realdebrid::NAME.to_string())
+                .or_default();
+            section.enabled = true;
+            section.token = Some(token);
+        }
+    }
     config
         .save(&config_file_path)
         .context("Failed to save configuration")?;
@@ -341,6 +400,12 @@ pub(crate) async fn real_debrid_login(
         "{}",
         t!("✓ Token saved to: {0}", config_file_path.display())
     );
+    if save_as == SaveAs::Beside {
+        println!(
+            "{}",
+            t!("Real-Debrid is now used beside the default provider. Restart putio-sync to start using it.")
+        );
+    }
     Ok(())
 }
 
@@ -519,9 +584,15 @@ mod tests {
 
         // Spaces and the line end of a paste are dropped
         let mut pasted = Pasted(Some("  SECRET-rd-token\n"));
-        real_debrid_login(false, Some(path.clone()), &mut pasted, Some(&server.url()))
-            .await
-            .unwrap();
+        real_debrid_login(
+            false,
+            Some(path.clone()),
+            &mut pasted,
+            Some(&server.url()),
+            SaveAs::Default,
+        )
+        .await
+        .unwrap();
 
         user.assert_async().await;
         let saved = Config::load(&path).unwrap();
@@ -536,6 +607,46 @@ mod tests {
             let mode = std::fs::metadata(&path).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+    }
+
+    #[tokio::test]
+    async fn a_token_for_a_second_provider_is_saved_beside_the_default() {
+        let mut server = mockito::Server::new_async().await;
+        server
+            .mock("GET", "/user")
+            .match_header("authorization", "Bearer SECRET-rd-token")
+            .with_body(r#"{"id": 42, "username": "someone", "type": "premium"}"#)
+            .create_async()
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(
+            &path,
+            "[auth]\nauth_method = \"Token\"\ntoken = \"putio-token\"\n",
+        )
+        .unwrap();
+
+        real_debrid_login(
+            false,
+            Some(path.clone()),
+            &mut Pasted(Some("SECRET-rd-token")),
+            Some(&server.url()),
+            SaveAs::Beside,
+        )
+        .await
+        .unwrap();
+
+        // Put.io stays the default, signed in as it was
+        let saved = Config::load(&path).unwrap();
+        saved.validate().unwrap();
+        assert_eq!(saved.provider.name, "putio");
+        assert_eq!(
+            saved.auth.and_then(|a| a.token).as_deref(),
+            Some("putio-token")
+        );
+        let section = &saved.providers["real-debrid"];
+        assert!(section.enabled);
+        assert_eq!(section.token.as_deref(), Some("SECRET-rd-token"));
     }
 
     #[tokio::test]
@@ -557,6 +668,7 @@ mod tests {
             Some(path.clone()),
             &mut Pasted(Some("SECRET-rd-token")),
             Some(&server.url()),
+            SaveAs::Default,
         )
         .await
         .unwrap_err();
@@ -568,6 +680,7 @@ mod tests {
                 Some(path.clone()),
                 &mut Pasted(nothing),
                 Some(&server.url()),
+                SaveAs::Default,
             )
             .await
             .unwrap_err();
@@ -594,6 +707,7 @@ mod tests {
             Some(path.clone()),
             &mut Pasted(Some("SECRET-rd-token")),
             Some(&server.url()),
+            SaveAs::Default,
         )
         .await
         .unwrap();
