@@ -45,7 +45,10 @@ export function cards(ctx) {
     out.textContent = "Reading usage…";
     get(`/providers/${encodeURIComponent(row.name)}/usage`)
       // One text node a line, so each line is translated on its own
-      .then((u) => out.replaceChildren(...usageLines(u).flatMap((line, i) => (i ? [" · ", h("span", { text: line })] : [h("span", { text: line })])))))
+      .then((u) => {
+        const lines = usageLines(u).map((line) => h("span", { text: line }));
+        out.replaceChildren(...lines.flatMap((span, i) => (i ? [" · ", span] : [span])));
+      })
       .catch((e) => (out.textContent = quiet(e) ? "" : `Usage could not be read: ${reason(e)}`));
     return out;
   };
