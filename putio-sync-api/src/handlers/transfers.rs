@@ -36,14 +36,33 @@ fn with_stall(transfer: putio_sync_client::Transfer, tracker: &StallTracker) -> 
 pub async fn list_transfers(
     client: &dyn Provider,
     tracker: &StallTracker,
+    provider: Option<&str>,
 ) -> ApiResult<ListResponse<TransferResponse>> {
-    // List transfers
-    let transfers = client.list_transfers().await?;
+    // `?provider=`: that provider's transfers only, and only it is asked (071)
+    let several = client.members().is_some();
+    let asked = match provider {
+        Some(name) => putio_sync_client::named(client, name).map_err(|e| match e {
+            putio_sync_client::ClientError::Refused(message) => ApiError::BadRequest(message),
+            e => e.into(),
+        })?,
+        None => client,
+    };
+    let transfers = asked.list_transfers().await?;
 
     // Convert to response models
     let transfer_responses: Vec<TransferResponse> = transfers
         .into_iter()
-        .map(|transfer| with_stall(transfer, tracker))
+        .map(|transfer| {
+            // With several providers each row says whose it is
+            let holder = several
+                .then(|| putio_sync_client::owner(client, &transfer.id).ok())
+                .flatten()
+                .map(|owner| owner.name().to_string());
+            TransferResponse {
+                provider: holder,
+                ..with_stall(transfer, tracker)
+            }
+        })
         .collect();
 
     Ok(ListResponse::new(transfer_responses))
@@ -63,8 +82,17 @@ pub async fn add_transfer(
     client: &dyn Provider,
     request: AddTransferRequest,
 ) -> ApiResult<TransferResponse> {
-    // With several providers: the one that holds the folder, else the default (071)
-    let client = putio_sync_client::target(client, Some(&request.parent_id))?;
+    // With several providers: the one named, else the one that holds the folder, else
+    // the default (071). A name that is not in use is the caller's mistake.
+    let client = putio_sync_client::choose(
+        client,
+        request.provider.as_deref(),
+        Some(&request.parent_id),
+    )
+    .map_err(|e| match e {
+        putio_sync_client::ClientError::Refused(message) => ApiError::BadRequest(message),
+        e => e.into(),
+    })?;
     // Asked before anything is sent or stored: a folder to save into, and a .torrent
     // file to upload, are features a provider may lack (feature 069)
     if request.parent_id != 0 {
@@ -381,6 +409,7 @@ mod tests {
             parent_id: 123.into(),
             choice: None,
             choose_first: false,
+            provider: None,
         };
 
         assert_eq!(request.url, Some("magnet:?xt=urn:btih:test".to_string()));

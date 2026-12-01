@@ -171,6 +171,7 @@ Watch configuration
 | `parent_folder_id` | whole number | `0` |  | live | Parent folder ID for uploaded torrents (None or 0 for root) |
 | `archive_directory` | path | unset |  | live | Archive directory for processed torrents (moves files here after upload) |
 | `delete_after_upload` | true or false | `false` |  | live | Delete torrent files after successful upload |
+| `provider` | string | unset |  | restart | The provider files dropped in the watch folders are added to, when several are in use. Unset is the default provider. |
 
 ## `[notifications]`
 
@@ -379,6 +380,14 @@ Radarr/Sonarr download client (Transmission RPC)
 | `url` | string | required |  | live | Base URL, e.g. `http://192.168.1.50:8989` |
 | `api_key` | string | unset | `PUTIO_SYNC_RADARR_API_KEY` (the first Radarr server), `PUTIO_SYNC_SONARR_API_KEY` (the first Sonarr server) | live | API key. `PUTIO_SYNC_RADARR_API_KEY` / `PUTIO_SYNC_SONARR_API_KEY` override it for the first server of that kind. |
 | `category` | string | unset |  | live | Legacy (feature 011): the category typed for this server. The category is now read from the *arr; this one is only a fallback for blocklisting. |
+
+### `[arr.categories.<name>]`
+
+Settings for one category (`[arr.categories.<name>]`, feature 071)
+
+| Key | Type | Default | Environment | Applies | Description |
+|-----|------|---------|-------------|---------|-------------|
+| `provider` | string | unset |  | restart | The provider this category's releases are added to, when several are in use. Unset is the default provider. |
 
 ## `[doctor]`
 

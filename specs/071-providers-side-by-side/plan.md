@@ -131,6 +131,11 @@ close the remaining gaps.
   (the watch config becomes a list of folders with the old keys read as one folder).
 - `provider` in row JSON when several are in use.
 
+As built: the provider is chosen before the call (`choose`, `named`, `member` in the
+client) instead of carried in `NewTransfer`, the watch folders share one `[watch]
+provider` (the watch config stays one table), and `--provider` on the CLI waits for
+step 8, where the one-shot commands move to the interface.
+
 ### Step 6: sign-in (US7, FR-013)
 
 - Real-Debrid device sign-in in the client (`/oauth/v2/device/code`,

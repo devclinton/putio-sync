@@ -432,6 +432,14 @@ fn build_arr(
         download_manager.clone(),
         settings,
         config.download.target_directory.clone(),
+    )
+    .with_category_providers(
+        config
+            .arr
+            .categories
+            .iter()
+            .filter_map(|(category, c)| Some((category.clone(), c.provider.clone()?)))
+            .collect(),
     );
     let service = match config.resolve_precheck() {
         Ok(precheck) => service.with_precheck(

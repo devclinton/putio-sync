@@ -314,6 +314,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_provider_can_be_named() {
+        use crate::{choose, member, named};
+        let server = Server::new_async().await;
+        let single = putio(&server).await;
+        let set: Arc<dyn Provider> =
+            Arc::new(Providers::new(single.clone(), vec![fake()]).unwrap());
+
+        assert_eq!(named(&*set, "fake").unwrap().name(), "fake");
+        assert_eq!(named(&*set, "putio").unwrap().name(), "putio");
+        let error = named(&*set, "real-debrid").err().expect("not in use");
+        assert!(error.to_string().contains("putio, fake"), "{error}");
+
+        // Nothing named: the folder decides, else the default
+        assert_eq!(choose(&*set, None, None).unwrap().name(), "putio");
+        assert_eq!(choose(&*set, Some("fake"), None).unwrap().name(), "fake");
+        assert_eq!(
+            choose(&*set, Some("fake"), Some(&0.into())).unwrap().name(),
+            "fake"
+        );
+        assert_eq!(
+            choose(&*set, Some("putio"), Some(&7.into()))
+                .unwrap()
+                .name(),
+            "putio"
+        );
+        // A folder on one provider with the other's name
+        assert!(choose(&*set, Some("fake"), Some(&7.into())).is_err());
+
+        assert_eq!(member(&set, None).unwrap().name(), "putio");
+        assert_eq!(member(&set, Some("fake")).unwrap().name(), "fake");
+        assert!(member(&set, Some("nope")).is_err());
+        // One provider: itself, by its own name or none
+        assert_eq!(member(&single, None).unwrap().name(), "putio");
+        assert_eq!(member(&single, Some("putio")).unwrap().name(), "putio");
+        assert!(member(&single, Some("fake")).is_err());
+    }
+
+    #[tokio::test]
     async fn the_gates_ask_the_provider_concerned() {
         let server = Server::new_async().await;
         let set = Providers::new(putio(&server).await, vec![fake()]).unwrap();

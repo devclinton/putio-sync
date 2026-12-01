@@ -144,6 +144,30 @@ pub fn validate_sections(config: &Config) -> CoreResult<()> {
             )));
         }
     }
+    // A provider named for a watch folder or a category must be one in use
+    let used = |name: &str| {
+        name == config.provider.name || config.providers.get(name).is_some_and(|s| s.enabled)
+    };
+    let named = config
+        .watch
+        .provider
+        .iter()
+        .map(|name| ("[watch] provider".to_string(), name))
+        .chain(config.arr.categories.iter().filter_map(|(category, c)| {
+            Some((
+                format!("[arr.categories.{category}] provider"),
+                c.provider.as_ref()?,
+            ))
+        }));
+    for (key, name) in named {
+        if !used(name) {
+            return Err(CoreError::ConfigError(format!(
+                "{key} is \"{name}\", which is not a provider in use; add [providers.{name}] \
+                 or name the default provider, {}",
+                config.provider.name
+            )));
+        }
+    }
     Ok(())
 }
 
@@ -328,6 +352,38 @@ mod tests {
         assert_eq!(connected.provider.capabilities(), Capabilities::PUTIO);
         assert!(connected.putio.is_some());
         assert_eq!(capabilities_in_use(&config), Capabilities::PUTIO);
+    }
+
+    #[test]
+    fn a_watch_folder_or_a_category_names_a_provider_in_use() {
+        let base = "[auth]\nauth_method = \"Token\"\ntoken = \"t\"\n";
+        let both = format!("{base}[providers.real-debrid]\ntoken = \"rd\"\n");
+        let config: Config = toml::from_str(&format!(
+            "{both}[watch]\nprovider = \"real-debrid\"\n[arr.categories.tv]\nprovider = \"putio\"\n"
+        ))
+        .unwrap();
+        config.validate().unwrap();
+        assert_eq!(config.watch.provider.as_deref(), Some("real-debrid"));
+        assert_eq!(
+            config.arr.categories["tv"].provider.as_deref(),
+            Some("putio")
+        );
+
+        // Named, but not in use
+        for text in [
+            format!("{base}[watch]\nprovider = \"real-debrid\"\n"),
+            format!("{base}[arr.categories.tv]\nprovider = \"real-debrid\"\n"),
+            format!("{both}[watch]\nprovider = \"nope\"\n"),
+        ] {
+            let config: Config = toml::from_str(&text).unwrap();
+            let error = config.validate().unwrap_err().to_string();
+            assert!(error.contains("not a provider in use"), "{error}");
+        }
+
+        // Neither key is saved while unset
+        let config: Config = toml::from_str(base).unwrap();
+        let saved = toml::to_string(&config).unwrap();
+        assert!(!saved.contains("provider"), "{saved}");
     }
 
     #[test]

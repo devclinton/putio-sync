@@ -148,6 +148,8 @@ pub struct PutioDaemon {
     putio: Option<Arc<PutioApiClient>>,
     /// A provider handed in before [`Self::initialize`] (feature 071)
     given: Option<Arc<dyn Provider>>,
+    /// `[watch] provider`: the provider the watch folders add to; `None` is the default
+    watch_provider: Option<String>,
     /// Database connection
     database: Option<Arc<Database>>,
     /// Download mode (local or remote API)
@@ -252,6 +254,7 @@ impl PutioDaemon {
             client: None,
             putio: None,
             given: None,
+            watch_provider: None,
             database: None,
             download_mode: None,
             file_watcher: None,
@@ -287,6 +290,13 @@ impl PutioDaemon {
     /// jobs only Put.io has ([`Self::get_putio`]). Call it before [`Self::initialize`].
     pub fn with_putio(mut self, putio: Arc<PutioApiClient>) -> Self {
         self.putio = Some(putio);
+        self
+    }
+
+    /// The provider the watch folders add to, by name (`[watch] provider`, feature 071).
+    /// Unset is the default provider.
+    pub fn with_watch_provider(mut self, name: Option<String>) -> Self {
+        self.watch_provider = name;
         self
     }
 
@@ -463,18 +473,21 @@ impl PutioDaemon {
         }
 
         // Spawn watch task if file watcher is configured
-        // The watcher adds .torrent files; on a provider that takes none the task is not
-        // started
-        let takes_torrents = self.client.as_ref().is_some_and(|client| {
-            putio_sync_client::default_of(client)
-                .capabilities()
-                .torrent_file
+        // The watcher adds .torrent files to one provider: the one `[watch] provider`
+        // names, else the default. On a provider that takes none the task is not started.
+        let watch_client = self.client.as_ref().and_then(|client| {
+            putio_sync_client::member(client, self.watch_provider.as_deref())
+                .map_err(|e| warn!(error = %e, "Watch folders are off"))
+                .ok()
         });
+        let takes_torrents = watch_client
+            .as_ref()
+            .is_some_and(|client| client.capabilities().torrent_file);
         let watch_task = if self.file_watcher.is_some() && takes_torrents && self.database.is_some()
         {
             // Clone Arc (cheap) - watcher remains accessible for API hot reload
             let watcher = self.file_watcher.clone().unwrap();
-            let client = self.client.clone().unwrap();
+            let client = watch_client.unwrap();
             let database = self.database.clone().unwrap();
             let config = self.config.clone();
             let wake = self.reconfigured.subscribe();

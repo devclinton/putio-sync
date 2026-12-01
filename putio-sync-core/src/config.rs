@@ -544,6 +544,19 @@ pub struct ArrConfig {
     /// *arr apps whose API putio-sync calls to blocklist failed releases
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub servers: Vec<ArrServer>,
+    /// Settings for one category (`[arr.categories.<name>]`, feature 071)
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub categories: BTreeMap<String, ArrCategory>,
+}
+
+/// `[arr.categories.<name>]`: what is special about one category Radarr or Sonarr sends
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct ArrCategory {
+    /// The provider this category's releases are added to, when several are in use.
+    /// Unset is the default provider.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
 }
 
 impl Default for ArrConfig {
@@ -553,6 +566,7 @@ impl Default for ArrConfig {
             username: DEFAULT_ARR_USERNAME.to_string(),
             password: None,
             servers: Vec::new(),
+            categories: BTreeMap::new(),
         }
     }
 }
@@ -564,6 +578,7 @@ impl std::fmt::Debug for ArrConfig {
             .field("username", &self.username)
             .field("password", &redacted(&self.password))
             .field("servers", &self.servers)
+            .field("categories", &self.categories)
             .finish()
     }
 }
@@ -1169,6 +1184,10 @@ pub struct WatchConfig {
     /// Delete torrent files after successful upload
     #[serde(default)]
     pub delete_after_upload: bool,
+    /// The provider files dropped in the watch folders are added to, when several are
+    /// in use. Unset is the default provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
 }
 
 /// Notification backend type
@@ -1491,6 +1510,7 @@ impl Default for WatchConfig {
             parent_folder_id: Some(0), // Root folder
             archive_directory: None,
             delete_after_upload: false,
+            provider: None,
         }
     }
 }
@@ -3500,6 +3520,7 @@ mod tests {
                 parent_folder_id: Some(0),
                 archive_directory: None,
                 delete_after_upload: false,
+                provider: None,
             },
             notifications: NotificationConfig::default(),
             api: ApiConfig::default(),

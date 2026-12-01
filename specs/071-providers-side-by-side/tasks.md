@@ -44,9 +44,9 @@ the docs page brought up to date.
 
 ## Step 5: choosing where a download goes
 
-- [ ] T050 `provider` on add (API, CLI) and on lists
-- [ ] T051 Per category and per watch folder
-- [ ] T052 `provider` in row JSON with several in use; one-provider JSON pinned
+- [x] T050 `provider` on add (API) and on the transfer list (CLI: with step 8; other lists: with step 7)
+- [x] T051 Per category and for the watch folders (`[watch] provider`: one provider for all watch folders, not one per folder)
+- [x] T052 `provider` in transfer rows with several in use; one-provider JSON pinned (file and queue rows: with step 7)
 
 ## Step 6: sign-in
 

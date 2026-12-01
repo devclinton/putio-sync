@@ -51,14 +51,42 @@ With both in use:
   Its transfers show as they were when it last answered.
 - What you can do to a file or a transfer is decided by the provider that holds it:
   retrying a transfer works for one on Put.io and answers `501` for one on Real-Debrid.
-- New transfers, watch folders, Radarr and Sonarr go to the default provider (Put.io).
-  Choosing the provider for each is not there yet.
+- New transfers, watch folders, Radarr and Sonarr go to the default provider (Put.io)
+  unless you say otherwise. See [Choosing the provider](#choosing-the-provider).
 - Search, and clearing finished transfers, act on Put.io only.
 - `GET /status` lists every provider under `providers`; `provider` is the default one.
 - `putio-sync daemon` syncs both. `putio-sync server --download` does too, with the same
   sync the daemon uses.
 
 This too has only been run against stand-in servers.
+
+### Choosing the provider
+
+- **Watch folders.** `provider` under `[watch]` names the provider that `.torrent` and
+  `.magnet` files dropped in the watch folders are added to:
+
+  ```toml
+  [watch]
+  provider = "real-debrid"
+  ```
+
+- **Radarr and Sonarr.** A category can be sent to a provider. Releases of every other
+  category go to the default one:
+
+  ```toml
+  [arr.categories.sonarr]
+  provider = "real-debrid"
+  ```
+
+- **The API.** `POST /putio/transfers` and `POST /search/add` take `"provider": "…"`.
+  Without it, a transfer saved into a folder goes to the provider that holds the folder,
+  and any other to the default provider. `GET /putio/transfers?provider=…` lists one
+  provider's transfers, and with several providers each transfer in the list carries a
+  `provider` field.
+
+Each name must be a provider in use, or the config is refused at startup (the API
+answers `400`). The two config keys are read at startup. The web UI has no provider
+choice yet, so a transfer added there goes by the rule above.
 
 ## What works
 

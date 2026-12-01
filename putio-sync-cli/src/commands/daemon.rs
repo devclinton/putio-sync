@@ -132,7 +132,15 @@ pub async fn execute_daemon(
     };
 
     // Determine watch directories; none on a provider that takes no .torrent file
-    let watch_dirs = if !provider.capabilities.torrent_file {
+    let watch_takes_torrents = config
+        .watch
+        .provider
+        .as_deref()
+        .and_then(putio_sync_client::provider_info)
+        .map_or(provider.capabilities.torrent_file, |named| {
+            named.capabilities.torrent_file
+        });
+    let watch_dirs = if !watch_takes_torrents {
         Vec::new()
     } else if watch_paths.is_empty() {
         config.watch.paths.clone()
@@ -294,7 +302,8 @@ pub async fn execute_daemon(
     );
 
     // Create and start daemon
-    let mut daemon = PutioDaemon::new(daemon_config);
+    let mut daemon =
+        PutioDaemon::new(daemon_config).with_watch_provider(config.watch.provider.clone());
     if let Some(other) = other_provider {
         daemon = daemon.with_provider(other.provider);
         // Put.io beside another provider: the jobs only Put.io has still get its client

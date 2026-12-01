@@ -30,7 +30,7 @@ use crate::models::transfers::{
 };
 use crate::models::{ListResponse, SuccessResponse};
 use axum::{
-    extract::{rejection::JsonRejection, Path, State},
+    extract::{rejection::JsonRejection, Path, Query, State},
     routing::{delete, get, post, put},
     Json, Router,
 };
@@ -65,13 +65,26 @@ pub fn router() -> Router<AppState> {
         .route("/:id/choice", delete(clear_choice))
 }
 
+/// `GET /putio/transfers?provider=`: one provider's transfers (feature 071)
+#[derive(Debug, Default, serde::Deserialize)]
+struct ListQuery {
+    #[serde(default)]
+    provider: Option<String>,
+}
+
 /// List all transfers
 ///
 /// GET /putio/transfers
 async fn list_transfers(
     State(state): State<AppState>,
+    Query(query): Query<ListQuery>,
 ) -> Result<Json<ListResponse<TransferResponse>>, ApiError> {
-    let mut listed = transfers::list_transfers(&state.client, &state.stall_tracker).await?;
+    let mut listed = transfers::list_transfers(
+        &state.client,
+        &state.stall_tracker,
+        query.provider.as_deref(),
+    )
+    .await?;
     // Which transfers have their files picked by hand, for the page's marker (feature 070)
     if let Some(db) = state.database.as_ref() {
         match db.choices().all().await {

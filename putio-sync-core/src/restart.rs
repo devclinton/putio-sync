@@ -30,6 +30,9 @@ pub const RESTART_ONLY: &[(&str, &[&str])] = &[
     ("provider", &[]),
     // So is each provider beside it (feature 071)
     ("providers", &[]),
+    // Which provider the watch folders and each category add to
+    ("watch", &["provider"]),
+    ("arr", &["categories"]),
 ];
 
 /// True when `section.key` is read only at startup
@@ -155,7 +158,10 @@ mod tests {
             for key in *keys {
                 // Optional keys are left out when unset; a key that never serialises is a typo
                 let known = fields.contains_key(*key)
-                    || matches!((*section, *key), ("api", "url" | "listen"));
+                    || matches!(
+                        (*section, *key),
+                        ("api", "url" | "listen") | ("watch", "provider") | ("arr", "categories")
+                    );
                 assert!(known, "{section}.{key} isn't a config key");
             }
         }
@@ -167,5 +173,8 @@ mod tests {
         assert!(needs_restart("database", "anything"));
         assert!(!needs_restart("api", "allowed_hosts"));
         assert!(!needs_restart("watch", "refresh_cycle"));
+        assert!(needs_restart("watch", "provider"));
+        assert!(needs_restart("arr", "categories"));
+        assert!(!needs_restart("arr", "servers"));
     }
 }

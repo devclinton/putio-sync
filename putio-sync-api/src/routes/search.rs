@@ -283,6 +283,9 @@ struct Pick {
     /// Add although the check rejected it
     #[serde(default)]
     force: bool,
+    /// The provider to add to, when several are in use (feature 071)
+    #[serde(default)]
+    provider: Option<String>,
 }
 
 /// The check's answer as the page reads it
@@ -385,16 +388,27 @@ async fn add(
             parent_id: pick.parent_id.clone(),
             choice: None,
             choose_first: false,
+            provider: pick.provider.clone(),
         },
         Source::Torrent(bytes) => {
             // Asked here so the refusal names the feature, before anything is written
-            putio_sync_client::require(&*state.client, Feature::TorrentFile)?;
+            let to = putio_sync_client::choose(
+                &*state.client,
+                pick.provider.as_deref(),
+                Some(&pick.parent_id),
+            )
+            .map_err(|e| match e {
+                putio_sync_client::ClientError::Refused(message) => ApiError::BadRequest(message),
+                e => e.into(),
+            })?;
+            putio_sync_client::require(to, Feature::TorrentFile)?;
             AddTransferRequest {
                 url: None,
                 file_data: Some(base64::engine::general_purpose::STANDARD.encode(bytes)),
                 parent_id: pick.parent_id.clone(),
                 choice: None,
                 choose_first: false,
+                provider: pick.provider.clone(),
             }
         }
     };

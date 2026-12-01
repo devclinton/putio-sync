@@ -225,6 +225,9 @@ pub struct ArrService {
     outage_threshold: Duration,
     /// Put.io folder ids by category, to skip the folder listing on each add
     category_folders: std::sync::Mutex<HashMap<String, (i64, Instant)>>,
+    /// The provider a category's releases go to, where `[arr.categories.<name>]` names
+    /// one (feature 071); the others go to the default provider
+    category_providers: HashMap<String, String>,
     /// What each saved application has for putio-sync, by [`url_key`] (feature 018, R4)
     clients: std::sync::RwLock<HashMap<String, ClientInfo>>,
     /// When each pending item was first missing from the *arr's queue; a restart starts
@@ -264,6 +267,7 @@ impl ArrService {
             blocklist_lock: Mutex::new(()),
             discovery: Mutex::new(()),
             category_folders: std::sync::Mutex::new(HashMap::new()),
+            category_providers: HashMap::new(),
             clients: std::sync::RwLock::new(HashMap::new()),
             not_found_since: Mutex::new(HashMap::new()),
             not_found_window: NOT_FOUND_WINDOW,
@@ -430,6 +434,13 @@ impl ArrService {
     /// Held while a discovery runs (feature 018)
     pub fn discovery_lock(&self) -> &Mutex<()> {
         &self.discovery
+    }
+
+    /// The provider each category's releases are added to (feature 071): category name
+    /// to provider name. A category left out goes to the default provider.
+    pub fn with_category_providers(mut self, providers: HashMap<String, String>) -> Self {
+        self.category_providers = providers;
+        self
     }
 
     /// Check releases before they reach Put.io (042), with `[precheck]` and the 009 rules
@@ -642,25 +653,23 @@ impl ArrService {
         category: &str,
         payload: Payload,
     ) -> Result<putio_sync_client::Transfer, ArrError> {
-        // A new transfer goes to the default provider (feature 071)
-        let parent = if putio_sync_client::default_of(&self.client)
-            .capabilities()
-            .save_into_folder
-        {
+        // A new transfer goes to the provider named for its category, else to the
+        // default one (feature 071)
+        let to = match self.category_providers.get(category) {
+            Some(name) => putio_sync_client::named(&self.client, name)
+                .map_err(|e| ArrError::Refused(e.to_string()))?,
+            None => putio_sync_client::default_of(&self.client),
+        };
+        let parent = if to.capabilities().save_into_folder {
             Some(self.cached_category_folder(category).await?.into())
         } else {
             None
         };
         let added = match payload {
-            Payload::Magnet(magnet) => {
-                self.client
-                    .add_transfer(NewTransfer::link(&magnet, parent))
-                    .await
-            }
+            Payload::Magnet(magnet) => to.add_transfer(NewTransfer::link(&magnet, parent)).await,
             Payload::Torrent(bytes) => {
                 let filename = format!("{}.torrent", hash);
-                self.client
-                    .add_transfer(NewTransfer::torrent(&filename, bytes, parent))
+                to.add_transfer(NewTransfer::torrent(&filename, bytes, parent))
                     .await
             }
         };

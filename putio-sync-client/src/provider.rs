@@ -602,6 +602,64 @@ pub fn target<'a>(
     }
 }
 
+/// The provider called `name` among those in use (a single provider, or a member of a
+/// set). A name that is not in use is refused, and nothing is sent anywhere.
+pub fn named<'a>(provider: &'a dyn Provider, name: &str) -> ClientResult<&'a dyn Provider> {
+    each(provider)
+        .into_iter()
+        .find(|member| member.name() == name)
+        .ok_or_else(|| not_in_use(provider, name))
+}
+
+fn not_in_use(provider: &dyn Provider, name: &str) -> ClientError {
+    let names: Vec<_> = each(provider).iter().map(|p| p.name()).collect();
+    ClientError::Refused(format!(
+        "\"{name}\" is not a provider in use in this install (in use: {})",
+        names.join(", ")
+    ))
+}
+
+/// [`named`] as a provider of its own, to hand to something that works with one
+/// provider. `None` is the default one.
+pub fn member(provider: &Arc<dyn Provider>, name: Option<&str>) -> ClientResult<Arc<dyn Provider>> {
+    let Some(members) = provider.members() else {
+        return match name {
+            Some(name) if name != provider.name() => Err(not_in_use(&**provider, name)),
+            _ => Ok(provider.clone()),
+        };
+    };
+    match name {
+        None => Ok(members[0].clone()),
+        Some(name) => members
+            .iter()
+            .find(|member| member.name() == name)
+            .cloned()
+            .ok_or_else(|| not_in_use(&**provider, name)),
+    }
+}
+
+/// The provider a new transfer goes to when the caller may name one: the named
+/// provider, else what [`target`] says. A folder on one provider with another
+/// provider's name is refused.
+pub fn choose<'a>(
+    provider: &'a dyn Provider,
+    name: Option<&str>,
+    parent: Option<&RemoteId>,
+) -> ClientResult<&'a dyn Provider> {
+    let by_folder = target(provider, parent)?;
+    let Some(name) = name else {
+        return Ok(by_folder);
+    };
+    let chosen = named(provider, name)?;
+    if parent.is_some_and(|parent| *parent != 0) && chosen.name() != by_folder.name() {
+        return Err(ClientError::Refused(format!(
+            "that folder is on {}, not on {name}",
+            by_folder.name()
+        )));
+    }
+    Ok(chosen)
+}
+
 /// `Ok` when `provider` has `feature`, else [`ClientError::NotAvailable`]. Asked before
 /// any work is done, so a feature a provider lacks is refused at once. With several
 /// providers this asks the default one; where an id says which provider is meant, ask

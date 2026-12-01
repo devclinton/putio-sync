@@ -62,6 +62,12 @@ struct Harness {
 
 impl Harness {
     async fn new() -> Self {
+        Self::with(None).await
+    }
+
+    /// With `putio`, Real-Debrid is the second provider beside that Put.io, and the
+    /// `sonarr` category is sent to Real-Debrid (feature 071, step 5)
+    async fn with(putio: Option<Arc<dyn Provider>>) -> Self {
         let server = mockito::Server::new_async().await;
         let dir = tempfile::tempdir().unwrap();
         let db = Arc::new(
@@ -73,6 +79,13 @@ impl Harness {
             RealDebrid::with_base_url("test_token".to_string(), server.url())
                 .with_busy_delay(Duration::from_millis(1)),
         );
+        let beside = putio.is_some();
+        let provider: Arc<dyn Provider> = match putio {
+            Some(putio) => {
+                Arc::new(putio_sync_client::Providers::new(putio, vec![provider]).unwrap())
+            }
+            None => provider,
+        };
         let config = DownloadConfig {
             target_directory: dir.path().join("downloads"),
             retry_initial_delay_secs: 0,
@@ -92,6 +105,12 @@ impl Harness {
             settings,
             dir.path().join("downloads"),
         );
+        let service = if beside {
+            service
+                .with_category_providers([("sonarr".to_string(), "real-debrid".to_string())].into())
+        } else {
+            service
+        };
         Self {
             server,
             dir,
@@ -299,4 +318,31 @@ async fn removing_a_finished_item_deletes_the_torrent_and_its_folder() {
     assert!(h.db.arr().get_by_hash(HASH).await.unwrap().is_none());
     assert!(!h.target().join("sonarr/Show S01").exists());
     assert!(h.target().join("sonarr").exists(), "the category stays");
+}
+
+#[tokio::test]
+async fn a_category_can_be_sent_to_the_second_provider() {
+    // Put.io is the default and answers only its transfer list: anything else asked of
+    // it (a folder for the category, the add itself) would fail the add
+    let mut putio = mockito::Server::new_async().await;
+    let listed = putio
+        .mock("GET", "/transfers/list")
+        .with_header("content-type", "application/json")
+        .with_body(r#"{"transfers":[],"status":"OK"}"#)
+        .create_async()
+        .await;
+    let client: Arc<dyn Provider> = Arc::new(
+        putio_sync_client::PutioApiClient::with_base_url("putio-token".to_string(), putio.url())
+            .with_retry_policy(putio_sync_client::RetryPolicy {
+                max_attempts: 1,
+                ..Default::default()
+            }),
+    );
+    let mut h = Harness::with(Some(client)).await;
+    h.get("/torrents", "[]".to_string()).await;
+    h.add("PACK", "Show S01", &pack_files()).await;
+    let item = h.item().await;
+    assert_eq!(item.category, "sonarr");
+    assert_eq!(item.transfer_id, Some(id("rd:PACK")));
+    drop(listed);
 }
