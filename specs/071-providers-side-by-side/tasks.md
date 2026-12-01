@@ -72,5 +72,6 @@ the docs page brought up to date.
 
 ## Step 10: docs and the real-account checklist
 
-- [ ] T100 Provider page, two-providers guide, README
+- [x] T100 Provider page, two-providers guide, README
 - [ ] T101 The checklist, run by someone with an account
+  ([real-account-checklist.md](real-account-checklist.md) written; not run yet)

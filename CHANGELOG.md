@@ -14,6 +14,10 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Added
 
+- A guide, [Use Put.io and Real-Debrid together](site/book/src/guides/two-providers.md),
+  and the Real-Debrid page reworked as a provider page: how it differs from Put.io,
+  setting it up alone or beside Put.io, and what works (071, step 10). The README
+  mentions Real-Debrid (experimental).
 - `[providers.real-debrid] existing = "ignore" | "download"` (071, step 9; experimental,
   tested against a stand-in server only): with `"ignore"`, the default beside Put.io, only
   the torrents putio-sync added are listed and downloaded; `"download"`, the default when

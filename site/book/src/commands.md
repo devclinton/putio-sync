@@ -14,7 +14,7 @@ Opens your browser for authentication and saves the token to your config file.
 API token, or with `--device` a code you type at real-debrid.com. A provider that is not
 the install's default one is added beside it (`--provider putio` works the same way when
 Real-Debrid is the default): see
-[Real-Debrid](real-debrid.md#putio-and-real-debrid-together).
+[Real-Debrid](real-debrid.md#beside-putio).
 
 ### Choosing the provider
 
