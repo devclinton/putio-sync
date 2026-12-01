@@ -44,6 +44,13 @@ section, run `putio-sync login` again and restart.
   once each at startup. A new `[auth] token` in the config file is used from the next
   request, without a restart.
 
+- Radarr and Sonarr, set up as for Put.io. Real-Debrid has no folders, so nothing is
+  made there for a category: the category only decides the folder on disk, and the files
+  land in `<download directory>/<category>/<name>`, where Radarr and Sonarr look for
+  them. A release Real-Debrid already holds is not added twice (magnet links with a hex
+  hash; a `.torrent` Real-Debrid already holds is refused by Real-Debrid). Removing a
+  finished item from Radarr or Sonarr with its data deletes the torrent from Real-Debrid.
+
 ## What does not work
 
 Real-Debrid has no folders and no equivalent for several Put.io features. These are
@@ -65,8 +72,6 @@ Also not there yet:
   only. Use `putio-sync login`.
 - Signing in with a code on Real-Debrid's website (their device sign-in). Only a pasted
   API token works.
-- Radarr and Sonarr: they send each download to a category, which putio-sync keeps as a
-  folder at the provider, and Real-Debrid has no folders. Their adds are refused.
 - The one-shot commands that talk to Put.io (`list`, `download`, `delete`, `transfers`,
   `create`, `queue add`, `free-space`, `clean-empty`).
 - Files that Real-Debrid already held before putio-sync added them are downloaded only if

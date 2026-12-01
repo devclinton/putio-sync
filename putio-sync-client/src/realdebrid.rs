@@ -147,6 +147,9 @@ struct Torrent {
     id: String,
     #[serde(default)]
     filename: String,
+    /// The info hash, in hex
+    #[serde(default)]
+    hash: String,
     #[serde(default)]
     bytes: i64,
     #[serde(default)]
@@ -380,6 +383,26 @@ fn error_for(status: StatusCode, body: &str) -> ClientError {
     }
 }
 
+/// Real-Debrid's error for adding a torrent the account already has
+const ALREADY_ACTIVE: i64 = 33;
+
+/// Whether `error` is Real-Debrid saying the torrent is already on the account
+fn already_active(error: &ClientError) -> bool {
+    error
+        .to_string()
+        .contains(&format!("Real-Debrid error {ALREADY_ACTIVE} "))
+}
+
+/// The hex info hash a magnet link names, lower case. A base32 hash is not read.
+fn magnet_hash(magnet: &str) -> Option<String> {
+    let (_, query) = magnet.split_once('?')?;
+    query
+        .split('&')
+        .filter_map(|pair| pair.strip_prefix("xt=urn:btih:"))
+        .find(|hash| hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(str::to_ascii_lowercase)
+}
+
 /// Whether an answer says "not now": the rate limit, or the service being down
 fn busy(status: StatusCode, body: &str) -> bool {
     let code = serde_json::from_str::<ErrorBody>(body)
@@ -597,6 +620,21 @@ impl RealDebrid {
                 Err(e) => warn!(torrent = %id, error = %e, "Could not choose the torrent's files"),
             }
         }
+    }
+
+    /// The transfer of the torrent with info hash `hash` that the account holds, if the
+    /// list can be read and has it
+    async fn held(&self, hash: Option<String>) -> Option<Transfer> {
+        let hash = hash?;
+        let torrents = self.torrents().await.ok()?;
+        let torrent = torrents
+            .iter()
+            .find(|t| t.hash.eq_ignore_ascii_case(&hash))?;
+        let info = match torrent.finished() {
+            true => Some(self.info(&torrent.id).await.ok()?),
+            false => None,
+        };
+        self.as_transfer(torrent, info.as_deref()).ok()
     }
 
     /// `selectFiles` with `all`: the torrent starts
@@ -898,7 +936,7 @@ impl Provider for RealDebrid {
             let added: Added =
                 match &new.source {
                     TransferSource::Link(link) if link.starts_with("magnet:") => {
-                        let (_, _, text) = self
+                        let sent = self
                             .send(
                                 Method::POST,
                                 "/torrents/addMagnet",
@@ -906,8 +944,18 @@ impl Provider for RealDebrid {
                                 Some(&[("magnet", link)]),
                                 None,
                             )
-                            .await?;
-                        parse(&text)?
+                            .await;
+                        match sent {
+                            Ok((_, _, text)) => parse(&text)?,
+                            // The account already has this torrent: it is the answer
+                            Err(e) if already_active(&e) => {
+                                return match self.held(magnet_hash(link)).await {
+                                    Some(transfer) => Ok(transfer),
+                                    None => Err(e),
+                                }
+                            }
+                            Err(e) => return Err(e),
+                        }
                     }
                     TransferSource::Link(_) => return Err(ClientError::Refused(
                         "Real-Debrid takes a magnet link or a .torrent file here, not a web link"

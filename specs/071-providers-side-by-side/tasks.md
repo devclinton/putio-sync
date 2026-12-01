@@ -22,11 +22,11 @@ the docs page brought up to date.
 
 ## Step 2: Radarr and Sonarr without provider folders
 
-- [ ] T020 Add without a category folder where the provider has none
-- [ ] T021 The category decides the local folder; kept across a restart
-- [ ] T022 Duplicate add and removal on Real-Debrid
-- [ ] T023 Tests against the stand-in; Put.io's *arr tests unchanged
-- [ ] T024 Merge with `fix/arr-sync-race`
+- [x] T020 Add without a category folder where the provider has none
+- [x] T021 The category decides the local folder; kept across a restart
+- [x] T022 Duplicate add and removal on Real-Debrid
+- [x] T023 Tests against the stand-in; Put.io's *arr tests unchanged
+- [x] T024 Merge with `fix/arr-sync-race`
 
 ## Step 3: `.torrent` adds and watch folders
 

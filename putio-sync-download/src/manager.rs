@@ -2445,7 +2445,7 @@ impl DownloadManager {
     async fn sync_downloads_inner(&self) -> DownloadResult<SyncStats> {
         info!("Starting download sync...");
         self.requeue_transient().await;
-        Ok(self.enqueue_tree_inner(0, false, true).await?.stats)
+        Ok(self.enqueue_tree_inner(0, false, true, None).await?.stats)
     }
 
     /// Queue files again whose last attempt failed on something that may have passed (a
@@ -2519,7 +2519,23 @@ impl DownloadManager {
         fixed_path: bool,
     ) -> DownloadResult<TreeReport> {
         let root_id: RemoteId = root_id.into();
-        self.enqueue_tree_inner(root_id, fixed_path, false).await
+        self.enqueue_tree_inner(root_id, fixed_path, false, None)
+            .await
+    }
+
+    /// [`Self::enqueue_tree_report`] with `fixed_path`, for a provider that keeps no
+    /// folders (feature 071): the files land under `base`, a folder relative to the
+    /// download folder, where a folder at the provider would have put them. The *arr
+    /// download client passes an item's category. The folder is stored with the queue
+    /// rows, so a restart keeps it.
+    pub async fn enqueue_tree_under(
+        &self,
+        root_id: impl Into<RemoteId>,
+        base: &str,
+    ) -> DownloadResult<TreeReport> {
+        let root_id: RemoteId = root_id.into();
+        self.enqueue_tree_inner(root_id, true, false, Some(base))
+            .await
     }
 
     async fn enqueue_tree_inner(
@@ -2527,6 +2543,7 @@ impl DownloadManager {
         root_id: impl Into<RemoteId>,
         fixed_path: bool,
         honour_stream: bool,
+        base: Option<&str>,
     ) -> DownloadResult<TreeReport> {
         let root_id: RemoteId = root_id.into();
         let mut stats = SyncStats::default();
@@ -2544,6 +2561,20 @@ impl DownloadManager {
                 error!(root_id = root_id.log(), error = %error_chain(&e), "Failed to list files from Put.io");
                 return Err(e);
             }
+        };
+        let files_with_paths = match base.map(|b| b.trim_matches('/')).filter(|b| !b.is_empty()) {
+            Some(base) => files_with_paths
+                .into_iter()
+                .map(|(file, path)| {
+                    let path = if path.is_empty() {
+                        base.to_string()
+                    } else {
+                        join_path(base, &path)
+                    };
+                    (file, path)
+                })
+                .collect(),
+            None => files_with_paths,
         };
 
         // Parent of every listed item, to match files to the transfer that made them

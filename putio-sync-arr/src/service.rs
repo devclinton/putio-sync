@@ -633,15 +633,20 @@ impl ArrService {
         Ok(AddOutcome::Added(item))
     }
 
-    /// Create the Put.io transfer in the category's folder
+    /// Create the transfer: in the category's folder at the provider, or, where the
+    /// provider keeps no folders (feature 071), as it is. The category then only decides
+    /// the folder on disk (`move_to_local`).
     async fn send_to_putio(
         &self,
         hash: &str,
         category: &str,
         payload: Payload,
     ) -> Result<putio_sync_client::Transfer, ArrError> {
-        let parent = self.cached_category_folder(category).await?;
-        let parent = Some(parent.into());
+        let parent = if self.client.capabilities().save_into_folder {
+            Some(self.cached_category_folder(category).await?.into())
+        } else {
+            None
+        };
         let added = match payload {
             Payload::Magnet(magnet) => {
                 self.client
@@ -1509,11 +1514,18 @@ impl ArrService {
         file_id: impl Into<RemoteId>,
     ) -> Result<(), ArrError> {
         let file_id: RemoteId = file_id.into();
-        let report = match self
-            .downloads
-            .enqueue_tree_report(file_id.clone(), true)
-            .await
-        {
+        // A category folder at the provider already puts the files under the category on
+        // disk. Without one, the category is given as the folder to download into.
+        let queued = if self.client.capabilities().save_into_folder {
+            self.downloads
+                .enqueue_tree_report(file_id.clone(), true)
+                .await
+        } else {
+            self.downloads
+                .enqueue_tree_under(file_id.clone(), &item.category)
+                .await
+        };
+        let report = match queued {
             Ok(report) => report,
             Err(DownloadError::ClientError(e)) if e.is_not_found() => {
                 return self.settle_gone(item, file_id).await;
@@ -1946,12 +1958,20 @@ impl ArrService {
         }
 
         if let Some(transfer_id) = &item.transfer_id {
-            if let Err(e) = self
+            match self
                 .client
                 .cancel_transfers(vec![transfer_id.clone()])
                 .await
             {
-                warn!(hash = %item.hash, error = %error_chain(&e), "Failed to cancel Put.io transfer");
+                Ok(()) => {}
+                // Where a finished transfer is its files (Real-Debrid), there is nothing
+                // to cancel: the files are deleted below, or kept
+                Err(putio_sync_client::ClientError::Refused(_)) if item.file_id.is_some() => {
+                    debug!(hash = %item.hash, "Transfer is finished; not cancelled")
+                }
+                Err(e) => {
+                    warn!(hash = %item.hash, error = %error_chain(&e), "Failed to cancel Put.io transfer")
+                }
             }
         }
         if let Some(file_id) = &item.file_id {

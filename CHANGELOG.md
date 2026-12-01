@@ -25,6 +25,11 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   alone and never shown. `putio-sync search <words>` lists results (`--json`), and the
   doctor has a Release search check. With Real-Debrid, magnet links work; `.torrent`
   upload and folders do not. See the Release search page of the docs.
+- Radarr and Sonarr work with Real-Debrid (071, step 2; experimental, tested against a
+  stand-in server only). Real-Debrid has no folders, so a category is no longer made
+  there: it decides the folder on disk, `<download directory>/<category>/<name>`, as with
+  Put.io. A magnet Real-Debrid already holds is answered with the torrent it has. Put.io
+  installs see no change.
 - `putio-sync daemon` runs with Real-Debrid (071, step 1; still experimental and not run
   with a real Real-Debrid account). Before, only `putio-sync server --download` did. The
   jobs Real-Debrid has no use for are not started and the log says so, and a changed

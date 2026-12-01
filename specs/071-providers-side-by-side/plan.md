@@ -77,8 +77,10 @@ close the remaining gaps.
 - `ArrService::send`: where the provider lacks `save_into_folder`, add with no parent
   and skip `cached_category_folder`.
 - Placement: when an item's files are queued (`move_to_local`), a provider without
-  folders gets the local folder `<category>/<root name>` through the manager's redirect,
-  recorded with the queue rows so a restart keeps it. `output_path` reports the same
+  folders gets the local folder `<category>/<root name>` through
+  `DownloadManager::enqueue_tree_under`, which stores it in the queue rows so a restart
+  keeps it. (As built: not the redirect hook, which the pipeline already holds. The
+  folder sync leaves an item's files alone until then, by the race fix merged here.) `output_path` reports the same
   `target/<category>/<name>` as today.
 - Real-Debrid specifics: "already active" (error 33) on an add of a hash the account
   holds is answered as a duplicate with the existing torrent; removal by the *arr deletes

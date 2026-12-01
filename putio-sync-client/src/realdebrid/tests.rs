@@ -236,6 +236,40 @@ async fn a_magnet_is_added_and_every_file_is_chosen() {
 }
 
 #[tokio::test]
+async fn a_magnet_the_account_already_has_answers_with_that_torrent() {
+    const HASH: &str = "c12fe1c06bba254a9dc9f519b335aa7c1367a88a";
+    let magnet = format!("magnet:?dn=pack&xt=urn:btih:{}", HASH.to_uppercase());
+    let mut server = mockito::Server::new_async().await;
+    let refused = server
+        .mock("POST", "/torrents/addMagnet")
+        .with_status(403)
+        .with_body(r#"{"error":"torrent_already_active","error_code":33}"#)
+        .expect(2)
+        .create_async()
+        .await;
+    // Not in the list (yet): the refusal stands
+    let empty = get(&mut server, "/torrents", "[]".to_string()).await;
+    let error = rd(&server)
+        .add_transfer(NewTransfer::link(&magnet, None))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("error 33"), "{error}");
+    empty.remove_async().await;
+
+    let held = listed("HELD", "pack", "downloading", 0)
+        .replace(r#""hash":"h""#, &format!(r#""hash":"{HASH}""#));
+    get(&mut server, "/torrents", format!("[{held}]")).await;
+    let transfer = rd(&server)
+        .add_transfer(NewTransfer::link(&magnet, None))
+        .await
+        .unwrap();
+    refused.assert_async().await;
+    assert_eq!(transfer.id.to_string(), "rd:HELD");
+    assert_eq!(transfer.status, "DOWNLOADING");
+    assert_eq!(magnet_hash("magnet:?xt=urn:btih:MFRGGZDFMZTWQ2LK"), None);
+}
+
+#[tokio::test]
 async fn a_torrent_file_is_put_and_a_web_link_is_refused() {
     let mut server = mockito::Server::new_async().await;
     let put = server
