@@ -41,15 +41,17 @@
     var h = { "Content-Type": "application/json" };
     var t = token();
     if (t) {
+      // A template, not a "Bearer " string literal: scripts/i18n-extract.mjs would put that in en.json
       h.Authorization = `Bearer ${t}`;
     } else {
       if (csrf === null) {
         try {
           var res = await globalThis.fetch("/auth/status", { headers: { Accept: "application/json" } });
           var body = res.ok ? await res.json() : {};
-          csrf = (body && body.user && body.user.csrf) || "";
+          // Only a real token is kept; none (not signed in yet, or a failed call) is asked again
+          csrf = (body && body.user && body.user.csrf) || null;
         } catch (e) {
-          csrf = "";
+          csrf = null;
         }
       }
       if (csrf) h["X-CSRF-Token"] = csrf;
@@ -68,7 +70,10 @@
         headers: await headers(),
         body: JSON.stringify({ events: batch }),
       });
-      if (res && res.status === 401) queue = batch.concat(queue).slice(0, CAP);
+      if (res && (res.status === 401 || res.status === 403)) {
+        csrf = null; // a new sign-in issues a new token
+        queue = batch.concat(queue).slice(0, CAP);
+      }
     } catch (e) {
       // Dropped: a report is never worth a retry loop
     }

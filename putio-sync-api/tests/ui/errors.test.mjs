@@ -157,3 +157,44 @@ test("401_keeps_queue_other_failures_drop", async () => {
   assert.equal(t.queue.length, 0);
   assert.equal(events(calls).length, 2);
 });
+
+test("csrf_missing_at_first_is_asked_again_and_kept_events_are_sent", async () => {
+  let csrf = null;
+  const posted = [];
+  const { sb, calls, t } = load({
+    fetchImpl: async (url, init) => {
+      if (url === "/auth/status") return { ok: true, status: 200, json: async () => (csrf ? { user: { csrf } } : {}) };
+      posted.push(init.headers["X-CSRF-Token"]);
+      return { ok: false, status: csrf ? 204 : 401 };
+    },
+  });
+  sb.putioReport({ type: "page", name: "status" });
+  await t.flush();
+  assert.equal(t.queue.length, 1);
+  csrf = "new";
+  await t.flush();
+  assert.equal(calls.filter((c) => c.url === "/auth/status").length, 2);
+  assert.equal(posted[posted.length - 1], "new");
+  assert.equal(t.queue.length, 0);
+});
+
+test("403_clears_csrf_cache_and_keeps_batch", async () => {
+  let token = "old";
+  let status = 403;
+  const { sb, calls, t } = load({
+    fetchImpl: async (url) => {
+      if (url === "/auth/status") return { ok: true, status: 200, json: async () => ({ user: { csrf: token } }) };
+      return { ok: status < 300, status };
+    },
+  });
+  sb.putioReport({ type: "page", name: "status" });
+  await t.flush();
+  assert.equal(t.queue.length, 1);
+  token = "fresh";
+  status = 204;
+  await t.flush();
+  assert.equal(calls.filter((c) => c.url === "/auth/status").length, 2);
+  const last = calls.filter((c) => c.url === "/ui-events").pop();
+  assert.equal(last.init.headers["X-CSRF-Token"], "fresh");
+  assert.equal(t.queue.length, 0);
+});
