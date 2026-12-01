@@ -147,7 +147,15 @@
     }
   }
 
+  /** A dynamic import() that rejects fires no window event; its catch handler calls this.
+   * `file` is the asset path under /assets/ (e.g. "pages/settings.js"). Same gate as every
+   * report: the daemon drops it unless the answer is Yes. Never throws. */
+  function reportLoad(file, err) {
+    report(errorEvent("load", (err && err.name) || "Error", file, 0, (err && err.message) || "load failed"));
+  }
+
   globalThis.putioReport = report;
+  globalThis.putioReportLoad = reportLoad;
   globalThis.addEventListener("error", onError, true);
   globalThis.addEventListener("unhandledrejection", onRejection);
   if (globalThis.document) {

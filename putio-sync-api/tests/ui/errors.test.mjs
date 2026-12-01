@@ -198,3 +198,23 @@ test("403_clears_csrf_cache_and_keeps_batch", async () => {
   assert.equal(last.init.headers["X-CSRF-Token"], "fresh");
   assert.equal(t.queue.length, 0);
 });
+
+test("lazy_import_failure_reports_one_load_event", async () => {
+  const { sb, t, calls } = load();
+  assert.equal(typeof sb.putioReportLoad, "function");
+  sb.putioReportLoad("pages/settings.js", new SyntaxError("Unexpected token"));
+  sb.putioReportLoad("pages/settings.js", new SyntaxError("Unexpected token"));
+  assert.equal(t.queue.length, 1);
+  assert.deepEqual(
+    { ...t.queue[0] },
+    { type: "error", kind: "load", name: "SyntaxError", file: "pages/settings.js", line: 0, message: "Unexpected token" },
+  );
+  await t.flush();
+  assert.equal(events(calls)[0].length, 1);
+});
+
+test("app_js_reports_rejected_lazy_imports_and_skips_page_view", () => {
+  const app = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../ui/app.js"), "utf8");
+  assert.match(app, /loadFailed\(lazyFile\(name\), e\)/);
+  assert.match(app, /ok !== false && globalThis\.putioReport/);
+});

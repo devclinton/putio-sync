@@ -27,6 +27,9 @@ const LAZY = {
   settings: () => import("./pages/settings.js"),
   setup: () => import("./pages/setup.js"),
 };
+// Asset path of each LAZY page, for the load-error report (a rejected import() fires no window event)
+const lazyFile = (name) => `pages/${name}.js`;
+const loadFailed = (file, e) => globalThis.putioReportLoad?.(file, e);
 const loaded = {};
 const page = (name) => PAGES[name] || loaded[name];
 const known = (name) => Boolean(PAGES[name] || LAZY[name]);
@@ -223,16 +226,16 @@ function route() {
     focusNext = false;
     return void current.update({ path, query });
   }
-  mount(name, { path, query });
+  const shown = mount(name, { path, query });
   // Reported for the pages the daemon counts (the sign-in and setup pages are not among them)
-  if (name !== "login" && name !== "setup") globalThis.putioReport?.({ type: "page", name });
+  if (name !== "login" && name !== "setup") Promise.resolve(shown).then((ok) => ok !== false && globalThis.putioReport?.({ type: "page", name }));
   if (!crashChecked) {
     crashChecked = true;
-    import("./crash.js").then((m) => m.checkCrash()).then((ok) => (crashChecked = ok), () => (crashChecked = false));
+    import("./crash.js").then((m) => m.checkCrash()).then((ok) => (crashChecked = ok), (e) => ((crashChecked = false), loadFailed("crash.js", e)));
   }
   if (!consentChecked) {
     consentChecked = true;
-    import("./consent.js").then((m) => m.checkConsent()).then((ok) => (consentChecked = ok), () => (consentChecked = false));
+    import("./consent.js").then((m) => m.checkConsent()).then((ok) => (consentChecked = ok), (e) => ((consentChecked = false), loadFailed("consent.js", e)));
   }
   if (!newsChecked) {
     newsChecked = true;
@@ -250,13 +253,16 @@ function mount(name, params) {
   const seq = ++mountSeq;
   const mod = page(name);
   if (mod) return show(name, mod, params);
-  LAZY[name]().then(
+  return LAZY[name]().then(
     (m) => {
       loaded[name] = m;
       if (seq === mountSeq) show(name, m, params);
+      return true;
     },
     (e) => {
+      loadFailed(lazyFile(name), e);
       if (seq === mountSeq) toast("Couldn't load this page. Reload to try again.", "error", String(e));
+      return false;
     },
   );
 }
@@ -610,7 +616,7 @@ window.addEventListener("hashchange", route);
 // The command palette (061) loads on first use; leaving a page by the back button closes it
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 let palette = null;
-const loadPalette = () => (palette ||= import("./palette.js").catch((e) => Promise.reject(e, (palette = null))));
+const loadPalette = () => (palette ||= import("./palette.js").catch((e) => (loadFailed("palette.js", e), Promise.reject(e, (palette = null)))));
 const openPalette = () => loadPalette().then((m) => m.open(), toastError);
 window.addEventListener("hashchange", () => palette && palette.then((m) => m.close(), () => {}));
 document.addEventListener("keydown", (ev) => {
