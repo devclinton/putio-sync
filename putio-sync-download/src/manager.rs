@@ -2628,8 +2628,14 @@ impl DownloadManager {
                 HashMap::new()
             }
         };
-        // Transfers whose release check waits for Put.io (feature 042, research R8)
-        let gated = self.gated_transfers(db).await;
+        // Transfers whose release check waits for Put.io (feature 042, research R8), and,
+        // for the sync and the UI, transfers a Radarr/Sonarr item still waits on: the *arr
+        // queues those itself once it sees them finish. Taking one here deleted it from
+        // Put.io first and left the *arr asking for a file that was gone.
+        let mut gated = self.gated_transfers(db).await;
+        if !fixed_path {
+            gated.extend(arr_transfers(db).await);
+        }
         if !gated.is_empty() {
             transfers = Some(self.transfers_by_file().await);
         }
@@ -2659,7 +2665,7 @@ impl DownloadManager {
                 if transfer.is_some_and(|t| gated.contains(&t.id)) {
                     debug!(
                         file_id = file.id.log(),
-                        "Skipping file until its release is checked"
+                        "Skipping file: its transfer waits for a release check or Radarr/Sonarr"
                     );
                     stats.files_skipped += 1;
                     decide(TreeDecision::Known);
@@ -5054,6 +5060,14 @@ async fn filtered(
             rule: None,
         },
     }
+}
+
+/// Transfers of Radarr/Sonarr items not yet taken from Put.io
+async fn arr_transfers(db: &Database) -> Vec<RemoteId> {
+    db.arr().putio_transfer_ids().await.unwrap_or_else(|e| {
+        warn!(error = %e, "Failed to list Radarr/Sonarr transfers");
+        Vec::new()
+    })
 }
 
 fn matching_transfer<'t>(

@@ -320,6 +320,20 @@ impl<'a> ArrRepository<'a> {
         .map_err(tracked(DbOp::Other, "Failed to list held arr items"))
     }
 
+    /// Transfers of the items still in state `putio`. The folder sync leaves their files
+    /// to the *arr, which queues them once it sees the transfer finish.
+    pub async fn putio_transfer_ids(&self) -> DbResult<Vec<RemoteId>> {
+        sqlx::query_scalar(
+            "SELECT transfer_id FROM arr_items WHERE state = 'putio' AND transfer_id IS NOT NULL",
+        )
+        .fetch_all(self.pool)
+        .await
+        .map_err(tracked(
+            DbOp::Other,
+            "Failed to list arr transfers on Put.io",
+        ))
+    }
+
     /// The categories items have used, sorted
     pub async fn categories(&self) -> DbResult<Vec<String>> {
         sqlx::query_scalar("SELECT DISTINCT category FROM arr_items ORDER BY category")
