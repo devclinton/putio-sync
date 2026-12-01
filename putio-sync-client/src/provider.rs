@@ -428,6 +428,34 @@ pub trait Provider: Send + Sync + 'static {
     /// Delete files and folders
     fn delete_files(&self, ids: Vec<RemoteId>) -> BoxFuture<'_, ClientResult<()>>;
 
+    /// Start a failed transfer again ([`Feature::RetryTransfer`]). The answer is the
+    /// transfer afterwards, whose id may be a new one.
+    fn retry(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<Transfer>> {
+        let _ = id;
+        Box::pin(async move {
+            Err(ClientError::NotAvailable {
+                provider: self.name(),
+                feature: Feature::RetryTransfer.label(),
+            })
+        })
+    }
+
+    /// The files and folders whose names match `query` ([`Feature::Search`]), at most
+    /// `limit` of them
+    fn search<'a>(
+        &'a self,
+        query: &'a str,
+        limit: u32,
+    ) -> BoxFuture<'a, ClientResult<Vec<FileEntry>>> {
+        let _ = (query, limit);
+        Box::pin(async move {
+            Err(ClientError::NotAvailable {
+                provider: self.name(),
+                feature: Feature::Search.label(),
+            })
+        })
+    }
+
     /// The Put.io client, when this is Put.io: the way to what only Put.io has
     fn as_putio(&self) -> Option<&PutioApiClient> {
         None
@@ -830,6 +858,22 @@ impl Provider for PutioApiClient {
         Box::pin(async move { PutioApiClient::delete_files(self, numbers(&ids)?).await })
     }
 
+    fn retry(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<Transfer>> {
+        Box::pin(async move {
+            let id = id.putio()?;
+            PutioApiClient::retry_transfer(self, id).await?;
+            Ok(self.get_transfer_info(id).await?.transfer)
+        })
+    }
+
+    fn search<'a>(
+        &'a self,
+        query: &'a str,
+        limit: u32,
+    ) -> BoxFuture<'a, ClientResult<Vec<FileEntry>>> {
+        Box::pin(self.search_files(query, limit))
+    }
+
     fn as_putio(&self) -> Option<&PutioApiClient> {
         Some(self)
     }
@@ -891,6 +935,18 @@ impl<P: Provider + ?Sized> Provider for Arc<P> {
 
     fn delete_files(&self, ids: Vec<RemoteId>) -> BoxFuture<'_, ClientResult<()>> {
         (**self).delete_files(ids)
+    }
+
+    fn retry(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<Transfer>> {
+        (**self).retry(id)
+    }
+
+    fn search<'a>(
+        &'a self,
+        query: &'a str,
+        limit: u32,
+    ) -> BoxFuture<'a, ClientResult<Vec<FileEntry>>> {
+        (**self).search(query, limit)
     }
 
     fn as_putio(&self) -> Option<&PutioApiClient> {

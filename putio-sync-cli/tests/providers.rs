@@ -150,7 +150,6 @@ async fn what_is_still_putio_only_is_refused_before_anything_is_asked() {
     let dir = tempfile::tempdir().unwrap();
     let path = config(&dir);
     for args in [
-        &["transfers", "retry", "5"][..],
         &["files", "clean-empty", "--dry-run"][..],
         &["files", "list", "Movies"][..],
     ] {
@@ -163,6 +162,81 @@ async fn what_is_still_putio_only_is_refused_before_anything_is_asked() {
     }
     // No request reached the mock: nothing was mocked, and an unmatched request is a 501
     // the commands above would have reported instead
+}
+
+/// A torrent's info page, with `files` as `(id, path, bytes, selected)`
+fn info(id: &str, status: &str, hash: &str, files: &[(i64, &str, i64, u8)]) -> String {
+    let files: Vec<String> = files
+        .iter()
+        .map(|(id, path, bytes, selected)| {
+            format!(r#"{{"id":{id},"path":"{path}","bytes":{bytes},"selected":{selected}}}"#)
+        })
+        .collect();
+    listed(id, "pack", status)
+        .replace(r#""hash":"h""#, &format!(r#""hash":"{hash}""#))
+        .trim_end_matches('}')
+        .to_string()
+        + &format!(
+            r#","original_filename":"pack","files":[{}]}}"#,
+            files.join(",")
+        )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_real_debrid_torrent_is_retried_by_adding_it_again() {
+    const HASH: &str = "0123456789abcdef0123456789abcdef01234567";
+    let mut server = Server::new_async().await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = config(&dir);
+    get(
+        &mut server,
+        "/torrents/info/DEAD",
+        info("DEAD", "dead", HASH, &[]),
+    )
+    .await;
+    get(&mut server, "/torrents", "[]".to_string()).await;
+    let removed = server
+        .mock("DELETE", "/torrents/delete/DEAD")
+        .with_status(204)
+        .expect(1)
+        .create_async()
+        .await;
+    let added = server
+        .mock("POST", "/torrents/addMagnet")
+        .match_body(Matcher::UrlEncoded(
+            "magnet".into(),
+            format!("magnet:?xt=urn:btih:{HASH}"),
+        ))
+        .with_status(201)
+        .with_body(r#"{"id":"AGAIN","uri":"u"}"#)
+        .expect(1)
+        .create_async()
+        .await;
+    get(
+        &mut server,
+        "/torrents/info/AGAIN",
+        info(
+            "AGAIN",
+            "waiting_files_selection",
+            HASH,
+            &[(1, "/e1.mkv", 10, 0)],
+        ),
+    )
+    .await;
+    server
+        .mock("POST", "/torrents/selectFiles/AGAIN")
+        .with_status(204)
+        .create_async()
+        .await;
+
+    let mut cmd = cli(&server);
+    cmd.arg("--config").arg(&path);
+    run(cmd, &["transfers", "retry", "rd:DEAD"])
+        .await
+        .success()
+        .stdout(predicate::str::contains("added again as rd:AGAIN"));
+    removed.assert_async().await;
+    added.assert_async().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -284,24 +284,25 @@ pub async fn remove_transfers(
     })
 }
 
-/// Retry several transfers, one Put.io call each (Put.io has no multi-id retry); a
-/// refusal is reported for that id and the rest still run (feature 008)
+/// Retry several transfers, one call each (Put.io has no multi-id retry); a refusal is
+/// reported for that id and the rest still run (feature 008). Each id goes to its own
+/// provider: Put.io's restart, another provider's [`Provider::retry`] (feature 071).
 ///
 /// # Arguments
 ///
-/// * `client` - The shared Put.io client from `AppState`
+/// * `client` - The shared client from `AppState`
 /// * `transfer_ids` - Transfers to retry, already deduplicated
 ///
 /// # Returns
 ///
-/// The ids Put.io accepted and those it refused, with why
+/// The ids their provider accepted and those it refused, with why
 pub async fn retry_transfers(
-    client: &PutioApiClient,
-    transfer_ids: Vec<i64>,
+    client: &dyn Provider,
+    transfer_ids: Vec<RemoteId>,
 ) -> ApiResult<RetryManyResponse> {
     let mut response = RetryManyResponse::default();
     for id in transfer_ids {
-        match client.retry_transfer(id).await {
+        match retry_one(client, &id).await {
             Ok(()) => response.retried.push(id),
             Err(e) => response.failed.push(RetryFailure {
                 id,
@@ -315,6 +316,15 @@ pub async fn retry_transfers(
         "Retried transfers"
     );
     Ok(response)
+}
+
+/// Retry one transfer with the provider that holds it
+async fn retry_one(client: &dyn Provider, id: &RemoteId) -> putio_sync_client::ClientResult<()> {
+    let owner = putio_sync_client::owner(client, id)?;
+    match owner.as_putio() {
+        Some(putio) => putio.retry_transfer(id.putio()?).await,
+        None => owner.retry(id.clone()).await.map(|_| ()),
+    }
 }
 
 /// Clear the transfers in a status group from the Put.io transfer list (feature 008)

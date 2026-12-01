@@ -1611,7 +1611,7 @@ pub enum TransfersCommands {
     Retry {
         /// Transfer ID to retry
         #[arg(value_name = "ID", help = "Transfer ID to retry")]
-        transfer_id: i64,
+        transfer_id: putio_sync_client::RemoteId,
 
         /// The provider to use when several are in use (feature 071)
         #[arg(

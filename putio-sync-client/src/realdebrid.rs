@@ -56,8 +56,8 @@ pub const CAPABILITIES: Capabilities = Capabilities {
     save_into_folder: false,
     subtitle_lookup: false,
     mp4_conversion: false,
-    search: false,
-    retry_transfer: false,
+    search: true,
+    retry_transfer: true,
     clean_transfers: false,
     transfer_callback: false,
     upload: false,
@@ -1232,6 +1232,90 @@ impl Provider for RealDebrid {
                     "{id} is a folder; only a file has a download link"
                 ))),
             }
+        })
+    }
+
+    /// A failed torrent is added again from its info hash, and the failed one removed
+    /// (FR-014). Real-Debrid refuses a second torrent of a hash the account holds, so
+    /// the failed one goes first; if the add then fails, the error carries the magnet
+    /// link to add by hand.
+    fn retry(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<Transfer>> {
+        Box::pin(async move {
+            let Own::Torrent(torrent) = own(&id)? else {
+                return Err(not_found());
+            };
+            let info = self.info(torrent).await?;
+            if status_of(&info.status).1.is_none() {
+                return Err(ClientError::Refused(format!(
+                    "\"{}\" has not failed; only a failed torrent is retried",
+                    info.filename
+                )));
+            }
+            if info.hash.is_empty() {
+                return Err(ClientError::Refused(format!(
+                    "Real-Debrid gave no info hash for \"{}\", so it cannot be added again",
+                    info.filename
+                )));
+            }
+            let magnet = format!("magnet:?xt=urn:btih:{}", info.hash.to_ascii_lowercase());
+            self.delete_torrent(torrent).await?;
+            self.add_transfer(NewTransfer::link(&magnet, None))
+                .await
+                .map_err(|e| {
+                    ClientError::Refused(format!(
+                        "The failed torrent \"{}\" was removed, but adding it again failed \
+                         ({e}). Add it by hand: {magnet}",
+                        info.filename
+                    ))
+                })
+        })
+    }
+
+    /// The finished torrents' names, and the names of the folders and files inside
+    /// them, that hold every word of `query` (FR-016). One list of the torrents; each
+    /// finished torrent's page is asked for once and then kept.
+    fn search<'a>(
+        &'a self,
+        query: &'a str,
+        limit: u32,
+    ) -> BoxFuture<'a, ClientResult<Vec<FileEntry>>> {
+        Box::pin(async move {
+            let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+            if words.is_empty() {
+                return Ok(Vec::new());
+            }
+            let matches = |name: &str| {
+                let name = name.to_lowercase();
+                words.iter().all(|w| name.contains(w.as_str()))
+            };
+            let limit = limit as usize;
+            let mut found = Vec::new();
+            for torrent in self.torrents().await?.iter().filter(|t| t.finished()) {
+                let info = match self.info(&torrent.id).await {
+                    Ok(info) => info,
+                    Err(e) if e.is_not_found() => continue,
+                    Err(e) => return Err(e),
+                };
+                if info.chosen().is_empty() {
+                    continue;
+                }
+                let mut entries = vec![Self::root_entry(&info)];
+                if info.chosen().len() > 1 {
+                    for n in 0..info.dirs().len() {
+                        entries.extend(Self::entry_in(&info, &Own::Dir(&info.id, n)).ok());
+                    }
+                    for file in info.chosen() {
+                        entries.extend(Self::entry_in(&info, &Own::File(&info.id, file.id)).ok());
+                    }
+                }
+                for entry in entries.into_iter().filter(|e| matches(&e.name)) {
+                    if found.len() >= limit {
+                        return Ok(found);
+                    }
+                    found.push(entry);
+                }
+            }
+            Ok(found)
         })
     }
 

@@ -14,6 +14,13 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Added
 
+- Retry and search on Real-Debrid (071, step 9; experimental, tested against a stand-in
+  server only). Retry deletes a failed torrent and adds it again from its hash, in the web
+  UI, the API and `putio-sync transfers retry rd:…` (which prints the new id); if adding it
+  again fails, the error gives the magnet link to add by hand. Search finds finished
+  torrents, their folders and chosen files by name with one list call; with Put.io and
+  Real-Debrid together it asks both. `transfers retry` takes either provider's id. On
+  Put.io nothing changes.
 - The one-shot commands work with Real-Debrid (071, step 8; experimental, tested against
   a stand-in server only): `files list`, `download`, `files delete`, `transfers list`,
   `transfers add`, `transfers cancel`, `queue add` and `files free-space` take

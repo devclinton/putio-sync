@@ -106,29 +106,40 @@ pub async fn execute_cancel(
     Ok(())
 }
 
-/// Execute transfers retry subcommand (Put.io's; Real-Debrid has no retry yet)
+/// Execute transfers retry subcommand; the id goes to the provider that holds it.
+/// Put.io restarts the transfer; Real-Debrid adds the torrent again under a new id.
 pub async fn execute_retry(
-    transfer_id: i64,
+    transfer_id: RemoteId,
     provider: Option<String>,
     config_path: Option<PathBuf>,
 ) -> Result<()> {
     info!("Starting transfers retry command");
 
     let (config, path) = super::config_and_path(config_path)?;
-    let client = super::putio_for(
-        &config,
-        Some(&path),
-        provider.as_deref(),
-        &[putio_sync_client::Feature::RetryTransfer],
+    let client = super::provider_for(&config, Some(&path), provider.as_deref(), &[])?;
+    putio_sync_client::require_for(
+        &*client,
+        &transfer_id,
+        putio_sync_client::Feature::RetryTransfer,
     )?;
 
-    // Retry transfer
-    client
-        .retry_transfer(transfer_id)
+    let transfer = client
+        .retry(transfer_id.clone())
         .await
         .context("Failed to retry transfer")?;
 
-    println!("{}", t!("Successfully retried transfer {0}", transfer_id));
+    if transfer.id == transfer_id {
+        println!("{}", t!("Successfully retried transfer {0}", transfer_id));
+    } else {
+        println!(
+            "{}",
+            t!(
+                "Successfully retried transfer {0}; it was added again as {1}",
+                transfer_id,
+                transfer.id
+            )
+        );
+    }
 
     Ok(())
 }

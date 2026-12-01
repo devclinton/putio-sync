@@ -452,6 +452,7 @@
  "Stop putio-sync, back up the database file, and restore it or let putio-sync create a new one.": "Stop putio-sync, back up the database file, and restore it or let putio-sync create a new one.",
  "Successfully cancelled {0} transfer(s)": "Successfully cancelled {0} transfer(s)",
  "Successfully retried transfer {0}": "Successfully retried transfer {0}",
+ "Successfully retried transfer {0}; it was added again as {1}": "Successfully retried transfer {0}; it was added again as {1}",
  "Summary: {0} problem{1}, {2} warning{3}, {4} ok, {5} skipped (took {6}s)": "Summary: {0} problem{1}, {2} warning{3}, {4} ok, {5} skipped (took {6}s)",
  "Suppress all output except errors": "Suppress all output except errors",
  "Sync": "Sync",

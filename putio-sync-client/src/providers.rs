@@ -229,6 +229,59 @@ impl Provider for Providers {
         })
     }
 
+    fn retry(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<Transfer>> {
+        match owner(self, &id) {
+            Ok(member) => member.retry(id),
+            Err(e) => Box::pin(async move { Err(e) }),
+        }
+    }
+
+    /// Every member that can search, joined. A member whose search fails is left out
+    /// with a warning; the search fails only when none answers.
+    fn search<'a>(
+        &'a self,
+        query: &'a str,
+        limit: u32,
+    ) -> BoxFuture<'a, ClientResult<Vec<FileEntry>>> {
+        Box::pin(async move {
+            let searching: Vec<&Arc<dyn Provider>> = self
+                .members
+                .iter()
+                .filter(|m| m.capabilities().has(crate::Feature::Search))
+                .collect();
+            if searching.is_empty() {
+                return Err(ClientError::NotAvailable {
+                    provider: self.name(),
+                    feature: crate::Feature::Search.label(),
+                });
+            }
+            let answers = join_all(searching.iter().map(|m| m.search(query, limit))).await;
+            let mut found = Vec::new();
+            let mut failed = None;
+            let mut answered = false;
+            for (member, answer) in searching.iter().zip(answers) {
+                match answer {
+                    Ok(files) => {
+                        answered = true;
+                        found.extend(files);
+                    }
+                    Err(e) => {
+                        tracing::warn!(
+                            provider = member.name(),
+                            error = %e,
+                            "Could not search this provider; its files are left out this time"
+                        );
+                        failed.get_or_insert(e);
+                    }
+                }
+            }
+            match failed {
+                Some(e) if !answered => Err(e),
+                _ => Ok(found),
+            }
+        })
+    }
+
     /// The Put.io member, if there is one
     fn as_putio(&self) -> Option<&PutioApiClient> {
         self.members.iter().find_map(|m| m.as_putio())

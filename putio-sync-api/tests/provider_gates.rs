@@ -67,7 +67,7 @@ async fn calls_only_putio_can_answer_are_refused_with_501() {
             Some(json!({ "file_data": "ZDg6YW5ub3VuY2U=" })),
             ".torrent",
         ),
-        // The stand-in can search, but the search here is written against Put.io
+        // The stand-in says it can search but has no search of its own
         (Method::GET, "/putio/files/search?q=film", None, "search"),
         (Method::GET, "/putio/files?path=/Shows", None, "folders"),
         (

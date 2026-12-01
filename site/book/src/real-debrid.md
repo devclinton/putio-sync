@@ -104,10 +104,11 @@ With both in use:
 - A provider that cannot be reached is skipped with a warning, and the other carries on.
   Its transfers show as they were when it last answered.
 - What you can do to a file or a transfer is decided by the provider that holds it:
-  retrying a transfer works for one on Put.io and answers `501` for one on Real-Debrid.
+  clearing finished transfers works for Put.io's and answers `501` for Real-Debrid's.
 - New transfers, watch folders, Radarr and Sonarr go to the default provider (Put.io)
   unless you say otherwise. See [Choosing the provider](#choosing-the-provider).
-- Search, and clearing finished transfers, act on Put.io only.
+- Search asks both and lists what each holds. Clearing finished transfers acts on Put.io
+  only.
 - `GET /status` lists every provider under `providers`; `provider` is the default one.
 - `putio-sync daemon` syncs both. `putio-sync server --download` does too, with the same
   sync the daemon uses.
@@ -179,8 +180,7 @@ a command says it is not available):
   that depend on Put.io folders, empty-folder cleanup
 - Moving and renaming files
 - Put.io's subtitle lookup and MP4 conversion
-- Searching files by name
-- Retrying a failed transfer, and clearing finished transfers from the list
+- Clearing finished transfers from the list
 - Disk space numbers: Real-Debrid has no storage quota, so used and free space show as 0
 
 Also not there yet:
@@ -189,11 +189,23 @@ Also not there yet:
   `putio-sync login`, or the setup wizard in the browser.
 - The setup wizard sets up one provider, the one the config names. A second provider is
   added with `putio-sync login --provider`.
-- `transfers retry` and `files clean-empty`. The other one-shot commands work with
+- `files clean-empty`. The other one-shot commands work with
   Real-Debrid: see [Choosing the provider](commands.md#choosing-the-provider).
 - Files that Real-Debrid already held before putio-sync added them are downloaded only if
   you chose their files on Real-Debrid yourself. putio-sync does not choose files for a
   torrent it did not add.
+
+## Retry and search
+
+- **Retry** a failed torrent (Retry on the Transfers page, `POST
+  /putio/transfers/{id}/retry`, or `putio-sync transfers retry rd:…`): Real-Debrid has no
+  retry of its own, so putio-sync deletes the failed torrent and adds it again from its
+  hash. The new torrent has a new id (`transfers retry` prints it). Only a torrent that
+  failed is retried. If adding it again fails, the error says so and gives the magnet
+  link to add by hand, because the failed torrent is already gone. Re-add stays Put.io's.
+- **Search** (the search box, `GET /putio/files/search`) looks through the names of the
+  finished torrents, their folders and their chosen files, with one list of your
+  torrents and no request per file. Every word must match, in any case.
 
 ## Things to know
 

@@ -180,19 +180,24 @@ async fn remove_transfer(
         .map(Json)
 }
 
-/// Retry a failed transfer; answers with the transfer as Put.io reports it afterwards
+/// Retry a failed transfer; answers with the transfer as its provider reports it
+/// afterwards. Put.io restarts it; Real-Debrid adds the torrent again, so the answer
+/// carries the new transfer's id (feature 071).
 ///
 /// POST /putio/transfers/:id/retry
 async fn retry_transfer(
     State(state): State<AppState>,
     Path(transfer_id): Path<RemoteId>,
 ) -> Result<Json<TransferResponse>, ApiError> {
-    transfers::retry_transfer(
-        putio_for_id(&state.client, &transfer_id, Feature::RetryTransfer)?,
-        putio_id(&transfer_id)?,
-    )
-    .await
-    .map(Json)
+    putio_sync_client::require_for(&*state.client, &transfer_id, Feature::RetryTransfer)?;
+    let owner = putio_sync_client::owner(&*state.client, &transfer_id)?;
+    if let Some(putio) = owner.as_putio() {
+        return transfers::retry_transfer(putio, putio_id(&transfer_id)?)
+            .await
+            .map(Json);
+    }
+    let transfer = owner.retry(transfer_id).await?;
+    Ok(Json(TransferResponse::from(transfer)))
 }
 
 /// Cancel a transfer and add its magnet again to the same folder (feature 007)
@@ -243,11 +248,7 @@ async fn retry_transfers(
     for id in &ids {
         putio_sync_client::require_for(&*state.client, id, Feature::RetryTransfer)?;
     }
-    let ids = ids
-        .iter()
-        .map(putio_id)
-        .collect::<Result<Vec<i64>, ApiError>>()?;
-    transfers::retry_transfers(putio_for(&state.client, Feature::RetryTransfer)?, ids)
+    transfers::retry_transfers(&*state.client, ids)
         .await
         .map(Json)
 }

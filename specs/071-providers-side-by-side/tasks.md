@@ -66,8 +66,8 @@ the docs page brought up to date.
 
 ## Step 9: retry, search, existing torrents
 
-- [ ] T090 Retry by adding again
-- [ ] T091 Search by name
+- [x] T090 Retry by adding again
+- [x] T091 Search by name
 - [ ] T092 `existing`, and marks kept in the database
 
 ## Step 10: docs and the real-account checklist

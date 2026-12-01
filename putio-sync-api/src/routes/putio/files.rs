@@ -17,8 +17,8 @@ use axum::{
     routing::{delete, get, post},
     Json, Router,
 };
+use putio_sync_client::Feature;
 use putio_sync_client::RemoteId;
-use putio_sync_client::{putio_for, Feature};
 
 // Re-export AppState from parent
 pub use crate::AppState;
@@ -67,14 +67,29 @@ async fn search(
     State(state): State<AppState>,
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    // Search is Put.io's own; refused before the query is read on a provider without it
-    let putio = putio_for(&state.client, Feature::Search)?;
+    // Refused before the query is read when no provider in use can search. Put.io
+    // searches itself; Real-Debrid's torrent and file names are filtered (071, FR-016),
+    // and with several providers every one that can search is asked.
+    let client = &*state.client;
+    let searches = putio_sync_client::each(client)
+        .iter()
+        .any(|m| m.capabilities().has(Feature::Search));
+    if !searches {
+        putio_sync_client::require(client, Feature::Search)?;
+    }
     let q = query.text()?;
-    let found = putio.search_files(q, SEARCH_LIMIT).await.map_err(|e| {
-        tracing::warn!(error = %e, "put.io search failed");
-        ApiError::BadGateway("Put.io search failed".to_string()).with_details(e.to_string())
+    let found = client.search(q, SEARCH_LIMIT).await.map_err(|e| {
+        // A provider that says it searches but has no search written is a 501, not a 502
+        if let putio_sync_client::ClientError::NotAvailable { .. } = e {
+            return ApiError::from(e);
+        }
+        let label = putio_sync_client::provider_info(client.name())
+            .map(|info| info.label)
+            .unwrap_or("The provider");
+        tracing::warn!(error = %e, provider = client.name(), "file search failed");
+        ApiError::BadGateway(format!("{label} search failed")).with_details(e.to_string())
     })?;
-    tracing::debug!(hits = found.len(), "put.io search");
+    tracing::debug!(hits = found.len(), "file search");
     let files: Vec<PutioHit> = found
         .into_iter()
         .map(|f| PutioHit {

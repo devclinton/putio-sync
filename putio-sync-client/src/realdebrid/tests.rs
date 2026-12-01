@@ -89,10 +89,13 @@ fn it_says_what_it_cannot_do() {
     assert_eq!(info.capabilities, CAPABILITIES);
     // A .torrent file and nothing else of the optional features; links that run out, no
     // token on a download
+    // and retry and search, which are done here the Real-Debrid way (071, step 9)
     assert_eq!(
         CAPABILITIES,
         Capabilities {
             torrent_file: true,
+            retry_transfer: true,
+            search: true,
             ..Capabilities::default()
         }
     );
@@ -101,7 +104,13 @@ fn it_says_what_it_cannot_do() {
     assert!(provider.as_putio().is_none());
     for feature in crate::Feature::ALL {
         let asked = crate::require(&*provider, feature);
-        if feature == crate::Feature::TorrentFile {
+        if [
+            crate::Feature::TorrentFile,
+            crate::Feature::RetryTransfer,
+            crate::Feature::Search,
+        ]
+        .contains(&feature)
+        {
             asked.unwrap();
         } else {
             assert!(asked.unwrap_err().is_not_available());
@@ -1085,4 +1094,126 @@ async fn a_pasted_token_is_never_renewed() {
         .await;
     assert!(rd(&server).account().await.is_err());
     never.assert_async().await;
+}
+
+#[tokio::test]
+async fn a_failed_torrent_is_added_again_from_its_hash_and_the_failed_one_removed() {
+    const HASH: &str = "0123456789abcdef0123456789abcdef01234567";
+    let mut server = mockito::Server::new_async().await;
+    let dead = page("DEAD", "pack", "dead", &[]).replace(
+        r#""hash":"h""#,
+        &format!(r#""hash":"{}""#, HASH.to_uppercase()),
+    );
+    get(&mut server, "/torrents/info/DEAD", dead).await;
+    let removed = server
+        .mock("DELETE", "/torrents/delete/DEAD")
+        .with_status(204)
+        .expect(1)
+        .create_async()
+        .await;
+    let added = server
+        .mock("POST", "/torrents/addMagnet")
+        .match_body(Matcher::UrlEncoded(
+            "magnet".into(),
+            format!("magnet:?xt=urn:btih:{HASH}"),
+        ))
+        .with_status(201)
+        .with_body(r#"{"id":"AGAIN","uri":"u"}"#)
+        .expect(1)
+        .create_async()
+        .await;
+    get(
+        &mut server,
+        "/torrents/info/AGAIN",
+        page("AGAIN", "pack", "waiting_files_selection", PACK),
+    )
+    .await;
+    let chosen = server
+        .mock("POST", "/torrents/selectFiles/AGAIN")
+        .with_status(204)
+        .expect(1)
+        .create_async()
+        .await;
+
+    let transfer = rd(&server).retry(id("rd:DEAD")).await.unwrap();
+    assert_eq!(transfer.id, id("rd:AGAIN"));
+    removed.assert_async().await;
+    added.assert_async().await;
+    chosen.assert_async().await;
+}
+
+#[tokio::test]
+async fn only_a_failed_torrent_is_retried_and_a_failed_add_says_what_to_do() {
+    const HASH: &str = "89abcdef0123456789abcdef0123456789abcdef";
+    let mut server = mockito::Server::new_async().await;
+    get(
+        &mut server,
+        "/torrents/info/BUSY",
+        page("BUSY", "busy", "downloading", &[]),
+    )
+    .await;
+    let error = rd(&server).retry(id("rd:BUSY")).await.unwrap_err();
+    assert!(error.to_string().contains("has not failed"), "{error}");
+
+    let failed = page("BAD", "bad", "magnet_error", &[])
+        .replace(r#""hash":"h""#, &format!(r#""hash":"{HASH}""#));
+    get(&mut server, "/torrents/info/BAD", failed).await;
+    server
+        .mock("DELETE", "/torrents/delete/BAD")
+        .with_status(204)
+        .create_async()
+        .await;
+    server
+        .mock("POST", "/torrents/addMagnet")
+        .with_status(400)
+        .with_body(r#"{"error":"infringing_file","error_code":35}"#)
+        .create_async()
+        .await;
+    let error = rd(&server)
+        .retry(id("rd:BAD"))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("was removed"), "{error}");
+    assert!(
+        error.contains(&format!("magnet:?xt=urn:btih:{HASH}")),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn search_matches_every_word_in_torrent_folder_and_file_names() {
+    let mut server = mockito::Server::new_async().await;
+    account(&mut server).await;
+    let provider = rd(&server);
+
+    let names = |found: Vec<FileEntry>| -> Vec<String> {
+        found
+            .into_iter()
+            .map(|f| format!("{} {}", f.id, f.name))
+            .collect()
+    };
+    // A file inside a pack, by a word of its name, in any case
+    assert_eq!(
+        names(provider.search("E2", 10).await.unwrap()),
+        ["rd:PACK:2 e2.mkv"]
+    );
+    // A folder inside a pack, and the pack itself
+    assert_eq!(
+        names(provider.search("season", 10).await.unwrap()),
+        ["rd:PACK:d0 Season 1"]
+    );
+    assert_eq!(
+        names(provider.search("show s01", 10).await.unwrap()),
+        ["rd:PACK Show S01"]
+    );
+    // Every word must be there; the one-file torrent is its file
+    assert!(provider.search("show film", 10).await.unwrap().is_empty());
+    assert_eq!(
+        names(provider.search("film", 10).await.unwrap()),
+        ["rd:ONE:1 film.mkv"]
+    );
+    // The limit, and nothing for nothing
+    assert_eq!(provider.search("mkv", 2).await.unwrap().len(), 2);
+    assert!(provider.search("  ", 10).await.unwrap().is_empty());
 }

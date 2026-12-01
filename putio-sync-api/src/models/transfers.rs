@@ -279,17 +279,17 @@ pub struct ClearResponse {
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct RetryFailure {
     /// Transfer ID
-    pub id: i64,
-    /// Why Put.io refused
+    pub id: RemoteId,
+    /// Why the provider refused
     pub error: String,
 }
 
 /// Answer to `POST /putio/transfers/retry`
 #[derive(Debug, Serialize, Deserialize, Default)]
 pub struct RetryManyResponse {
-    /// Transfers Put.io accepted, in request order
-    pub retried: Vec<i64>,
-    /// Transfers Put.io refused
+    /// Transfers their provider accepted, in request order
+    pub retried: Vec<RemoteId>,
+    /// Transfers their provider refused
     pub failed: Vec<RetryFailure>,
 }
 
