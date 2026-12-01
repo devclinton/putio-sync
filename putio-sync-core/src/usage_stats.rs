@@ -15,7 +15,10 @@
 use crate::config::Config;
 use crate::error::{CoreError, CoreResult};
 use crate::net_guard::{self, GuardedResolver, Reach};
-use crate::ui_events::{error_count_bucket, usage_bucket, FEATURES, PAGES, SECTIONS};
+use crate::ui_events::{
+    error_count_bucket, usage_bucket, ERROR_KINDS, ERROR_NAMES, FEATURES, PAGES, ROUTE_GROUPS,
+    SECTIONS,
+};
 use chrono::{DateTime, Duration as Span, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -188,6 +191,86 @@ pub struct UiCounts {
     pub usage: Vec<(String, String, u64)>,
     /// Error signatures and their counts
     pub errors: Vec<(ErrorKey, u64)>,
+}
+
+/// One stored web UI row with its summed count, as the database holds it
+#[derive(Debug, Clone)]
+pub struct UiRow {
+    /// `page`, `section`, `feature` or an error kind
+    pub kind: String,
+    /// Page, section, feature, error name or route group
+    pub name: String,
+    /// Script an error came from; empty for usage
+    pub file: String,
+    /// Line (HTTP status for `api` errors); 0 for usage
+    pub line: u32,
+    /// The putio-sync version that recorded the row
+    pub version: String,
+    /// Summed count
+    pub count: u64,
+}
+
+/// First day of the 7-day window (today and the six days before), UTC, as `YYYY-MM-DD`
+pub fn ui_window_start(now: DateTime<Utc>) -> String {
+    (now - Span::days(6)).format("%Y-%m-%d").to_string()
+}
+
+fn shipped_file(file: &str) -> bool {
+    let ok = |s: &str| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    };
+    let mut parts = file.split('/');
+    let (first, second, third) = (parts.next(), parts.next(), parts.next());
+    if third.is_some() {
+        return false;
+    }
+    let leaf = second.or(first).unwrap_or("");
+    let dir_ok = second.is_none() || first.is_some_and(ok);
+    dir_ok && leaf.strip_suffix(".js").is_some_and(ok)
+}
+
+impl UiCounts {
+    /// Counts for `version` only, from stored rows. Free text cannot pass: an error name
+    /// outside the fixed lists becomes `other`, a file that is not a shipped script name
+    /// becomes `other`, and a row of any other kind is dropped.
+    pub fn from_rows(rows: impl IntoIterator<Item = UiRow>, version: &str) -> UiCounts {
+        let mut out = UiCounts::default();
+        for r in rows.into_iter().filter(|r| r.version == version) {
+            match r.kind.as_str() {
+                "page" | "section" | "feature" => out.usage.push((r.kind, r.name, r.count)),
+                k if ERROR_KINDS.contains(&k) => {
+                    let names = if k == "api" {
+                        ROUTE_GROUPS
+                    } else {
+                        ERROR_NAMES
+                    };
+                    let name = if names.contains(&r.name.as_str()) {
+                        r.name
+                    } else {
+                        "other".into()
+                    };
+                    let file = if r.file == "other" || shipped_file(&r.file) {
+                        r.file
+                    } else {
+                        "other".into()
+                    };
+                    out.errors.push((
+                        ErrorKey {
+                            kind: r.kind,
+                            name,
+                            file,
+                            line: r.line.min(1_000_000),
+                        },
+                        r.count,
+                    ));
+                }
+                _ => {}
+            }
+        }
+        out
+    }
 }
 
 /// Most error signatures in one payload

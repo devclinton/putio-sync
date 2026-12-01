@@ -417,13 +417,81 @@ fn payload_errors_capped_and_bucketed() {
     assert_eq!(p.ui.errors[2].line, 1);
 }
 
+fn row(kind: &str, name: &str, file: &str, line: u32, version: &str, count: u64) -> stats::UiRow {
+    stats::UiRow {
+        kind: kind.into(),
+        name: name.into(),
+        file: file.into(),
+        line,
+        version: version.into(),
+        count,
+    }
+}
+
 #[test]
 fn payload_has_no_message() {
-    // The counts type has no message field; what a log holds can never reach the payload
+    // Rows go through the same mapping the API and CLI use. Free text in any field that
+    // could carry it (name, file, kind, or a usage name) must not reach the payload.
+    let secret = "SECRETMARK";
+    let rows = vec![
+        row(
+            "uncaught",
+            &format!("TypeError: {secret} at /home/bob"),
+            "pages/status.js",
+            7,
+            "1.0.0",
+            3,
+        ),
+        row(
+            "load",
+            "SyntaxError",
+            &format!("{secret}/../x.js"),
+            8,
+            "1.0.0",
+            2,
+        ),
+        row("api", &format!("{secret}-route"), "api.js", 500, "1.0.0", 1),
+        row(secret, "TypeError", "api.js", 1, "1.0.0", 1),
+        row("page", secret, "", 0, "1.0.0", 4),
+        row("uncaught", "Error", "app.js", 1, "0.0.1", 9),
+    ];
+    let counts = stats::UiCounts::from_rows(rows, "1.0.0");
+    // Old-version row dropped, unknown kind dropped, names and files fall back to `other`
+    assert_eq!(counts.errors.len(), 3);
+    assert!(counts
+        .errors
+        .iter()
+        .all(|(k, _)| k.name == "other" || k.name == "SyntaxError"));
     let mut i = Inputs::default();
-    i.ui.errors = vec![(ek("uncaught", 7), 2)];
+    i.ui = counts;
     let json = serde_json::to_string(&stats::payload(&Config::default(), &i, "id")).unwrap();
-    assert!(!json.contains("message"));
-    assert!(!json.contains("secret token in the log"));
+    assert!(!json.contains(secret), "{json}");
+    assert!(!json.contains("/home"), "{json}");
+    assert!(json.contains("\"file\":\"pages/status.js\""));
     assert!(json.contains("\"count\":\"2-10\""));
+    assert!(!json.contains("0.0.1"));
+}
+
+#[test]
+fn shipped_files_are_one_directory_deep_at_most() {
+    let f = |file: &str| {
+        stats::UiCounts::from_rows(vec![row("load", "Error", file, 1, "v", 1)], "v").errors[0]
+            .0
+            .file
+            .clone()
+    };
+    assert_eq!(f("pages/status.js"), "pages/status.js");
+    assert_eq!(f("api.js"), "api.js");
+    assert_eq!(f("a/b/c.js"), "other");
+    assert_eq!(f("../x.js"), "other");
+    assert_eq!(f("Status.js"), "other");
+    assert_eq!(f(""), "other");
+}
+
+#[test]
+fn window_start_is_six_days_back_utc() {
+    let now = DateTime::parse_from_rfc3339("2026-12-07T01:00:00Z")
+        .unwrap()
+        .with_timezone(&Utc);
+    assert_eq!(stats::ui_window_start(now), "2026-12-01");
 }
