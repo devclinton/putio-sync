@@ -347,6 +347,28 @@ impl<'a> NewTransfer<'a> {
     }
 }
 
+/// How much of an account is in use (feature 071). A provider without a storage quota
+/// has no `quota` and says what it limits instead.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Usage {
+    /// The storage quota in bytes; `None` where the provider has none
+    pub quota: Option<Quota>,
+    /// Transfers running now, where the provider limits how many run at once
+    pub active_transfers: Option<u32>,
+    /// The most transfers that may run at once
+    pub transfer_limit: Option<u32>,
+    /// Whole days of the paid plan left, where the provider says
+    pub premium_days: Option<i64>,
+}
+
+/// A storage quota, in bytes
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct Quota {
+    pub size: i64,
+    pub used: i64,
+    pub free: i64,
+}
+
 /// A cloud account that fetches torrents and links and serves the files back
 pub trait Provider: Send + Sync + 'static {
     /// Short stable name, `"putio"`
@@ -357,6 +379,22 @@ pub trait Provider: Send + Sync + 'static {
 
     /// The account and its space
     fn account(&self) -> BoxFuture<'_, ClientResult<AccountInfo>>;
+
+    /// How much of the account is in use. The quota of [`Self::account`], unless the
+    /// provider has none and says so.
+    fn usage(&self) -> BoxFuture<'_, ClientResult<Usage>> {
+        Box::pin(async {
+            let disk = self.account().await?.disk;
+            Ok(Usage {
+                quota: Some(Quota {
+                    size: disk.size,
+                    used: disk.used,
+                    free: disk.avail,
+                }),
+                ..Usage::default()
+            })
+        })
+    }
 
     /// Add a transfer
     fn add_transfer<'a>(&'a self, new: NewTransfer<'a>) -> BoxFuture<'a, ClientResult<Transfer>>;

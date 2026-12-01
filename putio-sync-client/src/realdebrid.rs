@@ -219,6 +219,18 @@ struct User {
     kind: String,
     #[serde(default)]
     avatar: Option<String>,
+    /// Seconds of premium left
+    #[serde(default)]
+    premium: i64,
+}
+
+/// `GET /torrents/activeCount`
+#[derive(Debug, Deserialize)]
+struct ActiveCount {
+    #[serde(default)]
+    nb: u32,
+    #[serde(default)]
+    limit: u32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1010,6 +1022,21 @@ impl Provider for RealDebrid {
                 },
                 can_create_sub_account: false,
                 avatar_url: user.avatar,
+            })
+        })
+    }
+
+    /// Real-Debrid has no storage quota: the torrents running of the most allowed, and
+    /// the days of premium left. The torrent count is left out when it cannot be asked.
+    fn usage(&self) -> BoxFuture<'_, ClientResult<crate::Usage>> {
+        Box::pin(async {
+            let user = self.user().await?;
+            let active: Option<ActiveCount> = self.get("/torrents/activeCount", &[]).await.ok();
+            Ok(crate::Usage {
+                quota: None,
+                active_transfers: active.as_ref().map(|a| a.nb),
+                transfer_limit: active.as_ref().map(|a| a.limit),
+                premium_days: Some(user.premium.max(0) / 86_400),
             })
         })
     }

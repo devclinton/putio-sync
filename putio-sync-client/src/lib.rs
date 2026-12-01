@@ -104,7 +104,7 @@ pub use probe::AccountProbe;
 pub use provider::{
     choose, default_of, each, link_to_keep, member, named, owner, putio_for, putio_for_id, require,
     require_for, require_putio, target, Capabilities, Feature, InvalidRemoteId, NewTransfer,
-    Provider, RemoteId, TransferSource,
+    Provider, Quota, RemoteId, TransferSource, Usage,
 };
 pub use providers::Providers;
 pub use registry::{

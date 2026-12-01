@@ -2922,6 +2922,17 @@ impl Config {
         name: &str,
         signin: &putio_sync_client::realdebrid::device::Signin,
     ) -> CoreResult<()> {
+        Self::edit_sign_ins(path, |config| config.set_provider_signin(name, signin))
+    }
+
+    /// Change how providers sign in, in the config file at `path`: `change` is applied
+    /// to the file's own content and only `[auth]`, `[provider]`, `[providers.*]`,
+    /// `[watch]` and `[arr]` are written, key by key (a provider signed out of is also
+    /// taken off the watch folders and categories), so everything else, comments included, stays as on disk.
+    pub fn edit_sign_ins<P: AsRef<Path>>(
+        path: P,
+        change: impl FnOnce(&mut Config),
+    ) -> CoreResult<()> {
         let path = path.as_ref();
         let unreadable = |what: &str| {
             CoreError::ConfigError(format!(
@@ -2935,7 +2946,12 @@ impl Config {
             })?;
             Ok(all
                 .into_iter()
-                .filter(|(key, _)| key == "auth" || key == "providers")
+                .filter(|(key, _)| {
+                    matches!(
+                        key.as_str(),
+                        "auth" | "providers" | "provider" | "watch" | "arr"
+                    )
+                })
                 .collect())
         };
         let path = fs::canonicalize(path).map_err(|_| unreadable("read"))?;
@@ -2944,7 +2960,7 @@ impl Config {
             contents.parse().map_err(|_| unreadable("parse"))?;
         let on_disk: Config = toml::from_str(&contents).map_err(|_| unreadable("parse"))?;
         let mut edited = on_disk.clone();
-        edited.set_provider_signin(name, signin);
+        change(&mut edited);
         edit_table(
             document.as_table_mut(),
             &sections(&on_disk)?,
@@ -2952,6 +2968,28 @@ impl Config {
         );
         let permissions = fs::metadata(&path).ok().map(|m| m.permissions());
         write_atomically(&path, &document.to_string(), permissions)
+    }
+
+    /// Sign the provider `name` in with a pasted `token`: `[auth]` for the default
+    /// provider, `[providers.<name>]` (switched on) for one beside it. What renewed an
+    /// earlier device sign-in is removed: nothing renews a pasted token.
+    pub fn set_provider_token(&mut self, name: &str, token: &str) {
+        if let Some(section) = self.providers.get_mut(name) {
+            section.client_id = None;
+            section.client_secret = None;
+            section.refresh_token = None;
+            section.token_expires_at = None;
+        }
+        if self.provider.name == name {
+            if let Some(section) = self.providers.get_mut(name) {
+                section.token = None;
+            }
+            self.auth = Some(AuthConfig::with_token(token.to_string()));
+        } else {
+            let section = self.providers.entry(name.to_string()).or_default();
+            section.enabled = true;
+            section.token = Some(token.to_string());
+        }
     }
 
     /// Put a device sign-in of the provider `name` in this config: see

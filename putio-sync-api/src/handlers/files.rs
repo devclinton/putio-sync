@@ -36,10 +36,21 @@ pub async fn list_files(
     let files_response = client.list_files(parent_id).await?;
 
     // Convert to response models
+    // With several providers each row says whose it is (071)
+    let several = client.members().is_some();
     let file_responses: Vec<FileResponse> = files_response
         .files
         .into_iter()
-        .map(FileResponse::from)
+        .map(|entry| {
+            let provider = several
+                .then(|| putio_sync_client::owner(client, &entry.id).ok())
+                .flatten()
+                .map(|owner| owner.name().to_string());
+            FileResponse {
+                provider,
+                ..FileResponse::from(entry)
+            }
+        })
         .collect();
 
     Ok(ListResponse::new(file_responses))

@@ -56,9 +56,9 @@ the docs page brought up to date.
 
 ## Step 7: web UI
 
-- [ ] T070 Settings › Providers
-- [ ] T071 Badge, filter, add-dialog choice, per-row gating
-- [ ] T072 Storage per provider, "no quota"
+- [x] T070 Settings › Providers: `GET/PUT /providers`, `PUT /providers/:name/token` (checked with the provider, written key by key with `Config::edit_sign_ins`), `DELETE /providers/:name`, the card. Left out: signing in with a code from the card
+- [x] T071 Badge, filter, add-dialog choice, per-row gating (`provider` on Files, Queue and Active rows only with several providers)
+- [x] T072 Storage per provider, "no quota": `Provider::usage`, `GET /providers/:name/usage`, shown on the card. The Put.io page's storage card stays the default provider's
 
 ## Step 8: one-shot commands
 

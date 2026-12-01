@@ -97,6 +97,10 @@ impl Provider for Providers {
         self.default_member().account()
     }
 
+    fn usage(&self) -> BoxFuture<'_, ClientResult<crate::Usage>> {
+        self.default_member().usage()
+    }
+
     fn add_transfer<'a>(&'a self, new: NewTransfer<'a>) -> BoxFuture<'a, ClientResult<Transfer>> {
         match target(self, new.parent.as_ref()) {
             Ok(member) => member.add_transfer(new),

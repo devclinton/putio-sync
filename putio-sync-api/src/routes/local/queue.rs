@@ -54,6 +54,10 @@ pub struct QueueItemResponse {
     /// (feature 070); read-only
     #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub transfer_id: Option<RemoteId>,
+    /// The provider that holds the file, given when several are in use (feature 071);
+    /// read-only
+    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
 }
 
 /// Queue response
@@ -155,9 +159,14 @@ async fn get_queue(
     let queue_state = state.download_manager.queue_state().await;
     // A missing source only hides the "Choose files" button
     let transfers = db.sources().transfer_ids().await.unwrap_or_default();
+    let several = state.client.members().is_some();
     let response_items: Vec<QueueItemResponse> = items
         .into_iter()
         .map(|item| QueueItemResponse {
+            provider: several
+                .then(|| putio_sync_client::owner(&*state.client, &item.file_id).ok())
+                .flatten()
+                .map(|owner| owner.name().to_string()),
             transfer_id: transfers.get(&item.file_id).cloned(),
             waiting: queue_state.for_row(&item.status, item.file_id.clone(), item.file_size),
             id: item.id,

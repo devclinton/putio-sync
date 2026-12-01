@@ -16,6 +16,12 @@ export const SECTIONS = [
     cards: [["notifications", "Email"], ["notifiers", "Push notifications"]],
   },
   {
+    id: "providers",
+    title: "Providers",
+    help: "The accounts files come from, Put.io and Real-Debrid: sign in with a token, sign out, choose the default one, and see how much of each is in use.",
+    cards: [["providers", "Providers"]],
+  },
+  {
     id: "putio",
     title: "Put.io",
     help: "Your Put.io account: linking with a code, keeping space free, removing empty folders, and uploading .torrent files from watched folders.",
@@ -97,6 +103,8 @@ const KEY_SECTION = {
   cleanup: "putio",
   storage: "putio",
   putio: "putio",
+  provider: "providers",
+  providers: "providers",
   hooks: "integrations",
   pipeline: "integrations",
   plugins: "plugins",

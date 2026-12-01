@@ -72,8 +72,30 @@ Restart after adding a provider or switching one off. A changed token alone is u
 the running daemon from its next request. `enabled = false` in that section switches the
 provider off without removing the token. The token is hidden in logs, crash reports and
 `putio-sync config show`, is not sent by the settings API and is left out of a settings
-export. The web UI cannot set it yet. With no `[providers.*]` section nothing changes
-for a Put.io install.
+export. With no `[providers.*]` section nothing changes for a Put.io install.
+
+### In the web UI
+
+**Settings › Providers** lists Put.io and Real-Debrid, with where each stands:
+
+- **Sign in** with a pasted API token. The token is checked with the provider first,
+  then saved to the config file the same way `putio-sync login` saves it; it is never
+  shown again. A new token for a provider in use is used at once.
+- **Make default** sends new transfers, watch folders, Radarr and Sonarr to that
+  provider. Both stay signed in.
+- **Sign out** removes the token of a provider that is not the default one and switches
+  it off. Watch folders and categories sent to it go to the default provider again.
+- How much of each account is in use. Real-Debrid has no storage quota, so it shows the
+  torrents running (of its limit) and the premium days left instead.
+
+Adding a provider, signing out and changing the default take effect after a restart, and
+the card says so. Signing in with a code is not on the card yet: use
+`putio-sync login --provider real-debrid --device`.
+
+With both in use, the Transfers, Put.io, Active and Queue pages mark each row with its
+provider. The Transfers page can show one provider's transfers, and its add form has a
+choice of provider (the default one is chosen to start with). Retry and Re-add show only
+on rows whose provider can do them.
 
 With both in use:
 
@@ -117,8 +139,8 @@ This too has only been run against stand-in servers.
   `provider` field.
 
 Each name must be a provider in use, or the config is refused at startup (the API
-answers `400`). The two config keys are read at startup. The web UI has no provider
-choice yet, so a transfer added there goes by the rule above.
+answers `400`). The two config keys are read at startup. The add form on the Transfers
+page has the same choice.
 
 ## What works
 

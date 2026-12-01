@@ -157,6 +157,9 @@ pub struct AppState {
     /// (feature: hot reload). Built from the initial config; share one with the config
     /// file watcher using [`AppState::with_hub`].
     pub hub: Arc<putio_sync_core::config_hub::ConfigHub>,
+    /// Where a provider's pasted token is checked, by provider name, instead of the
+    /// real service (tests)
+    pub provider_bases: Arc<std::collections::BTreeMap<String, String>>,
 }
 
 /// The engine behind the API (FR-018: a save says what applies now)
@@ -213,6 +216,7 @@ impl AppState {
         let arr = build_arr(&config, &client, database.as_ref(), &download_manager);
         AppState {
             hub: Arc::new(putio_sync_core::config_hub::ConfigHub::new(config.clone())),
+            provider_bases: Arc::default(),
             arr,
             tailscale,
             hooks,
@@ -335,6 +339,13 @@ impl AppState {
     /// never overlap
     pub fn with_cleanup(mut self, cleanup: Arc<EmptyFolderCleanup>) -> AppState {
         self.cleanup = cleanup;
+        self
+    }
+
+    /// Check a pasted token of the provider `name` against `url` instead of the real
+    /// service
+    pub fn with_provider_base_url(mut self, name: &str, url: &str) -> AppState {
+        Arc::make_mut(&mut self.provider_bases).insert(name.to_string(), url.to_string());
         self
     }
 
@@ -511,6 +522,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/plugins", routes::system::plugins::router())
         .nest("/bandwidth", routes::system::bandwidth::router())
         .nest("/verify", routes::system::verify::router())
+        .nest("/providers", routes::system::providers::router())
         .nest("/arr", routes::arr::router())
         .route("/active", axum::routing::get(routes::active::get_active))
         .route("/active/pause", axum::routing::post(routes::active::pause))

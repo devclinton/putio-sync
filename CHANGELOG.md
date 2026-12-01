@@ -25,6 +25,16 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   alone and never shown. `putio-sync search <words>` lists results (`--json`), and the
   doctor has a Release search check. With Real-Debrid, magnet links and `.torrent`
   files work; folders do not. See the Release search page of the docs.
+- **Settings › Providers** (071, step 7; experimental, Real-Debrid tested against a
+  stand-in server only): sign in to Put.io or Real-Debrid with a pasted token (checked
+  with the provider, then saved to the config file and never shown again), sign out of
+  one that is not the default, make another the default, and see how much of each
+  account is in use. Real-Debrid has no storage quota, so it shows the torrents running
+  and the premium days left. With both in use, Transfers, Put.io, Active and Queue rows
+  show their provider, Transfers can be filtered by provider, and its add form has a
+  provider choice. New API: `GET`/`PUT /providers`, `PUT /providers/:name/token`,
+  `DELETE /providers/:name`, `GET /providers/:name/usage`. A Put.io-only install sees the
+  new section and nothing else changes.
 - Real-Debrid sign-in with a code (071, step 6; experimental, never run against a real
   account): `putio-sync login --device` shows a code to type at real-debrid.com instead
   of asking for an API token, and the first-run wizard offers the same as "Link with

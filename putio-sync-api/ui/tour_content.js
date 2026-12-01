@@ -74,6 +74,7 @@ export const HELP = {
   notifications: { text: "Sends a plain-text email about the events you choose. You need the address and sign-in details of a mail server.", guide: "guides/index" },
   notifiers: { text: "Sends the same events to your phone or a chat app through a plugin. Each plugin's account and token are set on its tab in the Plugins section.", guide: "guides/index" },
   putio: { text: "Links putio-sync to your Put.io account. Linking shows a short code to enter on put.io, so your password is never typed here.", guide: "guides/first-sync" },
+  providers: { text: "Signs in to Put.io and Real-Debrid with a token, chooses the default one, and shows how much of each account is in use. Each file comes from the provider that holds it.", guide: "guides/first-sync" },
   storage: { text: "Warns when your Put.io account is nearly full, and can free space by deleting the oldest files there. It lists the files first and deletes nothing until you confirm.", guide: "guides/first-sync" },
   cleanup: { text: "Removes folders on Put.io that are left empty after their files were downloaded and deleted. It never removes a folder that still holds a file.", guide: "guides/first-sync" },
   watcher: { text: "Watches folders on this machine for .torrent files and sends each one to Put.io. Other programs can drop files there to start a download.", guide: "guides/watch-folders" },

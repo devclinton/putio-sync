@@ -185,6 +185,30 @@ async fn the_account_is_read_and_a_bad_token_is_an_auth_failure() {
 }
 
 #[tokio::test]
+async fn usage_is_the_torrents_running_and_the_premium_left_not_a_quota() {
+    let mut server = mockito::Server::new_async().await;
+    get(
+        &mut server,
+        "/user",
+        r#"{"id":42,"username":"ada","type":"premium","premium":864000}"#.into(),
+    )
+    .await;
+    get(
+        &mut server,
+        "/torrents/activeCount",
+        r#"{"nb":3,"limit":25}"#.into(),
+    )
+    .await;
+    let usage = rd(&server).usage().await.unwrap();
+    assert_eq!(usage.quota, None);
+    assert_eq!(
+        (usage.active_transfers, usage.transfer_limit),
+        (Some(3), Some(25))
+    );
+    assert_eq!(usage.premium_days, Some(10));
+}
+
+#[tokio::test]
 async fn the_token_is_never_in_what_is_printed() {
     let mut server = mockito::Server::new_async().await;
     server

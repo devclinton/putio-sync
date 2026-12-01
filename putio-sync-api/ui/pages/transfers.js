@@ -12,7 +12,7 @@ import { confirm, copyText, empty, h, poll, refill, toast } from "../app.js";
 import { bytes, duration, percent, speed, utc } from "../format.js";
 import { listControls } from "../listctl.js";
 import { chooseButton, pickFromList } from "../pick_dialog.js";
-import { gate, has, loadProvider } from "../provider.js";
+import { gate, has, loadProviders, onProvider, providerLabel, providerOf, several } from "../provider.js";
 import { selection } from "../select.js";
 
 const REFRESH_MS = 5000;
@@ -46,6 +46,8 @@ const CLEARS = [
 // The transfer an Active row links to (`?id=`): highlighted, and scrolled to once
 // The provider in use (069); null until /status answers, which reads as Put.io
 let provider = null;
+// Every provider in use (071); with several, rows carry `provider` and can be filtered
+let providers = [];
 let target = null;
 let scrolled = false;
 
@@ -62,6 +64,9 @@ export function mount(el, { query } = {}) {
     add: h("button", { type: "submit", class: "btn btn-primary" }, "Add"),
     // 070: pick the files before anything downloads
     choose: h("input", { type: "checkbox" }),
+    // 071: which provider a new transfer goes to, and which provider's rows are shown
+    to: h("select", { class: "input", "aria-label": "Add to provider", hidden: true }),
+    only: h("select", { class: "input", "aria-label": "Show the transfers of", hidden: true, onchange: () => ((shown = null), render(current)) }),
     list: h("section", { class: "card wide" }, h("p", { class: "muted", text: "Loading…" })),
   };
   current = [];
@@ -77,22 +82,34 @@ export function mount(el, { query } = {}) {
     h(
       "div",
       { class: "stack" },
-      h("form", { class: "card add-form", onsubmit: onAdd }, h("h2", { text: "Add a transfer" }), h("div", { class: "toolbar" }, els.url, els.file, els.add),
+      h("form", { class: "card add-form", onsubmit: onAdd }, h("h2", { text: "Add a transfer" }), h("div", { class: "toolbar" }, els.url, els.file, els.to, els.add),
         h("label", { class: "pick-later" }, els.choose, h("span", {}, "Choose files first", h("small", { class: "muted block", text: "A .torrent file shows its files before it is added. A magnet link or URL is added and held: nothing of it downloads until you choose its files here, once Put.io has listed them." }))),
       ),
-      h("div", { class: "toolbar" }, ctl.filter, ctl.menu),
+      h("div", { class: "toolbar" }, ctl.filter, els.only, ctl.menu),
       els.list,
     ),
   );
   // 069: what this provider cannot do is switched off; the rows are drawn again without
   // their Retry and Re-add
   const mounted = els;
-  loadProvider().then((p) => {
+  loadProviders().then((all) => {
     if (els !== mounted) return;
+    providers = all;
+    const p = all[0] || null;
     provider = p;
     gate(p, "clean_transfers", ...clears);
-    gate(p, "torrent_file", els.file);
-    if (!gate(p, "retry_transfer", els.retry)) ((shown = null), render(current));
+    // With several providers, what each row can do is decided by the provider it is on
+    const any = (feature) => all.some((x) => has(x, feature));
+    if (!any("torrent_file")) gate(p, "torrent_file", els.file);
+    if (!any("retry_transfer")) gate(p, "retry_transfer", els.retry);
+    if (several(all)) {
+      els.to.replaceChildren(...all.map((x, i) => h("option", { value: x.name, text: i === 0 ? `${x.label} (default)` : x.label })));
+      els.only.replaceChildren(h("option", { value: "", text: "All providers" }), ...all.map((x) => h("option", { value: x.name, text: x.label })));
+      els.to.hidden = false;
+      els.only.hidden = false;
+    }
+    // Drawn again with each row's provider, once the list has been drawn at all
+    if (shown !== null) ((shown = null), render(current));
   });
   timer = poll(load, REFRESH_MS);
 }
@@ -172,6 +189,7 @@ async function onAdd(ev) {
   els.add.disabled = true;
   try {
     const body = file ? { file_data: await base64(file) } : { url };
+    if (!els.to.hidden && els.to.value) body.provider = els.to.value;
     let held = false;
     if (els.choose.checked && file) {
       const preview = await post("/putio/transfers/preview", { file_data: body.file_data });
@@ -322,7 +340,7 @@ function render(list) {
   if (shown === text) return;
   shown = text;
   current = list;
-  const rows = ctl.apply(list);
+  const rows = ctl.apply(onProvider(list, els.only.value));
   // The selection survives a refresh for transfers still listed and shown
   sel.reset(rows.map((t) => t.id));
   if (rows.length === 0) {
@@ -362,7 +380,8 @@ function row(t) {
   const s = String(t.status || "").toUpperCase();
   const pct = Math.max(0, Math.min(100, Number(t.percent_done) || 0));
   const stall = t.stall;
-  const retries = has(provider, "retry_transfer");
+  const retries = has(providerOf(providers, t, provider), "retry_transfer");
+  const on = providerLabel(providers, t);
   return h(
     "tr",
     { class: t.id === target ? "highlight" : null, "aria-current": t.id === target ? "true" : null },
@@ -371,6 +390,7 @@ function row(t) {
       "td",
       { class: "name-cell name", "data-label": "Name" },
       t.name,
+      on ? h("span", { class: "badge", title: "The provider it is on", text: on }) : null,
       t.error_message ? h("small", { class: "error-text block", text: t.error_message }) : null,
       stall ? h("small", { class: "warn-text block", text: `No progress for ${duration(stall.seconds)}: ${stall.reason}` }) : null,
       // 070: its files were picked by hand, or wait for that
