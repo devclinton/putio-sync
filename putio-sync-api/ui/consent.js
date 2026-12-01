@@ -104,15 +104,30 @@ export async function checkConsent() {
  * `state.usageAnswer` holds the box (read by the wizard when it saves); `load` returns the payload and
  * `h` is the page's element builder.
  */
-export function reviewLine(state, load, h) {
+export function reviewLine(state, load, h, env) {
   state.usageAnswer ??= reviewDefaults();
   const box = h("input", { type: "checkbox", id: "setup-usage-stats" });
   box.checked = state.usageAnswer.checked;
   box.addEventListener("change", () => (state.usageAnswer.checked = box.checked));
+  const note = h("p", { class: "muted", role: "note", hidden: true });
+  // `env` resolves to `{env_override, enabled}`: with PUTIO_SYNC_USAGE_STATS set the box shows the
+  // answer it gives, can't be changed, and setup saves nothing for it
+  Promise.resolve(env?.()).then(
+    (v) => {
+      if (!v || !v.env_override) return;
+      box.checked = Boolean(v.enabled);
+      box.disabled = true;
+      state.usageAnswer = { locked: true };
+      note.hidden = false;
+      note.textContent = "Set by PUTIO_SYNC_USAGE_STATS";
+    },
+    () => {},
+  );
   return h(
     "div",
     { class: "setup-usage" },
     h("label", { class: "field check", for: "setup-usage-stats" }, box, h("span", { text: "Help improve putio-sync" })),
+    note,
     h("p", { class: "muted", text: CONSENT_TEXT }),
     sentDetails(h, load),
   );

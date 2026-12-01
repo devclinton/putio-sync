@@ -833,7 +833,11 @@ pub async fn usage_stats_show(State(state): State<SetupState>) -> Json<serde_jso
         &inputs,
         "00000000-0000-0000-0000-000000000000",
     );
-    Json(json!({ "payload": payload }))
+    Json(json!({
+        "payload": payload,
+        "env_override": putio_sync_core::usage_stats::env_override(),
+        "enabled": putio_sync_core::usage_stats::recording(&session.base.usage_stats),
+    }))
 }
 
 /// PUT /setup/usage-stats: the answer, saved with the config by `finish`

@@ -1506,6 +1506,7 @@
  "Server URL": "Server URL",
  "Server test failed: {0}": "Server test failed: {0}",
  "Service URL": "Service URL",
+ "Set by PUTIO_SYNC_USAGE_STATS": "Set by PUTIO_SYNC_USAGE_STATS",
  "Set by environment (PUTIO_SYNC_APP_ID), so it can't be changed here.": "Set by environment (PUTIO_SYNC_APP_ID), so it can't be changed here.",
  "Set by environment (PUTIO_SYNC_ARR_PASSWORD)": "Set by environment (PUTIO_SYNC_ARR_PASSWORD)",
  "Set by environment (PUTIO_SYNC_{0}_API_KEY)": "Set by environment (PUTIO_SYNC_{0}_API_KEY)",

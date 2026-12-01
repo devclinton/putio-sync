@@ -492,7 +492,7 @@ function profileReviewStep() {
     list,
     h("p", { class: "muted", text: "Nothing is downloaded until you start. A dry run shows what the first sync would fetch." }),
     dryRunBox(),
-    reviewLine(state, async () => (await call("GET", "/setup/usage-stats")).payload, h),
+    reviewLine(state, async () => (await call("GET", "/setup/usage-stats")).payload, h, () => call("GET", "/setup/usage-stats")),
     form(nav({ next: "Start syncing" }), startSyncing),
   ];
 }
@@ -764,7 +764,7 @@ function reviewStep() {
     ),
     h("p", { class: "muted", text: "Nothing is downloaded until you start. A dry run shows what the first sync would fetch." }),
     dryRunBox(),
-    reviewLine(state, async () => (await call("GET", "/setup/usage-stats")).payload, h),
+    reviewLine(state, async () => (await call("GET", "/setup/usage-stats")).payload, h, () => call("GET", "/setup/usage-stats")),
     form(nav({ next: "Save and start syncing" }), finish),
   ];
 }

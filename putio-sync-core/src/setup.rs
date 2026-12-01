@@ -855,6 +855,7 @@ mod tests {
             metrics_bind: Some("127.0.0.1:19090".to_string()),
             api_token: Some("api".to_string()),
             arr: None,
+            usage_stats: None,
         };
         assert!(choices.missing().is_empty());
         choices.apply(&mut config).unwrap();

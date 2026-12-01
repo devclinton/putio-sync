@@ -39,3 +39,23 @@ test("both Review steps render the box and finish never defaults it", async () =
   // a rejecting usage PUT is caught on its own, before /setup/finish
   assert.match(src, /try \{\s*await call\("PUT", "\/setup\/usage-stats"[^]*?\} catch \{[^]*?\}\s*\}\s*res = await call\("POST", "\/setup\/finish"\)/);
 });
+
+test("review box is locked and unsaved when PUTIO_SYNC_USAGE_STATS decides", async () => {
+  const { reviewLine, usageAnswerToSend } = await import("../../ui/consent.js");
+  const h = (tag, attrs = {}, ...kids) => {
+    const el = { tag, attrs, kids, listeners: {}, addEventListener: (t, f) => (el.listeners[t] = f) };
+    for (const k of ["text"]) if (attrs[k]) el.textContent = attrs[k];
+    return el;
+  };
+  const find = (n, pred) => (pred(n) ? n : (n.kids || []).flat().filter((k) => k && k.tag).map((k) => find(k, pred)).find(Boolean));
+  const state = {};
+  const line = reviewLine(state, async () => ({}), h, async () => ({ env_override: true, enabled: false }));
+  await new Promise((r) => setTimeout(r, 0));
+  const box = find(line, (n) => n.attrs?.type === "checkbox");
+  assert.equal(box.disabled, true);
+  assert.equal(box.checked, false);
+  const note = find(line, (n) => n.attrs?.role === "note");
+  assert.equal(note.hidden, false);
+  assert.equal(note.textContent, "Set by PUTIO_SYNC_USAGE_STATS");
+  assert.equal(usageAnswerToSend(state), null);
+});

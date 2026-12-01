@@ -37,6 +37,8 @@ struct View {
     answer: stats::Answer,
     /// Whether the answer is yes
     enabled: bool,
+    /// Whether `PUTIO_SYNC_USAGE_STATS` decides the answer; the saved one is then ignored
+    env_override: bool,
     /// Whether a receiver is configured; without one nothing is sent even when on
     endpoint_set: bool,
     /// When the receiver last accepted a send (RFC 3339), or null
@@ -69,6 +71,7 @@ fn settings_view(config: &Config) -> serde_json::Value {
     serde_json::json!({
         "answer": answer,
         "enabled": answer == stats::Answer::Yes,
+        "env_override": stats::env_override(),
         "endpoint_set": endpoint_set,
     })
 }
@@ -145,6 +148,7 @@ async fn current(state: &AppState) -> Result<View, ApiError> {
     Ok(View {
         answer,
         enabled: answer == stats::Answer::Yes,
+        env_override: stats::env_override(),
         endpoint_set,
         last_sent: saved.last_sent.clone(),
         payload: stats::payload(&config, &inputs, &saved.install_id),

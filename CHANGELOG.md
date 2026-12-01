@@ -22,6 +22,8 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   summary once a day. **See exactly what is sent** shows the JSON. No saves nothing and
   deletes the counts, however you turn it off (Settings, `putio-sync usage-stats disable`,
   the config file or `PUTIO_SYNC_USAGE_STATS=0`; a running server clears them within a minute). **Settings › Advanced › Usage and error reports** changes it later.
+- With `PUTIO_SYNC_USAGE_STATS` set, the usage checkbox in Settings and in setup is greyed out
+  and says "Set by PUTIO_SYNC_USAGE_STATS", since a saved answer would change nothing.
 - `config.example.toml` no longer answers the usage question for you: `[usage_stats] enabled`
   is commented out, so a config copied from it is asked once like any new install. The
   comments explain not set, `true` and `false`, and that `endpoint = ""` keeps counts local.

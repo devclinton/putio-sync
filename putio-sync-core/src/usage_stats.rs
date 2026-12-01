@@ -136,6 +136,16 @@ pub fn answer_with(config: &UsageStatsConfig, env: Option<&str>) -> Answer {
     }
 }
 
+/// Whether `PUTIO_SYNC_USAGE_STATS` (`1` or `0`) is deciding the answer, so the saved one is ignored
+pub fn env_override() -> bool {
+    env_override_with(std::env::var(ENV_ANSWER).ok().as_deref())
+}
+
+/// [`env_override`] with the variable's value passed in
+pub fn env_override_with(env: Option<&str>) -> bool {
+    matches!(env.map(str::trim), Some("1" | "0"))
+}
+
 /// Whether the answer is yes: usage is recorded
 pub fn recording(config: &UsageStatsConfig) -> bool {
     answer(config) == Answer::Yes
@@ -732,6 +742,13 @@ pub async fn send_now(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn env_override_is_only_one_or_zero() {
+        assert!(env_override_with(Some("1")) && env_override_with(Some(" 0 ")));
+        assert!(!env_override_with(None) && !env_override_with(Some("")));
+        assert!(!env_override_with(Some("maybe")));
+    }
+
     use super::*;
 
     #[test]
