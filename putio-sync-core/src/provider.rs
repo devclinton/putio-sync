@@ -1,16 +1,22 @@
-//! `[provider]`: which cloud provider this install uses (feature 069)
+//! `[provider]` and `[providers.<name>]`: the cloud providers this install uses
+//! (features 069 and 071)
 //!
-//! One provider per install. `name` defaults to `putio`, so a config written before
-//! this key existed means what it always did. The names come from
-//! [`putio_sync_client::PROVIDERS`]; any other name is a config error. The provider is
-//! made once at start, so a change to `name` needs a restart
+//! `[provider] name` is the default provider, signed in from `[auth]`. It defaults to
+//! `putio`, so a config written before this key existed means what it always did. The
+//! names come from [`putio_sync_client::PROVIDERS`]; any other name is a config error.
+//!
+//! `[providers.<name>]` adds one more provider beside the default, with its own token.
+//! With none of these sections there is one provider, made exactly as before; with one
+//! or more, the providers answer as a set ([`putio_sync_client::Providers`]).
+//!
+//! Providers are made once at start, so a change to either section needs a restart
 //! ([`crate::restart::RESTART_ONLY`]).
 
 use std::sync::Arc;
 
 use putio_sync_client::{
-    provider_info, registry, Capabilities, Credentials, Feature, Provider, ProviderInfo,
-    DEFAULT_PROVIDER,
+    provider_info, registry, Capabilities, Credentials, Feature, Provider, ProviderInfo, Providers,
+    PutioApiClient, DEFAULT_PROVIDER,
 };
 use serde::{Deserialize, Serialize};
 
@@ -67,6 +73,106 @@ impl CloudProviderConfig {
     }
 }
 
+/// `[providers.<name>]`: one more provider to use beside the default one (feature 071)
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(default)]
+pub struct ProviderSection {
+    /// Whether this provider is used. `false` keeps the token and leaves the provider
+    /// out.
+    pub enabled: bool,
+    /// The provider's API token.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+}
+
+impl Default for ProviderSection {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            token: None,
+        }
+    }
+}
+
+/// The token is never printed
+impl std::fmt::Debug for ProviderSection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let token = if self.token.is_some() {
+            "<set>"
+        } else {
+            "<unset>"
+        };
+        f.debug_struct("ProviderSection")
+            .field("enabled", &self.enabled)
+            .field("token", &format_args!("{token}"))
+            .finish()
+    }
+}
+
+/// The token of a `[providers.<name>]` section, when it has one that is not blank
+fn section_token(section: &ProviderSection) -> Option<&str> {
+    section
+        .token
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+}
+
+/// Check `[providers.*]`: every name is a provider this version has, a section that is
+/// on has a token, and the default provider is not given a second, different token
+pub fn validate_sections(config: &Config) -> CoreResult<()> {
+    for (name, section) in &config.providers {
+        let info = provider_info(name).ok_or_else(|| {
+            CoreError::ConfigError(format!(
+                "unknown provider \"{name}\" in [providers.{name}]; this version supports: {}",
+                putio_sync_client::provider_names().join(", ")
+            ))
+        })?;
+        if name == &config.provider.name {
+            let auth = config.auth.as_ref().and_then(|a| a.token.as_deref());
+            if section_token(section).is_some_and(|t| Some(t) != auth.map(str::trim)) {
+                return Err(CoreError::ConfigError(format!(
+                    "[providers.{name}] has a token, but {} is the default provider and signs in \
+                     from [auth]; remove the token from [providers.{name}]",
+                    info.label
+                )));
+            }
+        } else if section.enabled && section_token(section).is_none() {
+            return Err(CoreError::ConfigError(format!(
+                "[providers.{name}] has no token; set token, or enabled = false to leave {} out",
+                info.label
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The providers this config uses, default first: `[provider] name`, then every
+/// `[providers.<name>]` that is on. An unknown name is a config error.
+pub fn in_use(config: &Config) -> CoreResult<Vec<&'static ProviderInfo>> {
+    let default = config.provider.info()?;
+    validate_sections(config)?;
+    let mut all = vec![default];
+    for (name, section) in &config.providers {
+        if section.enabled && name != default.name {
+            // validate_sections has checked the name
+            all.extend(provider_info(name));
+        }
+    }
+    Ok(all)
+}
+
+/// What the providers in use can do between them: a job that needs a feature runs when
+/// any of them has it. Nothing when the config names an unknown provider.
+pub fn capabilities_in_use(config: &Config) -> Capabilities {
+    in_use(config)
+        .unwrap_or_default()
+        .into_iter()
+        .fold(Capabilities::default(), |all, info| {
+            all.or(info.capabilities)
+        })
+}
+
 /// The sign-in details in `[auth]`, for [`connect`]
 pub fn credentials(config: &Config) -> CoreResult<Credentials> {
     let missing = |what: &str| CoreError::ConfigError(what.to_string());
@@ -93,14 +199,51 @@ pub fn credentials(config: &Config) -> CoreResult<Credentials> {
     }
 }
 
-/// Make the provider the config chooses, signed in from `[auth]`
+/// What [`connect_all`] made
+pub struct Connected {
+    /// The provider to use: the one the config chooses, or the set of several
+    pub provider: Arc<dyn Provider>,
+    /// The Put.io client among them, for what only Put.io has
+    pub putio: Option<Arc<PutioApiClient>>,
+}
+
+/// Make the provider the config chooses, signed in from `[auth]`; with
+/// `[providers.<name>]` sections, the set of all of them
 ///
 /// An unknown `[provider] name` is refused here even where [`Config::validate`] only
 /// warns: there is nothing to run without a provider.
 pub fn connect(config: &Config) -> CoreResult<Arc<dyn Provider>> {
-    let info = config.provider.info()?;
-    registry::connect(info.name, credentials(config)?)
-        .map_err(|e| CoreError::ConfigError(e.to_string()))
+    connect_all(config).map(|connected| connected.provider)
+}
+
+/// [`connect`], and the Put.io client by itself when Put.io is one of the providers
+pub fn connect_all(config: &Config) -> CoreResult<Connected> {
+    let client = |e: putio_sync_client::ClientError| CoreError::ConfigError(e.to_string());
+    let mut putio = None;
+    let mut members: Vec<Arc<dyn Provider>> = Vec::new();
+    for (i, info) in in_use(config)?.into_iter().enumerate() {
+        let credentials = if i == 0 {
+            credentials(config)?
+        } else {
+            let token = config.providers.get(info.name).and_then(section_token);
+            // in_use has checked that the section is there and has a token
+            Credentials::Token(token.unwrap_or_default().to_string())
+        };
+        if info.name == DEFAULT_PROVIDER {
+            let made = Arc::new(registry::connect_putio(credentials));
+            putio = Some(made.clone());
+            members.push(made);
+        } else {
+            members.push(registry::connect(info.name, credentials).map_err(client)?);
+        }
+    }
+    let default = members.remove(0);
+    let provider = if members.is_empty() {
+        default
+    } else {
+        Arc::new(Providers::new(default, members).map_err(client)?)
+    };
+    Ok(Connected { provider, putio })
 }
 
 #[cfg(test)]
@@ -167,5 +310,86 @@ mod tests {
         config.auth = None;
         let error = connect(&config).err().expect("no auth").to_string();
         assert!(error.contains("No authentication configured"), "{error}");
+    }
+
+    const BOTH: &str = "[auth]\nauth_method = \"Token\"\ntoken = \"p\"\n\n\
+                        [providers.real-debrid]\ntoken = \"rd-secret\"\n";
+
+    #[test]
+    fn without_a_providers_section_there_is_one_provider_and_no_set() {
+        let config: Config =
+            toml::from_str("[auth]\nauth_method = \"Token\"\ntoken = \"t\"\n").unwrap();
+        assert!(config.providers.is_empty());
+        assert!(!toml::to_string(&config).unwrap().contains("providers"));
+        let names: Vec<_> = in_use(&config).unwrap().iter().map(|p| p.name).collect();
+        assert_eq!(names, ["putio"]);
+        let connected = connect_all(&config).unwrap();
+        assert!(connected.provider.members().is_none(), "no set is made");
+        assert_eq!(connected.provider.capabilities(), Capabilities::PUTIO);
+        assert!(connected.putio.is_some());
+        assert_eq!(capabilities_in_use(&config), Capabilities::PUTIO);
+    }
+
+    #[test]
+    fn a_providers_section_adds_a_provider_beside_the_default() {
+        let config: Config = toml::from_str(BOTH).unwrap();
+        config.validate().unwrap();
+        let connected = connect_all(&config).unwrap();
+        let names: Vec<_> = putio_sync_client::each(&*connected.provider)
+            .iter()
+            .map(|p| p.name())
+            .collect();
+        assert_eq!(names, ["putio", "real-debrid"]);
+        assert!(connected.putio.is_some());
+        assert!(connected.provider.as_putio().is_some());
+
+        // Real-Debrid as the default, Put.io beside it
+        let config: Config = toml::from_str(
+            "[provider]\nname = \"real-debrid\"\n[auth]\nauth_method = \"Token\"\ntoken = \"r\"\n\
+             [providers.putio]\ntoken = \"p\"\n",
+        )
+        .unwrap();
+        let connected = connect_all(&config).unwrap();
+        assert_eq!(connected.provider.name(), "real-debrid");
+        assert!(connected.putio.is_some());
+        assert_eq!(capabilities_in_use(&config), Capabilities::PUTIO);
+
+        // Switched off: the token stays in the file and the provider is left out
+        let config: Config = toml::from_str(&format!("{BOTH}enabled = false\n")).unwrap();
+        config.validate().unwrap();
+        assert!(connect(&config).unwrap().members().is_none());
+        assert!(toml::to_string(&config).unwrap().contains("rd-secret"));
+    }
+
+    #[test]
+    fn a_providers_section_that_cannot_work_is_a_config_error() {
+        let error = |text: &str| {
+            let config: Config = toml::from_str(text).unwrap();
+            config.validate().unwrap_err().to_string()
+        };
+        let unknown = error("[providers.alldebrid]\ntoken = \"t\"\n");
+        assert!(
+            unknown.contains("unknown provider \"alldebrid\""),
+            "{unknown}"
+        );
+        assert!(unknown.contains("[providers.alldebrid]"), "{unknown}");
+        let no_token = error("[providers.real-debrid]\nenabled = true\n");
+        assert!(no_token.contains("has no token"), "{no_token}");
+        let twice = error(
+            "[auth]\nauth_method = \"Token\"\ntoken = \"a\"\n[providers.putio]\ntoken = \"b\"\n",
+        );
+        assert!(twice.contains("signs in from [auth]"), "{twice}");
+        // None of them repeats a token
+        for message in [unknown, no_token, twice] {
+            assert!(!message.contains("\"t\"") && !message.contains("\"b\""));
+        }
+    }
+
+    #[test]
+    fn a_providers_token_is_never_printed() {
+        let config: Config = toml::from_str(BOTH).unwrap();
+        let printed = format!("{config:?}");
+        assert!(!printed.contains("rd-secret"), "{printed}");
+        assert!(printed.contains("<set>"), "{printed}");
     }
 }

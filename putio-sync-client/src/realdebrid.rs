@@ -899,6 +899,10 @@ impl Provider for RealDebrid {
         CAPABILITIES
     }
 
+    fn id_prefix(&self) -> Option<&'static str> {
+        Some(PREFIX)
+    }
+
     fn set_token(&self, token: String) -> bool {
         let token = token.trim().to_string();
         let mut current = self.token.write().unwrap_or_else(|e| e.into_inner());

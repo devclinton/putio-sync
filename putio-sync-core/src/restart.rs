@@ -28,6 +28,8 @@ pub const RESTART_ONLY: &[(&str, &[&str])] = &[
     ("precheck", &[]),
     // The cloud provider is made once, at startup (feature 069)
     ("provider", &[]),
+    // So is each provider beside it (feature 071)
+    ("providers", &[]),
 ];
 
 /// True when `section.key` is read only at startup

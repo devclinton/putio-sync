@@ -44,6 +44,15 @@ Which cloud provider this install uses (`[provider]`, feature 069)
 |-----|------|---------|-------------|---------|-------------|
 | `name` | string | `"putio"` |  | restart | The provider to use: `putio` (the default) or `real-debrid`. |
 
+### `[providers.<name>]`
+
+More providers to use beside the default one, each with its own token (`[providers.<name>]`, feature 071)
+
+| Key | Type | Default | Environment | Applies | Description |
+|-----|------|---------|-------------|---------|-------------|
+| `enabled` | true or false | `true` |  | restart | Whether this provider is used. `false` keeps the token and leaves the provider out. |
+| `token` | string | unset |  | restart | The provider's API token. |
+
 ## `[sync]`
 
 Sync configuration

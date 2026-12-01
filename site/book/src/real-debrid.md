@@ -1,7 +1,7 @@
 # Real-Debrid (experimental)
 
-putio-sync can use a Real-Debrid account instead of a Put.io account. One install uses
-one provider.
+putio-sync can use a Real-Debrid account instead of a Put.io account, or beside one
+(see [Put.io and Real-Debrid together](#putio-and-real-debrid-together)).
 
 > **Not tested against a real account.** This provider was written from Real-Debrid's
 > public API documentation and tested against a stand-in server only. Nobody has run it
@@ -26,6 +26,39 @@ one provider.
 
 The provider is read once at startup. To go back to Put.io, remove the `[provider]`
 section, run `putio-sync login` again and restart.
+
+## Put.io and Real-Debrid together
+
+One install can download from both accounts at once. Put.io stays the default provider,
+signed in as before; Real-Debrid is added in the config file:
+
+```toml
+[providers.real-debrid]
+token = "your Real-Debrid API token"
+```
+
+Restart after adding or changing it. `enabled = false` in that section switches the
+provider off without removing the token. The token is hidden in logs, crash reports and
+`putio-sync config show`, is not sent by the settings API and is left out of a settings
+export. For now it can only be set by editing the config file. With no `[providers.*]`
+section nothing changes for a Put.io install.
+
+With both in use:
+
+- One queue and one history hold the files of both. Each file is downloaded from the
+  provider that holds it, with that provider's token and nobody else's.
+- A provider that cannot be reached is skipped with a warning, and the other carries on.
+  Its transfers show as they were when it last answered.
+- What you can do to a file or a transfer is decided by the provider that holds it:
+  retrying a transfer works for one on Put.io and answers `501` for one on Real-Debrid.
+- New transfers, watch folders, Radarr and Sonarr go to the default provider (Put.io).
+  Choosing the provider for each is not there yet.
+- Search, and clearing finished transfers, act on Put.io only.
+- `GET /status` lists every provider under `providers`; `provider` is the default one.
+- `putio-sync daemon` syncs both. `putio-sync server --download` does too, with the same
+  sync the daemon uses.
+
+This too has only been run against stand-in servers.
 
 ## What works
 

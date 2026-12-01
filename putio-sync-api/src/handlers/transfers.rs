@@ -63,6 +63,8 @@ pub async fn add_transfer(
     client: &dyn Provider,
     request: AddTransferRequest,
 ) -> ApiResult<TransferResponse> {
+    // With several providers: the one that holds the folder, else the default (071)
+    let client = putio_sync_client::target(client, Some(&request.parent_id))?;
     // Asked before anything is sent or stored: a folder to save into, and a .torrent
     // file to upload, are features a provider may lack (feature 069)
     if request.parent_id != 0 {

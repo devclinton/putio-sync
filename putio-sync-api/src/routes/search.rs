@@ -339,7 +339,7 @@ async fn resolved(
 /// The provider features this pick needs, asked before the search server is
 fn gate_folder(state: &AppState, parent_id: &RemoteId) -> Result<(), ApiError> {
     if *parent_id != 0 {
-        putio_sync_client::require(&*state.client, Feature::SaveIntoFolder)?;
+        putio_sync_client::require_for(&*state.client, parent_id, Feature::SaveIntoFolder)?;
     }
     Ok(())
 }

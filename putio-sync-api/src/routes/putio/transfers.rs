@@ -36,7 +36,7 @@ use axum::{
 };
 use base64::Engine;
 use putio_sync_client::RemoteId;
-use putio_sync_client::{putio_for, Feature};
+use putio_sync_client::{putio_for, putio_for_id, Feature};
 use putio_sync_db::models::{Origin, TransferOrigin};
 use putio_sync_db::Choice;
 use putio_sync_download::waiting::code;
@@ -175,7 +175,7 @@ async fn retry_transfer(
     Path(transfer_id): Path<RemoteId>,
 ) -> Result<Json<TransferResponse>, ApiError> {
     transfers::retry_transfer(
-        putio_for(&state.client, Feature::RetryTransfer)?,
+        putio_for_id(&state.client, &transfer_id, Feature::RetryTransfer)?,
         putio_id(&transfer_id)?,
     )
     .await
@@ -190,7 +190,7 @@ async fn readd_transfer(
     Path(transfer_id): Path<RemoteId>,
 ) -> Result<Json<ReaddResponse>, ApiError> {
     transfers::readd_transfer(
-        putio_for(&state.client, Feature::RetryTransfer)?,
+        putio_for_id(&state.client, &transfer_id, Feature::RetryTransfer)?,
         putio_id(&transfer_id)?,
     )
     .await
@@ -225,7 +225,12 @@ async fn retry_transfers(
     State(state): State<AppState>,
     request: Result<Json<CancelTransfersRequest>, JsonRejection>,
 ) -> Result<Json<RetryManyResponse>, ApiError> {
-    let ids = bulk_ids(request)?
+    let ids = bulk_ids(request)?;
+    // Each transfer's own provider is asked: one that cannot retry refuses the request
+    for id in &ids {
+        putio_sync_client::require_for(&*state.client, id, Feature::RetryTransfer)?;
+    }
+    let ids = ids
         .iter()
         .map(putio_id)
         .collect::<Result<Vec<i64>, ApiError>>()?;

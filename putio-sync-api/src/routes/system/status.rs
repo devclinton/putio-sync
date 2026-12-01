@@ -45,6 +45,9 @@ pub struct StatusResponse {
     /// The cloud provider in use and what it can do (feature 069); the UI hides or
     /// switches off what it cannot
     pub provider: ProviderSection,
+    /// Every provider in use, the default first (feature 071); one entry on an install
+    /// with one provider
+    pub providers: Vec<ProviderSection>,
     pub unavailable: Vec<Unavailable>,
 }
 
@@ -61,11 +64,23 @@ impl ProviderSection {
     /// What `state`'s provider says about itself; the label is the registry's, or the
     /// name for a provider that is not in it
     pub fn of(state: &AppState) -> Self {
-        let name = state.client.name();
+        Self::about(putio_sync_client::default_of(&state.client))
+    }
+
+    /// Every provider `state` uses, the default first
+    pub fn all(state: &AppState) -> Vec<Self> {
+        putio_sync_client::each(&state.client)
+            .into_iter()
+            .map(Self::about)
+            .collect()
+    }
+
+    fn about(provider: &dyn putio_sync_client::Provider) -> Self {
+        let name = provider.name();
         Self {
             name,
             label: putio_sync_client::provider_info(name).map_or(name, |info| info.label),
-            capabilities: state.client.capabilities(),
+            capabilities: provider.capabilities(),
         }
     }
 }
@@ -356,6 +371,7 @@ pub async fn get_status(State(state): State<AppState>) -> Json<StatusResponse> {
         },
         install_channel: install_channel(&state),
         provider: ProviderSection::of(&state),
+        providers: ProviderSection::all(&state),
         unavailable,
     })
 }

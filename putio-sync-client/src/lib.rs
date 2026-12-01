@@ -77,6 +77,7 @@ pub mod oob;
 pub mod path;
 pub mod probe;
 pub mod provider;
+pub mod providers;
 pub mod realdebrid;
 pub mod registry;
 pub mod subtitles;
@@ -101,9 +102,11 @@ pub use models::{
 };
 pub use probe::AccountProbe;
 pub use provider::{
-    link_to_keep, putio_for, require, require_putio, Capabilities, Feature, InvalidRemoteId,
-    NewTransfer, Provider, RemoteId, TransferSource,
+    default_of, each, link_to_keep, owner, putio_for, putio_for_id, require, require_for,
+    require_putio, target, Capabilities, Feature, InvalidRemoteId, NewTransfer, Provider, RemoteId,
+    TransferSource,
 };
+pub use providers::Providers;
 pub use registry::{
     connect, provider_info, provider_names, Credentials, ProviderInfo, DEFAULT_PROVIDER, PROVIDERS,
 };

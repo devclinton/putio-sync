@@ -262,7 +262,9 @@ paths = []
 name = "putio"
 ```
 
-`name` says which cloud provider this install uses. One install uses one provider.
+`name` says which cloud provider this install signs in to from `[auth]`. A second one
+can be added beside it with a `[providers.<name>]` section (experimental): see
+[Put.io and Real-Debrid together](real-debrid.md#putio-and-real-debrid-together).
 `putio` is the default, so a config file without this section works as before. The other
 name is `real-debrid`, which is experimental and has not been tested against a real
 account: see [Real-Debrid](real-debrid.md). Any other name is a config error:

@@ -515,7 +515,7 @@ fn flatten(table: &toml::Table) -> BTreeMap<String, toml::Value> {
 }
 
 const EXPORT_HEADER: &str = "# putio-sync settings export\n\
-# Credentials ([auth], api.auth_token, [sign_in]) and the Radarr/Sonarr section ([arr]) are left out.\n\
+# Credentials ([auth], [providers], api.auth_token, [sign_in]) and the Radarr/Sonarr section ([arr]) are left out.\n\
 # Hook header and env values, plugin secrets, the transcription key, the translation secrets, the search API key and the SMTP password read \"********\"; an import keeps the stored ones.\n\
 # Import it from Settings › Advanced › Backup and restore.\n\n";
 
@@ -569,7 +569,7 @@ pub struct Import {
     /// The current config with the file's settings applied; credentials and `[arr]` are
     /// the current ones
     pub config: Config,
-    /// Parts of the file that were left out (`auth`, `arr`, `sign_in`, `usage_stats`,
+    /// Parts of the file that were left out (`auth`, `providers`, `arr`, `sign_in`, `usage_stats`,
     /// `api.auth_token`)
     pub ignored: Vec<String>,
     /// Unknown or risky keys, as the doctor reports them
@@ -589,7 +589,7 @@ pub fn import(current: &Config, text: &str) -> CoreResult<Import> {
     let mut file: toml::Table = text.parse().map_err(not_toml)?;
 
     let mut ignored = Vec::new();
-    for key in ["auth", "arr", "sign_in", "usage_stats"] {
+    for key in ["auth", "providers", "arr", "sign_in", "usage_stats"] {
         if file.remove(key).is_some() {
             ignored.push(key.to_string());
         }
@@ -615,6 +615,7 @@ pub fn import(current: &Config, text: &str) -> CoreResult<Import> {
                 CoreError::ConfigError(format!("The file is not a valid config: {}", e.message()))
             })?;
     config.auth = current.auth.clone();
+    config.providers = current.providers.clone();
     config.arr = current.arr.clone();
     config.usage_stats = current.usage_stats.clone();
     config.api.auth_token = current.api.auth_token.clone();

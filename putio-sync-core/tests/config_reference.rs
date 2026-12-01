@@ -818,6 +818,10 @@ fn defaults() -> toml::Table {
         "profile",
         value(&|| toml::Value::try_from(putio_sync_core::profile::ProfileConfig::default())),
     );
+    at(
+        "providers.<name>",
+        value(&|| toml::Value::try_from(putio_sync_core::provider::ProviderSection::default())),
+    );
     // Settings serde leaves out while they are at their defaults
     let config = Config::default();
     let mut set = |path: &str, key: &str, value: toml::Value| {

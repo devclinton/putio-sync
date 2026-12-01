@@ -642,7 +642,11 @@ impl ArrService {
         category: &str,
         payload: Payload,
     ) -> Result<putio_sync_client::Transfer, ArrError> {
-        let parent = if self.client.capabilities().save_into_folder {
+        // A new transfer goes to the default provider (feature 071)
+        let parent = if putio_sync_client::default_of(&self.client)
+            .capabilities()
+            .save_into_folder
+        {
             Some(self.cached_category_folder(category).await?.into())
         } else {
             None
@@ -1516,7 +1520,9 @@ impl ArrService {
         let file_id: RemoteId = file_id.into();
         // A category folder at the provider already puts the files under the category on
         // disk. Without one, the category is given as the folder to download into.
-        let queued = if self.client.capabilities().save_into_folder {
+        let in_category_folder = putio_sync_client::owner(&self.client, &file_id)
+            .is_ok_and(|holder| holder.capabilities().save_into_folder);
+        let queued = if in_category_folder {
             self.downloads
                 .enqueue_tree_report(file_id.clone(), true)
                 .await

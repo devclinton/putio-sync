@@ -283,6 +283,13 @@ impl PutioDaemon {
         self
     }
 
+    /// The Put.io client among the providers given with [`Self::with_provider`], for the
+    /// jobs only Put.io has ([`Self::get_putio`]). Call it before [`Self::initialize`].
+    pub fn with_putio(mut self, putio: Arc<PutioApiClient>) -> Self {
+        self.putio = Some(putio);
+        self
+    }
+
     /// Run `cleanup` once a day while its `[cleanup] enabled` is on. The same service
     /// should be given to the API so manual and daily runs never overlap.
     pub fn with_cleanup(mut self, cleanup: Arc<EmptyFolderCleanup>) -> Self {
@@ -458,10 +465,11 @@ impl PutioDaemon {
         // Spawn watch task if file watcher is configured
         // The watcher adds .torrent files; on a provider that takes none the task is not
         // started
-        let takes_torrents = self
-            .client
-            .as_ref()
-            .is_some_and(|client| client.capabilities().torrent_file);
+        let takes_torrents = self.client.as_ref().is_some_and(|client| {
+            putio_sync_client::default_of(client)
+                .capabilities()
+                .torrent_file
+        });
         let watch_task = if self.file_watcher.is_some() && takes_torrents && self.database.is_some()
         {
             // Clone Arc (cheap) - watcher remains accessible for API hot reload

@@ -2100,7 +2100,12 @@ impl DownloadManager {
         file: &'f DownloadFile,
         attempt: u32,
     ) -> DownloadResult<std::borrow::Cow<'f, str>> {
-        let keep = attempt == 0 || self.client.capabilities().lasting_links;
+        // The file's own provider says whether its links last (feature 071)
+        let lasting = putio_sync_client::owner(self.client.as_ref(), &file.file_id)
+            .map_err(DownloadError::ClientError)?
+            .capabilities()
+            .lasting_links;
+        let keep = attempt == 0 || lasting;
         if keep && !file.download_url.is_empty() {
             return Ok(std::borrow::Cow::Borrowed(&file.download_url));
         }
@@ -2131,7 +2136,9 @@ impl DownloadManager {
         );
 
         let temp_path = create_temp_path(target_path)?;
-        let client = &self.client;
+        // The provider that holds the file: its link, its way to ask for the bytes
+        let client = putio_sync_client::owner(self.client.as_ref(), &file.file_id)
+            .map_err(DownloadError::ClientError)?;
         let resume_enabled = config.resume_enabled;
         let stop = self.stop_signal(file.file_id.clone());
         let label = format!("Download {}", filename);

@@ -36,11 +36,11 @@ the docs page brought up to date.
 
 ## Step 4: several providers
 
-- [ ] T040 `[providers.<name>]` config, validation, masking
-- [ ] T041 `Providers`, `id_prefix`, `owner`
-- [ ] T042 Gates ask the owner; a test per gate with two providers
-- [ ] T043 Partial walk when a provider fails to list
-- [ ] T044 `two_providers.rs`; `GET /status` `providers`
+- [x] T040 `[providers.<name>]` config, validation, masking
+- [x] T041 `Providers`, `id_prefix`, `owner`
+- [x] T042 Gates ask the owner; a test per gate with two providers
+- [x] T043 Partial walk when a provider fails to list
+- [x] T044 `two_providers.rs`; `GET /status` `providers`
 
 ## Step 5: choosing where a download goes
 

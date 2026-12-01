@@ -25,6 +25,17 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   alone and never shown. `putio-sync search <words>` lists results (`--json`), and the
   doctor has a Release search check. With Real-Debrid, magnet links and `.torrent`
   files work; folders do not. See the Release search page of the docs.
+- Put.io and Real-Debrid in one install (071, step 4; experimental, tested against
+  stand-in servers only, never a real Real-Debrid account): add
+  `[providers.real-debrid]` with `token = "…"` to the config file and restart, and one
+  queue is filled from both accounts, each file downloaded from the provider that holds
+  it with that provider's token only. A provider that cannot be reached is skipped and
+  the other carries on. What can be done to a file or transfer is decided by the
+  provider that holds it. New transfers, watch folders, Radarr and Sonarr still go to
+  the default provider (Put.io), and the token can only be set in the config file for
+  now. `GET /status` gains `providers`, the list of every provider in use. Nothing
+  changes for an install without a `[providers.*]` section. See the Real-Debrid page of
+  the docs.
 - `.torrent` files and watch folders work with Real-Debrid (071, step 3; experimental,
   tested against a stand-in server only): a `.torrent` added in the web UI, through the
   API or from a release search, and `.torrent` and `.magnet` files dropped in a watch

@@ -401,6 +401,19 @@ pub trait Provider: Send + Sync + 'static {
     fn set_token(&self, _token: String) -> bool {
         false
     }
+
+    /// The text before the colon in this provider's ids (`rd` in `rd:ABC`); `None` for
+    /// Put.io, whose ids are numbers. It is how an id is matched to its provider when
+    /// several run side by side.
+    fn id_prefix(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// The providers behind this one, default first, when it is a set of several
+    /// ([`crate::Providers`]); `None` for a single provider
+    fn members(&self) -> Option<&[Arc<dyn Provider>]> {
+        None
+    }
 }
 
 /// A feature that only some providers have: one per [`Capabilities`] flag a user can
@@ -483,6 +496,25 @@ impl Feature {
 }
 
 impl Capabilities {
+    /// What this provider or `other` can do: each ability either of them has
+    pub fn or(self, other: Self) -> Self {
+        Self {
+            folders: self.folders || other.folders,
+            move_rename: self.move_rename || other.move_rename,
+            save_into_folder: self.save_into_folder || other.save_into_folder,
+            subtitle_lookup: self.subtitle_lookup || other.subtitle_lookup,
+            mp4_conversion: self.mp4_conversion || other.mp4_conversion,
+            search: self.search || other.search,
+            retry_transfer: self.retry_transfer || other.retry_transfer,
+            clean_transfers: self.clean_transfers || other.clean_transfers,
+            transfer_callback: self.transfer_callback || other.transfer_callback,
+            upload: self.upload || other.upload,
+            torrent_file: self.torrent_file || other.torrent_file,
+            authenticated_downloads: self.authenticated_downloads || other.authenticated_downloads,
+            lasting_links: self.lasting_links || other.lasting_links,
+        }
+    }
+
     /// Whether the provider has `feature`
     pub fn has(&self, feature: Feature) -> bool {
         match feature {
@@ -514,20 +546,98 @@ impl Capabilities {
     }
 }
 
+/// Whether `id` is one of `provider`'s: a number is Put.io's, a text id belongs to the
+/// provider with its prefix
+fn owns(provider: &dyn Provider, id: &RemoteId) -> bool {
+    match id.provider_id() {
+        Some((prefix, _)) => provider.id_prefix() == Some(prefix),
+        None => provider.id_prefix().is_none(),
+    }
+}
+
+/// The provider that holds `id`. A single provider is its own answer, as it always
+/// was; in a set of several it is the member whose ids look like `id`, and an id that
+/// belongs to none of them (its provider was switched off) is an error.
+pub fn owner<'a>(provider: &'a dyn Provider, id: &RemoteId) -> ClientResult<&'a dyn Provider> {
+    let Some(members) = provider.members() else {
+        return Ok(provider);
+    };
+    members
+        .iter()
+        .map(|member| &**member as &dyn Provider)
+        .find(|member| owns(*member, id))
+        .ok_or_else(|| {
+            ClientError::ApiError(format!(
+                "{id} belongs to a provider that is not in use in this install"
+            ))
+        })
+}
+
+/// The provider something new goes to when nothing chooses one: the provider itself,
+/// or the default member of a set
+pub fn default_of(provider: &dyn Provider) -> &dyn Provider {
+    match provider.members() {
+        Some([first, ..]) => &**first,
+        _ => provider,
+    }
+}
+
+/// Every provider in use, default first: the provider itself, or the members of a set
+pub fn each(provider: &dyn Provider) -> Vec<&dyn Provider> {
+    match provider.members() {
+        Some(members) => members.iter().map(|member| &**member as _).collect(),
+        None => vec![provider],
+    }
+}
+
+/// The provider a new transfer goes to: the one that holds the folder it is saved
+/// into, when a folder is given, else the default
+pub fn target<'a>(
+    provider: &'a dyn Provider,
+    parent: Option<&RemoteId>,
+) -> ClientResult<&'a dyn Provider> {
+    match parent {
+        Some(parent) if *parent != 0 => owner(provider, parent),
+        _ => Ok(default_of(provider)),
+    }
+}
+
 /// `Ok` when `provider` has `feature`, else [`ClientError::NotAvailable`]. Asked before
-/// any work is done, so a feature a provider lacks is refused at once.
+/// any work is done, so a feature a provider lacks is refused at once. With several
+/// providers this asks the default one; where an id says which provider is meant, ask
+/// with [`require_for`].
 pub fn require(provider: &dyn Provider, feature: Feature) -> ClientResult<()> {
+    let provider = default_of(provider);
     provider.capabilities().require(provider.name(), feature)
 }
 
-/// The Put.io client for a feature that is still written against Put.io: `feature` is
-/// checked first, so a provider without it gets [`ClientError::NotAvailable`]. A
-/// provider that has the feature but is not Put.io gets the same answer until the
-/// feature is written for it.
+/// [`require`], asked of the provider that holds `id`
+pub fn require_for(provider: &dyn Provider, id: &RemoteId, feature: Feature) -> ClientResult<()> {
+    let provider = owner(provider, id)?;
+    provider.capabilities().require(provider.name(), feature)
+}
+
+/// The Put.io client for a feature that is still written against Put.io. A provider
+/// that is not Put.io gets [`ClientError::NotAvailable`], whether or not it says it has
+/// the feature, until the feature is written for it. With several providers this is
+/// the Put.io one, so what only Put.io has keeps working on the Put.io side.
 pub fn putio_for(provider: &dyn Provider, feature: Feature) -> ClientResult<&PutioApiClient> {
-    require(provider, feature)?;
     provider.as_putio().ok_or(ClientError::NotAvailable {
-        provider: provider.name(),
+        provider: default_of(provider).name(),
+        feature: feature.label(),
+    })
+}
+
+/// [`putio_for`] for something done to `id`: an id that is another provider's gets
+/// [`ClientError::NotAvailable`] in that provider's name
+pub fn putio_for_id<'a>(
+    provider: &'a dyn Provider,
+    id: &RemoteId,
+    feature: Feature,
+) -> ClientResult<&'a PutioApiClient> {
+    let owner = owner(provider, id)?;
+    owner.as_putio().ok_or(ClientError::NotAvailable {
+        provider: owner.name(),
         feature: feature.label(),
     })
 }
@@ -547,6 +657,7 @@ pub fn require_putio(provider: &dyn Provider) -> ClientResult<&PutioApiClient> {
 /// link that expires is asked for when the download starts, so asking at queue time
 /// would spend a call per file on a link nobody uses.
 pub async fn link_to_keep(provider: &dyn Provider, id: RemoteId) -> ClientResult<String> {
+    let provider = owner(provider, &id)?;
     if provider.capabilities().lasting_links {
         provider.download_link(id).await
     } else {
@@ -692,6 +803,14 @@ impl<P: Provider + ?Sized> Provider for Arc<P> {
 
     fn set_token(&self, token: String) -> bool {
         (**self).set_token(token)
+    }
+
+    fn id_prefix(&self) -> Option<&'static str> {
+        (**self).id_prefix()
+    }
+
+    fn members(&self) -> Option<&[Arc<dyn Provider>]> {
+        (**self).members()
     }
 }
 

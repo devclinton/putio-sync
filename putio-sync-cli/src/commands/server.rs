@@ -210,11 +210,14 @@ pub async fn execute_server(
     // Start download mode thread if enabled
     let _download_handle = if !download {
         None
-    } else if config.provider.name == putio_sync_client::DEFAULT_PROVIDER {
+    } else if config.provider.name == putio_sync_client::DEFAULT_PROVIDER
+        && putio_sync_core::provider::in_use(&config).is_ok_and(|all| all.len() == 1)
+    {
         info!("Starting download mode daemon...");
         Some(spawn_download_daemon(config.clone(), db_path, queue_db))
     } else {
-        // Another provider has no Put.io transfer loop to run. The download manager the
+        // Another provider, or several side by side (feature 071), has no Put.io
+        // transfer loop to run. The download manager the
         // API holds does the work through the provider interface: one task fills the
         // queue from the provider, the workers empty it (069, T018).
         warn!(

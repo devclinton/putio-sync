@@ -375,6 +375,8 @@ impl TorrentWatchCore {
         parent_id: Option<i64>,
         database: Option<&Database>,
     ) -> Result<ProcessOutcome> {
+        // With several providers a watch folder adds to the default one (feature 071)
+        let client = putio_sync_client::default_of(client);
         // A provider without folders saves nowhere in particular: the folder set for
         // the watch does not apply
         let parent_id = parent_id.filter(|_| client.capabilities().save_into_folder);
@@ -1340,6 +1342,7 @@ async fn add_torrent_file(
     path: &Path,
     parent_id: Option<i64>,
 ) -> putio_sync_client::ClientResult<Transfer> {
+    let client = putio_sync_client::default_of(client);
     if let Some(putio) = client.as_putio() {
         return putio.add_transfer_file(path, parent_id, None).await;
     }

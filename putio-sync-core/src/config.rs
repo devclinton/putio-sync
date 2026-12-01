@@ -191,6 +191,10 @@ pub struct Config {
         skip_serializing_if = "crate::provider::CloudProviderConfig::is_default"
     )]
     pub provider: crate::provider::CloudProviderConfig,
+    /// More providers to use beside the default one, each with its own token
+    /// (`[providers.<name>]`, feature 071)
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub providers: BTreeMap<String, crate::provider::ProviderSection>,
     /// Sync configuration
     #[serde(default)]
     pub sync: SyncConfig,
@@ -1757,6 +1761,7 @@ impl Config {
     /// ```no_run
     pub fn validate(&self) -> CoreResult<()> {
         self.provider.validate()?;
+        crate::provider::validate_sections(self)?;
         crate::bandwidth::validate(&self.download).map_err(CoreError::ConfigError)?;
         crate::download_window::validate(&self.download).map_err(CoreError::ConfigError)?;
         self.download
@@ -2124,6 +2129,7 @@ impl ConfigBuilder {
             doctor: DoctorConfig::default(),
             putio: PutioConfig::default(),
             provider: Default::default(),
+            providers: Default::default(),
             precheck: PrecheckConfig::default(),
             storage: StorageConfig::default(),
             tailscale: TailscaleConfig::default(),
@@ -2982,6 +2988,9 @@ pub(crate) fn settings_table(config: &Config) -> CoreResult<toml::Table> {
     let mut table = toml::Table::try_from(config)
         .map_err(|e| CoreError::ConfigError(format!("Failed to serialize config: {}", e)))?;
     table.remove("auth");
+    // Each provider's token is a credential too (feature 071): a settings save, a
+    // settings diff and an export leave `[providers.*]` as it is on disk
+    table.remove("providers");
     // `[arr]` has its own writer (`save_arr_section`), so this save keeps its password
     // and API keys as on disk
     table.remove("arr");
@@ -3506,6 +3515,7 @@ mod tests {
             doctor: DoctorConfig::default(),
             putio: PutioConfig::default(),
             provider: Default::default(),
+            providers: Default::default(),
             precheck: PrecheckConfig::default(),
             storage: StorageConfig::default(),
             tailscale: TailscaleConfig::default(),

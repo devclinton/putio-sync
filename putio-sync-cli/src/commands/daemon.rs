@@ -79,7 +79,22 @@ pub async fn execute_daemon(
     // An unknown `[provider] name` is refused now: there is nothing to run without a
     // provider (feature 069)
     let provider = config.provider.info()?;
-    let capabilities = provider.capabilities;
+    // With `[providers.<name>]` sections several run side by side (feature 071): a
+    // background job starts when any of them has a use for it, and a watch folder adds
+    // to the default one
+    let in_use = putio_sync_core::provider::in_use(&config)?;
+    let capabilities = in_use
+        .iter()
+        .fold(putio_sync_client::Capabilities::default(), |all, p| {
+            all.or(p.capabilities)
+        });
+    if in_use.len() > 1 {
+        let names: Vec<&str> = in_use.iter().map(|p| p.label).collect();
+        warn!(
+            providers = names.join(", "),
+            "Several providers in one install is experimental"
+        );
+    }
     for (job, _) in jobs_off(&capabilities) {
         info!(
             job,
@@ -94,11 +109,13 @@ pub async fn execute_daemon(
 
     // Another provider than Put.io is made here, from the same `[auth]`, and handed to
     // the daemon; its token is never given to a Put.io client (feature 071)
-    let other_provider = if provider.name == putio_sync_client::DEFAULT_PROVIDER {
-        None
-    } else {
-        Some(putio_sync_core::provider::connect(&config)?)
-    };
+    // Several providers are made here too, each from its own token.
+    let other_provider =
+        if provider.name == putio_sync_client::DEFAULT_PROVIDER && in_use.len() == 1 {
+            None
+        } else {
+            Some(putio_sync_core::provider::connect_all(&config)?)
+        };
 
     // Extract OAuth token from auth config
     let oauth_token = match auth.auth_method {
@@ -115,7 +132,7 @@ pub async fn execute_daemon(
     };
 
     // Determine watch directories; none on a provider that takes no .torrent file
-    let watch_dirs = if !capabilities.torrent_file {
+    let watch_dirs = if !provider.capabilities.torrent_file {
         Vec::new()
     } else if watch_paths.is_empty() {
         config.watch.paths.clone()
@@ -279,7 +296,11 @@ pub async fn execute_daemon(
     // Create and start daemon
     let mut daemon = PutioDaemon::new(daemon_config);
     if let Some(other) = other_provider {
-        daemon = daemon.with_provider(other);
+        daemon = daemon.with_provider(other.provider);
+        // Put.io beside another provider: the jobs only Put.io has still get its client
+        if let Some(putio) = other.putio.filter(|_| in_use.len() > 1) {
+            daemon = daemon.with_putio(putio);
+        }
     }
 
     info!("Initializing daemon components...");

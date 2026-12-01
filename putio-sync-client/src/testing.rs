@@ -131,6 +131,10 @@ impl Provider for FakeProvider {
         FAKE_CAPABILITIES
     }
 
+    fn id_prefix(&self) -> Option<&'static str> {
+        Some(FAKE)
+    }
+
     fn account(&self) -> BoxFuture<'_, ClientResult<AccountInfo>> {
         Box::pin(async {
             Ok(AccountInfo {
