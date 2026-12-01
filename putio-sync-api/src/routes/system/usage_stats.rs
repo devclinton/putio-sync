@@ -86,6 +86,7 @@ pub async fn inputs(state: &AppState) -> Inputs {
     }
     .to_string();
     let (mut downloads_7d, mut library_bytes) = (0, 0);
+    let mut ui = putio_sync_core::usage_stats::UiCounts::default();
     if let Some(db) = &state.database {
         let since = (Utc::now() - chrono::Duration::days(7))
             .format("%Y-%m-%d %H:%M:%S")
@@ -96,6 +97,12 @@ pub async fn inputs(state: &AppState) -> Inputs {
             .await
             .map_or(0, |(n, _, _)| n.max(0) as u64);
         library_bytes = repo.library_bytes().await.map_or(0, |b| b.max(0) as u64);
+        let day = (Utc::now() - chrono::Duration::days(6))
+            .format("%Y-%m-%d")
+            .to_string();
+        if let Ok(rows) = db.ui_usage().totals_since(&day).await {
+            ui = ui_counts(rows);
+        }
     }
     let dir = putio_sync_core::crash::dir_for(state.config_path.as_deref().map(|p| p.as_path()));
     let crash_reports = tokio::task::spawn_blocking(move || {
@@ -108,7 +115,29 @@ pub async fn inputs(state: &AppState) -> Inputs {
         downloads_7d,
         library_bytes,
         crash_reports,
+        ui,
     }
+}
+/// Map the last 7 days of web UI rows for the running version into the core's counts
+fn ui_counts(rows: Vec<(putio_sync_db::UsageKey, u64)>) -> putio_sync_core::usage_stats::UiCounts {
+    use putio_sync_core::usage_stats::{ErrorKey, UiCounts};
+    let version = env!("CARGO_PKG_VERSION");
+    let mut out = UiCounts::default();
+    for (k, n) in rows.into_iter().filter(|(k, _)| k.version == version) {
+        match k.kind.as_str() {
+            "page" | "section" | "feature" => out.usage.push((k.kind, k.name, n)),
+            _ => out.errors.push((
+                ErrorKey {
+                    kind: k.kind,
+                    name: k.name,
+                    file: k.file,
+                    line: k.line,
+                },
+                n,
+            )),
+        }
+    }
+    out
 }
 
 async fn current(state: &AppState) -> Result<View, ApiError> {

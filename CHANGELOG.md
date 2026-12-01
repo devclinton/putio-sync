@@ -21,6 +21,9 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   pages and features are used, and UI errors, on your server, and sends a small anonymous
   summary once a day. **See exactly what is sent** shows the JSON. No saves nothing and
   deletes the counts. **Settings › Advanced › Usage and error reports** changes it later.
+- The daily usage summary (schema 2) adds which pages, settings and features were used in
+  the last 7 days and UI error signatures, as rough buckets. Never messages, addresses or
+  paths.
 - Release search (068): a search box that finds releases through your own Prowlarr or
   Jackett (the Torznab API) and adds a result in one click. Set the feed address and API
   key under **Settings › Integrations › Release search** or `[search]` in the config

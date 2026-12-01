@@ -33,7 +33,8 @@ async fn default_is_off_and_shows_the_payload() {
     assert_eq!(body["endpoint_set"], false);
     assert!(body["last_sent"].is_null());
     let payload = &body["payload"];
-    assert_eq!(payload["schema"], 1);
+    assert_eq!(payload["schema"], 2);
+    assert_eq!(payload["ui"]["pages"]["status"], "0");
     assert!(!payload["install_id"].as_str().unwrap().is_empty());
     let text = payload.to_string();
     for secret in [

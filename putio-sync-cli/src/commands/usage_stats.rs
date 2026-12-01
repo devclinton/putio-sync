@@ -50,11 +50,39 @@ async fn inputs(config: &Config, config_path: &Path) -> Inputs {
                 .await
                 .map_or(0, |(n, _, _)| n.max(0) as u64);
             inputs.library_bytes = repo.library_bytes().await.map_or(0, |b| b.max(0) as u64);
+            let day = (chrono::Utc::now() - chrono::Duration::days(6))
+                .format("%Y-%m-%d")
+                .to_string();
+            if let Ok(rows) = db.ui_usage().totals_since(&day).await {
+                inputs.ui = ui_counts(rows);
+            }
         }
     }
     inputs.crash_reports = putio_sync_core::crash::dir_for(Some(config_path))
         .is_some_and(|d| !putio_sync_core::crash::list(&d).is_empty());
     inputs
+}
+
+/// Map the last 7 days of web UI rows for the running version into the core's counts
+fn ui_counts(rows: Vec<(putio_sync_db::UsageKey, u64)>) -> putio_sync_core::usage_stats::UiCounts {
+    use putio_sync_core::usage_stats::{ErrorKey, UiCounts};
+    let version = env!("CARGO_PKG_VERSION");
+    let mut out = UiCounts::default();
+    for (k, n) in rows.into_iter().filter(|(k, _)| k.version == version) {
+        match k.kind.as_str() {
+            "page" | "section" | "feature" => out.usage.push((k.kind, k.name, n)),
+            _ => out.errors.push((
+                ErrorKey {
+                    kind: k.kind,
+                    name: k.name,
+                    file: k.file,
+                    line: k.line,
+                },
+                n,
+            )),
+        }
+    }
+    out
 }
 
 /// Run the command, writing to `out`. Exit code: 0 done, 1 error.

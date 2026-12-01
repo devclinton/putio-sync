@@ -826,6 +826,7 @@ pub async fn usage_stats_show(State(state): State<SetupState>) -> Json<serde_jso
         downloads_7d: 0,
         library_bytes: 0,
         crash_reports: false,
+        ui: Default::default(),
     };
     let payload = putio_sync_core::usage_stats::payload(
         &session.base,

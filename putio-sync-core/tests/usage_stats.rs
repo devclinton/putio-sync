@@ -70,6 +70,7 @@ fn inputs() -> Inputs {
         downloads_7d: 30,
         library_bytes: 2_000_000_000_000,
         crash_reports: true,
+        ui: Default::default(),
     }
 }
 
@@ -98,7 +99,7 @@ fn the_payload_has_flags_and_buckets_and_nothing_personal() {
     }
 
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(v["schema"], 1);
+    assert_eq!(v["schema"], 2);
     assert_eq!(v["install_id"], id);
     assert_eq!(v["build"], "snap");
     assert!(
@@ -134,6 +135,7 @@ fn the_payload_has_flags_and_buckets_and_nothing_personal() {
             "os",
             "schema",
             "sizes",
+            "ui",
             "version"
         ]
     );
@@ -196,7 +198,7 @@ async fn a_send_posts_the_payload_once_and_records_the_time() {
             concat!("putio-sync/", env!("CARGO_PKG_VERSION")),
         )
         .match_body(mockito::Matcher::PartialJson(serde_json::json!({
-            "schema": 1,
+            "schema": 2,
             "build": "snap",
         })))
         .with_status(204)
@@ -360,4 +362,68 @@ fn answer_serializes_lowercase() {
     assert_eq!(json(Answer::Unanswered), "\"unanswered\"");
     assert_eq!(json(Answer::Yes), "\"yes\"");
     assert_eq!(json(Answer::No), "\"no\"");
+}
+
+fn ek(kind: &str, line: u32) -> stats::ErrorKey {
+    stats::ErrorKey {
+        kind: kind.into(),
+        name: "TypeError".into(),
+        file: "pages/status.js".into(),
+        line,
+    }
+}
+
+#[test]
+fn payload_v2_has_every_listed_name() {
+    use putio_sync_core::ui_events::{FEATURES, PAGES, SECTIONS};
+    let p = stats::payload(&Config::default(), &Inputs::default(), "id");
+    assert_eq!(p.ui.pages.len(), PAGES.len());
+    assert_eq!(p.ui.sections.len(), SECTIONS.len());
+    assert_eq!(p.ui.features.len(), FEATURES.len());
+    for m in [&p.ui.pages, &p.ui.sections, &p.ui.features] {
+        assert!(m.values().all(|v| v == "0"));
+    }
+    assert!(p.ui.errors.is_empty());
+}
+
+#[test]
+fn payload_usage_is_bucketed_and_unknown_names_dropped() {
+    let mut i = Inputs::default();
+    i.ui.usage = vec![
+        ("page".into(), "settings".into(), 3),
+        ("page".into(), "status".into(), 9),
+        ("page".into(), "not-a-page".into(), 4),
+        ("feature".into(), "tour_start".into(), 1),
+    ];
+    let p = stats::payload(&Config::default(), &i, "id");
+    assert_eq!(p.ui.pages["settings"], "1-5");
+    assert_eq!(p.ui.pages["status"], "6+");
+    assert!(!p.ui.pages.contains_key("not-a-page"));
+    assert_eq!(p.ui.features["tour_start"], "1-5");
+}
+
+#[test]
+fn payload_errors_capped_and_bucketed() {
+    let mut i = Inputs::default();
+    i.ui.errors = (0..25).map(|n| (ek("uncaught", n), 1)).collect();
+    i.ui.errors.push((ek("load", 99), 11));
+    let p = stats::payload(&Config::default(), &i, "id");
+    assert_eq!(p.ui.errors.len(), 20);
+    assert_eq!(p.ui.errors[0].count, "11+");
+    assert_eq!(p.ui.errors[0].kind, "load");
+    assert_eq!(p.ui.errors[1].count, "1");
+    // Ties sort by kind, file, line
+    assert_eq!(p.ui.errors[1].line, 0);
+    assert_eq!(p.ui.errors[2].line, 1);
+}
+
+#[test]
+fn payload_has_no_message() {
+    // The counts type has no message field; what a log holds can never reach the payload
+    let mut i = Inputs::default();
+    i.ui.errors = vec![(ek("uncaught", 7), 2)];
+    let json = serde_json::to_string(&stats::payload(&Config::default(), &i, "id")).unwrap();
+    assert!(!json.contains("message"));
+    assert!(!json.contains("secret token in the log"));
+    assert!(json.contains("\"count\":\"2-10\""));
 }

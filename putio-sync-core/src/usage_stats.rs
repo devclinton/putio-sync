@@ -15,15 +15,17 @@
 use crate::config::Config;
 use crate::error::{CoreError, CoreResult};
 use crate::net_guard::{self, GuardedResolver, Reach};
+use crate::ui_events::{error_count_bucket, usage_bucket, FEATURES, PAGES, SECTIONS};
 use chrono::{DateTime, Duration as Span, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The payload's version; a receiver rejects any other
-pub const SCHEMA: u32 = 1;
+pub const SCHEMA: u32 = 2;
 /// Hours between two sends
 pub const INTERVAL_HOURS: i64 = 24;
 /// Longest random delay before a send, in seconds
@@ -161,6 +163,102 @@ pub struct Inputs {
     pub library_bytes: u64,
     /// Whether any crash report is kept
     pub crash_reports: bool,
+    /// Web UI usage and error counts for the last 7 days
+    pub ui: UiCounts,
+}
+
+/// The signature of a UI error, as counted. No message, ever.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ErrorKey {
+    /// One of the error kinds
+    pub kind: String,
+    /// An error name, or for `api` errors a route group
+    pub name: String,
+    /// A shipped script (`pages/status.js`), or `other`
+    pub file: String,
+    /// Line number; for `api` errors the HTTP status
+    pub line: u32,
+}
+
+/// Raw web UI counts for the running version, over the last 7 days. Independent of the
+/// database types; the API layer maps rows into it.
+#[derive(Debug, Clone, Default)]
+pub struct UiCounts {
+    /// `(kind, name, count)` with kind `page`, `section` or `feature`
+    pub usage: Vec<(String, String, u64)>,
+    /// Error signatures and their counts
+    pub errors: Vec<(ErrorKey, u64)>,
+}
+
+/// Most error signatures in one payload
+pub const MAX_UI_ERRORS: usize = 20;
+
+/// The web UI part of the payload: buckets only
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct UiSummary {
+    /// Every page, with its usage bucket
+    pub pages: BTreeMap<String, String>,
+    /// Every settings section, with its usage bucket
+    pub sections: BTreeMap<String, String>,
+    /// Every feature, with its usage bucket
+    pub features: BTreeMap<String, String>,
+    /// Up to [`MAX_UI_ERRORS`] error signatures, most counted first
+    pub errors: Vec<UiErrorOut>,
+}
+
+/// One error signature with a bucketed count
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct UiErrorOut {
+    /// Error kind
+    pub kind: String,
+    /// Error name or route group
+    pub name: String,
+    /// Shipped script or `other`
+    pub file: String,
+    /// Line, or HTTP status for `api` errors
+    pub line: u32,
+    /// `1`, `2-10` or `11+`
+    pub count: String,
+}
+
+fn summarize(counts: &UiCounts) -> UiSummary {
+    let map = |kind: &str, list: &[&str]| -> BTreeMap<String, String> {
+        list.iter()
+            .map(|name| {
+                let n: u64 = counts
+                    .usage
+                    .iter()
+                    .filter(|(k, nm, _)| k == kind && nm == name)
+                    .map(|(_, _, c)| *c)
+                    .sum();
+                (name.to_string(), usage_bucket(n).to_string())
+            })
+            .collect()
+    };
+    let mut errors: Vec<&(ErrorKey, u64)> = counts.errors.iter().filter(|(_, n)| *n > 0).collect();
+    errors.sort_by(|(a, an), (b, bn)| {
+        bn.cmp(an)
+            .then_with(|| a.kind.cmp(&b.kind))
+            .then_with(|| a.file.cmp(&b.file))
+            .then_with(|| a.line.cmp(&b.line))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    UiSummary {
+        pages: map("page", PAGES),
+        sections: map("section", SECTIONS),
+        features: map("feature", FEATURES),
+        errors: errors
+            .into_iter()
+            .take(MAX_UI_ERRORS)
+            .map(|(k, n)| UiErrorOut {
+                kind: k.kind.clone(),
+                name: k.name.clone(),
+                file: k.file.clone(),
+                line: k.line,
+                count: error_count_bucket(*n).to_string(),
+            })
+            .collect(),
+    }
 }
 
 /// The JSON that is sent
@@ -182,6 +280,8 @@ pub struct Payload {
     pub features: Features,
     /// Size buckets
     pub sizes: Sizes,
+    /// Web UI usage and error buckets for the last 7 days
+    pub ui: UiSummary,
 }
 
 /// Which features are on
@@ -312,6 +412,7 @@ pub fn payload(config: &Config, inputs: &Inputs, install_id: &str) -> Payload {
             files_per_day: files_per_day_bucket(inputs.downloads_7d).to_string(),
             library: library_bucket(inputs.library_bytes).to_string(),
         },
+        ui: summarize(&inputs.ui),
     }
 }
 
