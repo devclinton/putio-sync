@@ -462,7 +462,6 @@
  "The check could not complete: it crashed.": "Hindi nakumpleto ang check: nag-crash ito.",
  "The check could not complete: the doctor ran out of time.": "Hindi nakumpleto ang check: naubusan ng oras ang doctor.",
  "The config file can't be read{0}: {1}": "Hindi mabasa ang config file{0}: {1}",
- "The daemon command does not work with {0} yet. Run 'putio-sync server --download' instead.": "Hindi pa gumagana ang command na daemon sa {0}. Patakbuhin ang 'putio-sync server --download' sa halip.",
  "The database at {0} can't be written: {1}": "Hindi masulatan ang database sa {0}: {1}",
  "The database is still in the download folder at {0}.": "Nasa download folder pa rin ang database sa {0}.",
  "The disk reported no size.": "Walang ini-report na laki ang disk.",

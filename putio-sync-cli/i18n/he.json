@@ -459,7 +459,6 @@
  "The check could not complete: it crashed.": "הבדיקה לא הושלמה: היא קרסה.",
  "The check could not complete: the doctor ran out of time.": "הבדיקה לא הושלמה: לדוקטור נגמר הזמן.",
  "The config file can't be read{0}: {1}": "לא ניתן לקרוא את קובץ התצורה{0}: {1}",
- "The daemon command does not work with {0} yet. Run 'putio-sync server --download' instead.": "הפקודה daemon עדיין לא עובדת עם {0}. הריצו במקומה את 'putio-sync server --download'.",
  "The database at {0} can't be written: {1}": "לא ניתן לכתוב למסד הנתונים ב-{0}: {1}",
  "The database is still in the download folder at {0}.": "מסד הנתונים עדיין נמצא בתיקיית ההורדות ב-{0}.",
  "The disk reported no size.": "הדיסק לא דיווח על גודל.",

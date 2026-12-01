@@ -2,8 +2,9 @@
 
 ## Approach
 
-One step per PR, as 069. Each step leaves a Put.io install as it was, and says how that
-is checked. The first three steps make Real-Debrid usable on its own on a NAS (daemon,
+One step at a time on one branch, with few PRs at the end (the owner's choice; 069 was
+one PR per step). Each step leaves a Put.io install as it was, and says how that is
+checked. The first three steps make Real-Debrid usable on its own on a NAS (daemon,
 Radarr/Sonarr, `.torrent`); the next four put two providers in one install; the rest
 close the remaining gaps.
 

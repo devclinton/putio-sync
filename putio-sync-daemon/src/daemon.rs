@@ -142,8 +142,12 @@ pub enum DownloadMode {
 pub struct PutioDaemon {
     /// Current configuration (thread-safe)
     config: Arc<RwLock<DaemonConfig>>,
-    /// Put.io API client
-    client: Option<Arc<PutioApiClient>>,
+    /// The provider every job talks to: Put.io unless [`Self::with_provider`] gave another
+    client: Option<Arc<dyn Provider>>,
+    /// The Put.io client, when the provider is Put.io: for the jobs that are Put.io's own
+    putio: Option<Arc<PutioApiClient>>,
+    /// A provider handed in before [`Self::initialize`] (feature 071)
+    given: Option<Arc<dyn Provider>>,
     /// Database connection
     database: Option<Arc<Database>>,
     /// Download mode (local or remote API)
@@ -246,6 +250,8 @@ impl PutioDaemon {
             sync_interval: Arc::new(watch::channel(config.download_interval).0),
             config: Arc::new(RwLock::new(config)),
             client: None,
+            putio: None,
+            given: None,
             database: None,
             download_mode: None,
             file_watcher: None,
@@ -268,6 +274,13 @@ impl PutioDaemon {
             stall_tracker: self.stall_tracker.clone(),
             pins: Pins::default(),
         }
+    }
+
+    /// Run on `provider` and not on Put.io (feature 071). `oauth_token` is then not
+    /// used, and nothing is sent to Put.io. Call it before [`Self::initialize`].
+    pub fn with_provider(mut self, provider: Arc<dyn Provider>) -> Self {
+        self.given = Some(provider);
+        self
     }
 
     /// Run `cleanup` once a day while its `[cleanup] enabled` is on. The same service
@@ -323,7 +336,14 @@ impl PutioDaemon {
         info!("Initializing Put.io sync daemon...");
 
         // Initialize API client
-        let client = Arc::new(PutioApiClient::new(config.oauth_token.clone()));
+        let client: Arc<dyn Provider> = match self.given.clone() {
+            Some(provider) => provider,
+            None => {
+                let putio = Arc::new(PutioApiClient::new(config.oauth_token.clone()));
+                self.putio = Some(putio.clone());
+                putio
+            }
+        };
         self.client = Some(client.clone());
         info!("API client initialized");
 
@@ -436,11 +456,12 @@ impl PutioDaemon {
         }
 
         // Spawn watch task if file watcher is configured
+        // The watcher uploads through Put.io's client; without it the task is not started
         let watch_task =
-            if self.file_watcher.is_some() && self.client.is_some() && self.database.is_some() {
+            if self.file_watcher.is_some() && self.putio.is_some() && self.database.is_some() {
                 // Clone Arc (cheap) - watcher remains accessible for API hot reload
                 let watcher = self.file_watcher.clone().unwrap();
-                let client = self.client.clone().unwrap();
+                let client = self.putio.clone().unwrap();
                 let database = self.database.clone().unwrap();
                 let config = self.config.clone();
                 let wake = self.reconfigured.subscribe();
@@ -700,7 +721,7 @@ impl PutioDaemon {
     /// download manager the list comes from its shared snapshot (at most
     /// [`PIPELINE_MAX_AGE`] old), so this adds no Put.io call of its own.
     async fn run_stall_loop(
-        client: Arc<PutioApiClient>,
+        client: Arc<dyn Provider>,
         download_manager: Option<Arc<DownloadManager>>,
         tracker: Arc<StallTracker>,
         config: Arc<RwLock<DaemonConfig>>,
@@ -731,7 +752,7 @@ impl PutioDaemon {
                         continue;
                     }
                 },
-                None => check_stalls(&client, &tracker, SystemTime::now()).await,
+                None => check_stalls(&*client, &tracker, SystemTime::now()).await,
             };
             if let Err(e) = result {
                 warn!(error = %e, "Stall check failed; keeping previous verdicts");
@@ -866,9 +887,15 @@ impl PutioDaemon {
         self.config.read().await.clone()
     }
 
-    /// Get the API client (for use by API server)
-    pub fn get_client(&self) -> Option<Arc<PutioApiClient>> {
+    /// The provider in use (for the API server and the services built on it)
+    pub fn get_client(&self) -> Option<Arc<dyn Provider>> {
         self.client.clone()
+    }
+
+    /// The Put.io client, when the provider is Put.io: for what only Put.io has (MP4
+    /// conversion, its subtitle lookup, the media server's cloud folder, uploads)
+    pub fn get_putio(&self) -> Option<Arc<PutioApiClient>> {
+        self.putio.clone()
     }
 
     /// Get the database (for use by API server)
@@ -2080,7 +2107,7 @@ mod tests {
         let mut daemon = PutioDaemon::new(DaemonConfig::default());
         daemon.initialize().await.unwrap();
         let watcher = daemon.get_file_watcher().expect("a watcher");
-        let client = daemon.get_client().unwrap();
+        let client = daemon.get_putio().unwrap();
         let stats = watcher.scan_once(&client, false, None).await.unwrap();
         assert_eq!(stats.files_found, 0);
         assert_eq!(stats.files_failed, 0);

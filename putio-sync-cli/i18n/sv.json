@@ -459,7 +459,6 @@
  "The check could not complete: it crashed.": "Kontrollen kunde inte slutföras: den kraschade.",
  "The check could not complete: the doctor ran out of time.": "Kontrollen kunde inte slutföras: doktorn fick slut på tid.",
  "The config file can't be read{0}: {1}": "Konfigurationsfilen kan inte läsas{0}: {1}",
- "The daemon command does not work with {0} yet. Run 'putio-sync server --download' instead.": "Kommandot daemon fungerar inte med {0} ännu. Kör 'putio-sync server --download' i stället.",
  "The database at {0} can't be written: {1}": "Databasen på {0} kan inte skrivas: {1}",
  "The database is still in the download folder at {0}.": "Databasen ligger kvar i nedladdningsmappen på {0}.",
  "The disk reported no size.": "Disken rapporterade ingen storlek.",

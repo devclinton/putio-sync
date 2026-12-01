@@ -462,7 +462,6 @@
  "The check could not complete: it crashed.": "جانچ مکمل نہ ہو سکی: یہ کریش ہو گئی۔",
  "The check could not complete: the doctor ran out of time.": "جانچ مکمل نہ ہو سکی: ڈاکٹر کا وقت ختم ہو گیا۔",
  "The config file can't be read{0}: {1}": "کنفیگ فائل پڑھی نہیں جا سکتی{0}: {1}",
- "The daemon command does not work with {0} yet. Run 'putio-sync server --download' instead.": "daemon کمانڈ ابھی {0} کے ساتھ کام نہیں کرتی۔ اس کی جگہ 'putio-sync server --download' چلائیں۔",
  "The database at {0} can't be written: {1}": "{0} پر موجود ڈیٹا بیس میں لکھا نہیں جا سکتا: {1}",
  "The database is still in the download folder at {0}.": "ڈیٹا بیس ابھی تک ڈاؤن لوڈ فولڈر میں {0} پر ہے۔",
  "The disk reported no size.": "ڈسک نے کوئی سائز نہیں بتایا۔",

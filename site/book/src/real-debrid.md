@@ -22,7 +22,7 @@ one provider.
    call to Real-Debrid and saved as `[auth] token`, the same place and the same file
    permissions (owner only) as a Put.io token. It is not shown on screen, and it is
    hidden in logs, crash reports and `putio-sync config show`.
-4. Start it with `putio-sync server --download`.
+4. Start it with `putio-sync daemon` (or `putio-sync server --download`).
 
 The provider is read once at startup. To go back to Put.io, remove the `[provider]`
 section, run `putio-sync login` again and restart.
@@ -38,6 +38,11 @@ section, run `putio-sync login` again and restart.
   the torrent goes when the last of its files is done.
 - Cancelling a torrent that has not finished.
 - `putio-sync status` and `GET /status`, which name the provider and what it can do.
+- `putio-sync daemon`, the command a NAS or a container runs. The jobs Real-Debrid has
+  no use for (watch folders, empty-folder cleanup, MP4 conversion, organising, Put.io's
+  subtitle lookup, the media server's cloud folder) are not started, and the log says so
+  once each at startup. A new `[auth] token` in the config file is used from the next
+  request, without a restart.
 
 ## What does not work
 
@@ -56,8 +61,6 @@ a command says it is not available):
 
 Also not there yet:
 
-- `putio-sync daemon` does not run with Real-Debrid and says so. Use
-  `putio-sync server --download`.
 - The first-run setup wizard in the browser, and `putio-sync setup`, sign in to Put.io
   only. Use `putio-sync login`.
 - Signing in with a code on Real-Debrid's website (their device sign-in). Only a pasted

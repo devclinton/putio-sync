@@ -390,6 +390,13 @@ pub trait Provider: Send + Sync + 'static {
     fn as_putio(&self) -> Option<&PutioApiClient> {
         None
     }
+
+    /// Sign in with `token` from the next request on. `true` when it differs from the
+    /// one in use; `false` when it is the same, or this provider cannot change its
+    /// token while running.
+    fn set_token(&self, _token: String) -> bool {
+        false
+    }
 }
 
 /// A feature that only some providers have: one per [`Capabilities`] flag a user can
@@ -609,6 +616,10 @@ impl Provider for PutioApiClient {
     fn as_putio(&self) -> Option<&PutioApiClient> {
         Some(self)
     }
+
+    fn set_token(&self, token: String) -> bool {
+        PutioApiClient::set_token(self, token)
+    }
 }
 
 /// A shared provider is a provider, so `&Arc<PutioApiClient>` passes as `&dyn Provider`
@@ -667,6 +678,10 @@ impl<P: Provider + ?Sized> Provider for Arc<P> {
 
     fn as_putio(&self) -> Option<&PutioApiClient> {
         (**self).as_putio()
+    }
+
+    fn set_token(&self, token: String) -> bool {
+        (**self).set_token(token)
     }
 }
 

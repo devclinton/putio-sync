@@ -462,7 +462,6 @@
  "The check could not complete: it crashed.": "Binciken bai iya kammala ba: ya yi crash.",
  "The check could not complete: the doctor ran out of time.": "Binciken bai iya kammala ba: lokacin doctor ya ƙare.",
  "The config file can't be read{0}: {1}": "Ba za a iya karanta fayil ɗin config ba{0}: {1}",
- "The daemon command does not work with {0} yet. Run 'putio-sync server --download' instead.": "Umarnin daemon bai yi aiki da {0} ba tukuna. Gudanar da 'putio-sync server --download' a maimakon haka.",
  "The database at {0} can't be written: {1}": "Ba za a iya rubutu a database da ke {0} ba: {1}",
  "The database is still in the download folder at {0}.": "Database yana nan har yanzu a babban fayil na saukewa a {0}.",
  "The disk reported no size.": "Faifan bai faɗi girma ba.",

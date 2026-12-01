@@ -462,7 +462,6 @@
  "The check could not complete: it crashed.": "சரிபார்ப்பை முடிக்க முடியவில்லை: அது செயலிழந்தது.",
  "The check could not complete: the doctor ran out of time.": "சரிபார்ப்பை முடிக்க முடியவில்லை: டாக்டருக்கு நேரம் போதவில்லை.",
  "The config file can't be read{0}: {1}": "கட்டமைப்புக் கோப்பைப் படிக்க முடியவில்லை{0}: {1}",
- "The daemon command does not work with {0} yet. Run 'putio-sync server --download' instead.": "daemon கட்டளை இன்னும் {0} உடன் வேலை செய்யாது. அதற்குப் பதிலாக 'putio-sync server --download' ஐ இயக்கவும்.",
  "The database at {0} can't be written: {1}": "{0}-இலுள்ள தரவுத்தளத்தில் எழுத முடியவில்லை: {1}",
  "The database is still in the download folder at {0}.": "தரவுத்தளம் இன்னும் பதிவிறக்கக் கோப்புறையில் {0}-இல் உள்ளது.",
  "The disk reported no size.": "வட்டு அளவு எதையும் தெரிவிக்கவில்லை.",

@@ -3,7 +3,7 @@
 //! Delegates to the putio-sync-daemon crate for full daemon functionality
 
 use anyhow::{anyhow, Context, Result};
-use putio_sync_client::PutioApiClient;
+use putio_sync_client::Provider;
 use putio_sync_core::cleanup::EmptyFolderCleanup;
 use putio_sync_core::config::{AuthMethod, Config, ExistingFile};
 use putio_sync_core::events::{self, Payload};
@@ -60,14 +60,6 @@ pub async fn execute_daemon(
         .to_path_buf();
     let _trial = start_trial(&config_dir);
 
-    // The daemon and its setup mode talk to Put.io. A config that names another
-    // provider stops here, before its token is sent to the wrong service (069, T018).
-    if let Ok(config) = Config::load(&config_file_path) {
-        if config.provider.info().is_ok() {
-            super::daemon_is_putio_only(&config.provider)?;
-        }
-    }
-
     // Without a usable config, wait in setup mode instead of exiting (feature 013)
     while let Some((base, reasons)) = super::setup_mode::needs_setup(&config_file_path).await {
         if !super::setup_mode::run(&config_file_path, base, reasons).await? {
@@ -100,8 +92,17 @@ pub async fn execute_daemon(
         anyhow!("No authentication credentials found. Please run 'putio-sync login' first.")
     })?;
 
+    // Another provider than Put.io is made here, from the same `[auth]`, and handed to
+    // the daemon; its token is never given to a Put.io client (feature 071)
+    let other_provider = if provider.name == putio_sync_client::DEFAULT_PROVIDER {
+        None
+    } else {
+        Some(putio_sync_core::provider::connect(&config)?)
+    };
+
     // Extract OAuth token from auth config
     let oauth_token = match auth.auth_method {
+        _ if other_provider.is_some() => String::new(),
         AuthMethod::Token => auth.token.ok_or_else(super::missing_token)?,
         AuthMethod::AppPassword => {
             // For app password, we'll need to create a client and get a session token
@@ -277,6 +278,9 @@ pub async fn execute_daemon(
 
     // Create and start daemon
     let mut daemon = PutioDaemon::new(daemon_config);
+    if let Some(other) = other_provider {
+        daemon = daemon.with_provider(other);
+    }
 
     info!("Initializing daemon components...");
     daemon
@@ -324,8 +328,8 @@ pub async fn execute_daemon(
     let mut organiser = None;
     if let (Some(manager), Some(client)) = (daemon.get_download_manager(), daemon.get_client()) {
         let mut steps: Vec<Arc<dyn putio_sync_download::ArrivedStep>> = Vec::new();
-        if capabilities.mp4_conversion {
-            steps.push(Arc::new(putio_sync_download::Mp4Step::new(client.clone())));
+        if let Some(putio) = daemon.get_putio().filter(|_| capabilities.mp4_conversion) {
+            steps.push(Arc::new(putio_sync_download::Mp4Step::new(putio)));
         }
         if let Some(db) = daemon.get_database().filter(|_| capabilities.move_rename) {
             let o = Arc::new(putio_sync_download::Organiser::new(
@@ -357,7 +361,7 @@ pub async fn execute_daemon(
             manager.set_redirect(pipeline.clone());
             manager.set_delete_gate(pipeline.clone());
         }
-        if let Some(client) = daemon.get_client().filter(|_| capabilities.subtitle_lookup) {
+        if let Some(client) = daemon.get_putio().filter(|_| capabilities.subtitle_lookup) {
             pipeline.use_putio(client);
         }
     }
@@ -402,7 +406,7 @@ pub async fn execute_daemon(
     // Settings page applies changes), feature 022
     let media_server = Arc::new(putio_sync_dlna::MediaServer::new(
         // Without folders there is no cloud folder to show; downloads are still served
-        daemon.get_client().filter(|_| capabilities.folders),
+        daemon.get_putio().filter(|_| capabilities.folders),
         config_file_path
             .parent()
             .unwrap_or(std::path::Path::new(".")),
@@ -487,9 +491,9 @@ pub async fn execute_daemon(
     // The daemon's loops and both listeners follow every published config, whoever
     // published it
     let handle = daemon.handle().with_pins(pins);
-    let putio = daemon.get_client();
+    let signed_in = daemon.get_client();
     // Outages and a refused token become events, once each (feature 057)
-    if let Some(client) = &putio {
+    if let Some(client) = &daemon.get_putio() {
         putio_sync_core::health::PutioWatch::default().attach(client);
     }
     let mut published = hub.subscribe();
@@ -500,8 +504,8 @@ pub async fn execute_daemon(
             // Names only, so no value can leak through the event (feature 057)
             let sections = putio_sync_core::restart::changed_sections(&applied, &snapshot.config);
             applied = snapshot.config.clone();
-            if let Some(client) = &putio {
-                apply_token(client, &snapshot.config);
+            if let Some(client) = &signed_in {
+                apply_token(&**client, provider.label, &snapshot.config);
             }
             handle.apply(&snapshot.config).await;
             if let Some(api) = &api {
@@ -610,9 +614,10 @@ pub(crate) fn jobs_off(
     .collect()
 }
 
-/// Give the daemon's shared Put.io client the config's `[auth] token`, so every service
-/// uses a new token from its next request. A config without a token keeps the one in use.
-fn apply_token(client: &PutioApiClient, config: &Config) {
+/// Give the daemon's shared provider the config's `[auth] token`, so every service uses
+/// a new token from its next request. A config without a token keeps the one in use.
+/// `label` is the provider's name as people know it (`Put.io`).
+fn apply_token(client: &dyn Provider, label: &str, config: &Config) {
     let token = config
         .auth
         .as_ref()
@@ -622,11 +627,11 @@ fn apply_token(client: &PutioApiClient, config: &Config) {
     match token {
         Some(token) => {
             if client.set_token(token) {
-                info!("Put.io token changed; using the new one");
+                info!("{label} token changed; using the new one");
             }
         }
         None => warn!(
-            "Put.io token not applied: the config has no [auth] token; keeping the one in use"
+            "{label} token not applied: the config has no [auth] token; keeping the one in use"
         ),
     }
 }
@@ -699,12 +704,12 @@ mod tests {
     /// A new `[auth] token` reaches the shared client; a config without one keeps it
     #[test]
     fn apply_token_follows_the_config() {
-        let client = PutioApiClient::new("old".to_string());
+        let client = putio_sync_client::PutioApiClient::new("old".to_string());
         let with = |text: &str| Config::from_toml(text).unwrap();
-        apply_token(&client, &with("[auth]\ntoken = \"new\"\n"));
+        apply_token(&client, "Put.io", &with("[auth]\ntoken = \"new\"\n"));
         assert_eq!(client.get_auth_header().unwrap(), "Bearer new");
-        apply_token(&client, &Config::default());
-        apply_token(&client, &with("[auth]\ntoken = \"\"\n"));
+        apply_token(&client, "Put.io", &Config::default());
+        apply_token(&client, "Put.io", &with("[auth]\ntoken = \"\"\n"));
         assert_eq!(client.get_auth_header().unwrap(), "Bearer new");
     }
 

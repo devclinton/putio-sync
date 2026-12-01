@@ -462,7 +462,6 @@
  "The check could not complete: it crashed.": "The check could not complete: it crashed.",
  "The check could not complete: the doctor ran out of time.": "The check could not complete: the doctor ran out of time.",
  "The config file can't be read{0}: {1}": "The config file can't be read{0}: {1}",
- "The daemon command does not work with {0} yet. Run 'putio-sync server --download' instead.": "The daemon command does not work with {0} yet. Run 'putio-sync server --download' instead.",
  "The database at {0} can't be written: {1}": "The database at {0} can't be written: {1}",
  "The database is still in the download folder at {0}.": "The database is still in the download folder at {0}.",
  "The disk reported no size.": "The disk reported no size.",

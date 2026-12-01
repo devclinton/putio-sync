@@ -424,7 +424,6 @@
  "The check could not complete: it crashed.": "Die Überprüfung konnte nicht abgeschlossen werden: Sie ist abgestürzt.",
  "The check could not complete: the doctor ran out of time.": "Die Überprüfung konnte nicht abgeschlossen werden: Dem Arzt lief die Zeit davon.",
  "The config file can't be read{0}: {1}": "Die Konfigurationsdatei kann nicht gelesen werden{0}: {1}",
- "The daemon command does not work with {0} yet. Run 'putio-sync server --download' instead.": "Der Befehl daemon funktioniert noch nicht mit {0}. Führen Sie stattdessen 'putio-sync server --download' aus.",
  "The database at {0} can't be written: {1}": "Die Datenbank bei {0} kann nicht geschrieben werden: {1}",
  "The disk reported no size.": "Die Festplatte meldete keine Größe.",
  "The doctor could not run: {0}": "Der Arzt konnte nicht rennen: {0}",

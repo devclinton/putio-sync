@@ -462,7 +462,6 @@
  "The check could not complete: it crashed.": "तपासणी पूर्ण होऊ शकली नाही: ती क्रॅश झाली.",
  "The check could not complete: the doctor ran out of time.": "तपासणी पूर्ण होऊ शकली नाही: डॉक्टरचा वेळ संपला.",
  "The config file can't be read{0}: {1}": "कॉन्फिग फाइल वाचता येत नाही{0}: {1}",
- "The daemon command does not work with {0} yet. Run 'putio-sync server --download' instead.": "daemon आज्ञा अद्याप {0} सोबत काम करत नाही. त्याऐवजी 'putio-sync server --download' चालवा.",
  "The database at {0} can't be written: {1}": "{0} येथील डेटाबेसमध्ये लिहिता येत नाही: {1}",
  "The database is still in the download folder at {0}.": "डेटाबेस अजूनही डाउनलोड फोल्डरमध्ये {0} येथे आहे.",
  "The disk reported no size.": "डिस्कने आकार कळवला नाही.",

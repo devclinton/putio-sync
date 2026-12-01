@@ -438,7 +438,6 @@
  "The check could not complete: it crashed.": "검사를 완료할 수 없었습니다: 충돌했습니다.",
  "The check could not complete: the doctor ran out of time.": "검사를 완료할 수 없었습니다: 의사가 시간이 부족했습니다.",
  "The config file can't be read{0}: {1}": "구성 파일을 읽을 수 없습니다{0}: {1}",
- "The daemon command does not work with {0} yet. Run 'putio-sync server --download' instead.": "daemon 명령은 아직 {0}에서 작동하지 않습니다. 대신 'putio-sync server --download'를 실행하세요.",
  "The database at {0} can't be written: {1}": "{0}에 있는 데이터베이스는 다음과 같이 쓸 수 없습니다: {1}",
  "The database is still in the download folder at {0}.": "데이터베이스는 아직 {0}에 있는 다운로드 폴더에 있습니다.",
  "The disk reported no size.": "디스크에 크기가 없다고 보고되었습니다.",

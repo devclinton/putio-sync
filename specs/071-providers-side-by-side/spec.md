@@ -1,7 +1,7 @@
 # Feature 071: Real-Debrid as a full provider, and two providers in one install
 
-**Roadmap**: 071 · **Status**: designed; nothing built. The decisions marked **open** are
-the owner's and are not confirmed.
+**Roadmap**: 071 · **Status**: design approved by the owner on 2026-11-30 (D1 to D7 as
+proposed); being built step by step on one branch.
 
 ## Problem
 
@@ -69,13 +69,13 @@ Real-Debrid stays marked experimental until someone has run it with a real accou
 - **FR-005** A new transfer goes to, in order: the provider named in the request (web UI
   choice, API `provider` field, CLI `--provider`); the provider set for its source (a
   Radarr/Sonarr category, a watch folder); the default provider. There is no automatic
-  fallback to another provider when the first refuses (**open**, D2).
+  fallback to another provider when the first refuses (D2).
 - **FR-006** A feature is gated by the provider the thing belongs to, not by the install:
   retry on a Real-Debrid transfer asks Real-Debrid's capabilities. Install-wide jobs
   that are Put.io's (DLNA, MP4 conversion, organise, empty-folder cleanup, Put.io
   subtitles, storage free-up) run when Put.io is in use, on Put.io's files only.
 - **FR-007** `delete after download` applies to every provider unless a provider's
-  section sets its own `delete_after_download` (**open**, D4).
+  section sets its own `delete_after_download` (D4).
 
 ### Real-Debrid gaps
 
@@ -105,7 +105,7 @@ Real-Debrid stays marked experimental until someone has run it with a real accou
   allowed, and days of premium left), not 0 bytes.
 - **FR-018** Torrents Real-Debrid held before putio-sync: `[providers.real-debrid]
   existing = "ignore" | "download"`, default `ignore` when added beside another provider
-  and `download` (today's behaviour) when it is the only one (**open**, D3). Which
+  and `download` (today's behaviour) when it is the only one (D3). Which
   torrents putio-sync added, and which of their files are done, is kept in the database,
   so a restart loses neither.
 
@@ -176,7 +176,9 @@ in `plan.md`).
 - **Changing providers without a restart.** After the rest works.
 - **Renames.** See above.
 
-## Open decisions (the owner's)
+## Decisions (the owner's)
+
+All seven were approved as proposed on 2026-11-30.
 
 - **D1 One provider per install is reversed.** Decided 2026-11-29 for 069; the request
   for this feature asks for both at once. Taken as reversed.

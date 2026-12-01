@@ -437,7 +437,6 @@
  "The check could not complete: it crashed.": "Việc kiểm tra không thể hoàn tất: nó đã gặp sự cố.",
  "The check could not complete: the doctor ran out of time.": "Việc kiểm tra không thể hoàn thành: bác sĩ đã hết thời gian.",
  "The config file can't be read{0}: {1}": "Không thể đọc tệp cấu hình{0}: {1}",
- "The daemon command does not work with {0} yet. Run 'putio-sync server --download' instead.": "Lệnh daemon chưa hoạt động với {0}. Thay vào đó, chạy 'putio-sync server --download'.",
  "The database at {0} can't be written: {1}": "Cơ sở dữ liệu tại {0} không thể ghi: {1}",
  "The database is still in the download folder at {0}.": "Cơ sở dữ liệu vẫn nằm trong thư mục tải xuống tại {0}.",
  "The disk reported no size.": "Đĩa báo cáo không có kích thước.",

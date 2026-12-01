@@ -25,6 +25,10 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   alone and never shown. `putio-sync search <words>` lists results (`--json`), and the
   doctor has a Release search check. With Real-Debrid, magnet links work; `.torrent`
   upload and folders do not. See the Release search page of the docs.
+- `putio-sync daemon` runs with Real-Debrid (071, step 1; still experimental and not run
+  with a real Real-Debrid account). Before, only `putio-sync server --download` did. The
+  jobs Real-Debrid has no use for are not started and the log says so, and a changed
+  `[auth] token` is picked up without a restart. Put.io installs see no change.
 - Experimental: Real-Debrid as the cloud provider instead of Put.io (069, step 6). **It
   was written from Real-Debrid's public API documentation and tested against a stand-in
   server only; it has not been run with a real Real-Debrid account.** Set `[provider]

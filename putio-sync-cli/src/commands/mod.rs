@@ -111,25 +111,6 @@ pub(crate) fn putio_only(
     ))
 }
 
-/// `daemon` is written against Put.io (069, T020 moves it). Another provider is told
-/// which command runs it, before the daemon reads or sends its token anywhere.
-#[cfg(feature = "server")]
-pub(crate) fn daemon_is_putio_only(
-    provider: &putio_sync_core::provider::CloudProviderConfig,
-) -> anyhow::Result<()> {
-    let info = provider.info()?;
-    if info.name == putio_sync_client::DEFAULT_PROVIDER {
-        return Ok(());
-    }
-    Err(anyhow::anyhow!(
-        "{}",
-        t!(
-            "The daemon command does not work with {0} yet. Run 'putio-sync server --download' instead.",
-            info.label
-        )
-    ))
-}
-
 /// The error for a missing OAuth token, with the next step (the same for every command)
 pub(crate) fn missing_token() -> anyhow::Error {
     anyhow::anyhow!(
@@ -166,26 +147,4 @@ pub(crate) fn check_filter(text: &str) -> anyhow::Result<()> {
         );
     }
     Ok(())
-}
-
-#[cfg(all(test, feature = "server"))]
-mod provider_tests {
-    use super::*;
-    use putio_sync_core::provider::CloudProviderConfig;
-
-    #[test]
-    fn the_daemon_runs_for_putio_and_names_the_other_command_for_real_debrid() {
-        assert!(daemon_is_putio_only(&CloudProviderConfig::default()).is_ok());
-        let real_debrid = CloudProviderConfig {
-            name: "real-debrid".to_string(),
-        };
-        let said = daemon_is_putio_only(&real_debrid).unwrap_err().to_string();
-        assert!(said.contains("Real-Debrid"), "{said}");
-        assert!(said.contains("putio-sync server --download"), "{said}");
-        // An unknown name stays the config error it is everywhere else
-        let unknown = CloudProviderConfig {
-            name: "alldebrid".to_string(),
-        };
-        assert!(daemon_is_putio_only(&unknown).is_err());
-    }
 }

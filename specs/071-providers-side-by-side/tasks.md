@@ -1,22 +1,24 @@
 # Tasks: Real-Debrid as a full provider, and two providers in one install (071)
 
-One PR per step. Each ends with tests, `cargo clippy -D warnings`, a CHANGELOG line and
+The steps are built on one branch (`feat/071-providers-side-by-side`), a commit or a few
+per step, and go up as few PRs after a run on the owner's NAS (the owner's choice,
+2026-11-30). Each step ends with tests, `cargo clippy -D warnings`, a CHANGELOG line and
 the docs page brought up to date.
 
 ## Design
 
 - [x] T001 Survey of what is Put.io's only, and where one provider is assumed
 - [x] T002 `spec.md`, `plan.md`, this list
-- [ ] T003 The owner's answers to D1 to D7 written into `spec.md`
+- [x] T003 The owner's answers to D1 to D7 written into `spec.md`
 
 ## Step 1: the daemon runs with any provider
 
-- [ ] T010 `putio-sync-daemon` holds `Arc<dyn Provider>`; `get_putio()` for Put.io's jobs
-- [ ] T011 CLI `daemon`: the refusal goes; Put.io's jobs start only with Put.io; a new
+- [x] T010 `putio-sync-daemon` holds `Arc<dyn Provider>`; `get_putio()` for Put.io's jobs
+- [x] T011 CLI `daemon`: the refusal goes; Put.io's jobs start only with Put.io; a new
   token on reload signs either provider in again
-- [ ] T012 Test: the daemon on the stand-in Real-Debrid server, magnet to disk, nothing
+- [x] T012 Test: the daemon on the stand-in Real-Debrid server, magnet to disk, nothing
   sent to Put.io
-- [ ] T013 Docs and CHANGELOG
+- [x] T013 Docs and CHANGELOG
 
 ## Step 2: Radarr and Sonarr without provider folders
 

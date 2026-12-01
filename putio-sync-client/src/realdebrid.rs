@@ -396,7 +396,8 @@ fn busy(status: StatusCode, body: &str) -> bool {
 
 /// A Real-Debrid account
 pub struct RealDebrid {
-    token: String,
+    /// Swapped by [`Provider::set_token`] when the config's token changes
+    token: std::sync::RwLock<String>,
     base: String,
     api: reqwest::Client,
     downloads: reqwest::Client,
@@ -438,7 +439,7 @@ impl RealDebrid {
     /// The same, with the API at `base` (a test's mock server)
     pub fn with_base_url(token: String, base: impl Into<String>) -> Self {
         Self {
-            token: token.trim().to_string(),
+            token: std::sync::RwLock::new(token.trim().to_string()),
             base: base.into().trim_end_matches('/').to_string(),
             api: reqwest::Client::builder()
                 .timeout(Duration::from_secs(30))
@@ -487,10 +488,11 @@ impl RealDebrid {
         let mut attempt = 0;
         loop {
             self.limiter.acquire().await;
+            let token = self.token.read().unwrap_or_else(|e| e.into_inner()).clone();
             let mut request = self
                 .api
                 .request(method.clone(), &url)
-                .bearer_auth(&self.token)
+                .bearer_auth(token)
                 .query(query);
             if let Some(form) = form {
                 request = request.form(form);
@@ -856,6 +858,16 @@ impl Provider for RealDebrid {
 
     fn capabilities(&self) -> Capabilities {
         CAPABILITIES
+    }
+
+    fn set_token(&self, token: String) -> bool {
+        let token = token.trim().to_string();
+        let mut current = self.token.write().unwrap_or_else(|e| e.into_inner());
+        if *current == token {
+            return false;
+        }
+        *current = token;
+        true
     }
 
     /// The account. Real-Debrid has no space measured in bytes, so the disk numbers
