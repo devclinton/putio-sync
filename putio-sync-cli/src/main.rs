@@ -219,7 +219,9 @@ async fn run() {
         Commands::Login {
             no_save,
             no_browser,
-        } => commands::execute_login(no_save, no_browser, args.config).await,
+            provider,
+            device,
+        } => commands::execute_login(no_save, no_browser, provider, device, args.config).await,
         Commands::Files(files_cmd) => match files_cmd {
             cli::FilesCommands::List {
                 path,
@@ -234,6 +236,7 @@ async fn run() {
                 reverse,
                 output,
                 output_file,
+                provider,
             } => {
                 commands::execute_list(
                     path,
@@ -248,6 +251,7 @@ async fn run() {
                     reverse,
                     output,
                     output_file,
+                    provider,
                     args.config,
                 )
                 .await
@@ -260,6 +264,7 @@ async fn run() {
                 before,
                 dry_run,
                 yes,
+                provider,
             } => {
                 commands::execute_delete(
                     files,
@@ -269,16 +274,21 @@ async fn run() {
                     before,
                     dry_run,
                     yes,
+                    provider,
                     args.config,
                 )
                 .await
             }
-            cli::FilesCommands::CleanEmpty { dry_run, yes } => {
-                commands::execute_clean_empty(dry_run, yes, args.config).await
-            }
-            cli::FilesCommands::FreeSpace { dry_run, yes } => {
-                commands::execute_free_space(dry_run, yes, args.config).await
-            }
+            cli::FilesCommands::CleanEmpty {
+                dry_run,
+                yes,
+                provider,
+            } => commands::execute_clean_empty(dry_run, yes, provider, args.config).await,
+            cli::FilesCommands::FreeSpace {
+                dry_run,
+                yes,
+                provider,
+            } => commands::execute_free_space(dry_run, yes, provider, args.config).await,
         },
         Commands::List {
             path,
@@ -293,6 +303,7 @@ async fn run() {
             reverse,
             output,
             output_file,
+            provider,
         } => {
             commands::execute_list(
                 path,
@@ -307,6 +318,7 @@ async fn run() {
                 reverse,
                 output,
                 output_file,
+                provider,
                 args.config,
             )
             .await
@@ -330,6 +342,7 @@ async fn run() {
             progress,
             daemon,
             interval,
+            provider,
         } => {
             commands::execute_download(
                 files,
@@ -351,6 +364,7 @@ async fn run() {
                 progress,
                 daemon,
                 interval,
+                provider,
                 args.config,
             )
             .await
@@ -363,6 +377,7 @@ async fn run() {
             before,
             dry_run,
             yes,
+            provider,
         } => {
             commands::execute_delete(
                 files,
@@ -372,6 +387,7 @@ async fn run() {
                 before,
                 dry_run,
                 yes,
+                provider,
                 args.config,
             )
             .await
@@ -402,8 +418,18 @@ async fn run() {
             parent_id,
             daemon,
             interval,
+            provider,
         } => {
-            commands::execute_create(sources, watch, parent_id, daemon, interval, args.config).await
+            commands::execute_create(
+                sources,
+                watch,
+                parent_id,
+                daemon,
+                interval,
+                provider,
+                args.config,
+            )
+            .await
         }
         Commands::Queue(queue_cmd) => match queue_cmd {
             QueueCommands::List { status, output } => {
@@ -414,7 +440,11 @@ async fn run() {
                 priority,
                 all,
                 filter,
-            } => commands::queue::execute_add(files, priority, all, filter, args.config).await,
+                provider,
+            } => {
+                commands::queue::execute_add(files, priority, all, filter, provider, args.config)
+                    .await
+            }
             QueueCommands::Pause { files } => {
                 commands::queue::execute_pause(files, args.config).await
             }
@@ -433,8 +463,8 @@ async fn run() {
             }
         },
         Commands::Transfers(transfers_cmd) => match transfers_cmd {
-            TransfersCommands::List { output } => {
-                commands::transfers::execute_list(output, args.config).await
+            TransfersCommands::List { output, provider } => {
+                commands::transfers::execute_list(output, provider, args.config).await
             }
             TransfersCommands::Add {
                 sources,
@@ -442,16 +472,30 @@ async fn run() {
                 parent_id,
                 daemon,
                 interval,
+                provider,
             } => {
-                commands::execute_create(sources, watch, parent_id, daemon, interval, args.config)
-                    .await
+                commands::execute_create(
+                    sources,
+                    watch,
+                    parent_id,
+                    daemon,
+                    interval,
+                    provider,
+                    args.config,
+                )
+                .await
             }
-            TransfersCommands::Cancel { transfer_ids, yes } => {
-                commands::transfers::execute_cancel(transfer_ids, yes, args.config).await
+            TransfersCommands::Cancel {
+                transfer_ids,
+                yes,
+                provider,
+            } => {
+                commands::transfers::execute_cancel(transfer_ids, yes, provider, args.config).await
             }
-            TransfersCommands::Retry { transfer_id } => {
-                commands::transfers::execute_retry(transfer_id, args.config).await
-            }
+            TransfersCommands::Retry {
+                transfer_id,
+                provider,
+            } => commands::transfers::execute_retry(transfer_id, provider, args.config).await,
         },
         #[cfg(feature = "server")]
         Commands::Daemon {

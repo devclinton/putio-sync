@@ -654,6 +654,7 @@ fn plural(ty: &str) -> String {
 /// whose variants hold data: `(type, how it is written)`
 const LEAF_TYPES: &[(&str, &str)] = &[
     ("BindList", "string or list of strings"),
+    ("Existing", "`\"ignore\"` or `\"download\"`"),
     ("Flag", "true or false, or the same as a string"),
     ("Limit", "`\"unlimited\"`, `\"paused\"` or bytes per second"),
 ];
@@ -823,6 +824,10 @@ fn defaults() -> toml::Table {
         "profile",
         value(&|| toml::Value::try_from(putio_sync_core::profile::ProfileConfig::default())),
     );
+    at(
+        "providers.<name>",
+        value(&|| toml::Value::try_from(putio_sync_core::provider::ProviderSection::default())),
+    );
     // Settings serde leaves out while they are at their defaults
     let config = Config::default();
     let mut set = |path: &str, key: &str, value: toml::Value| {
@@ -957,7 +962,13 @@ fn generate() -> (String, Vec<Row>, Vec<String>) {
             } else {
                 let key_in_top = row.key[top.len()..].trim_start_matches('.');
                 let first = key_in_top.split(['.', '[']).next().unwrap_or(key_in_top);
-                putio_sync_core::restart::needs_restart(top, first)
+                // A provider's sign-in is taken by the running daemon (071), though the
+                // rest of `[providers.<name>]` is read at startup
+                let signin = top == "providers"
+                    && putio_sync_core::provider::SIGNIN_KEYS
+                        .iter()
+                        .any(|k| key_in_top.rsplit('.').next() == Some(*k));
+                !signin && putio_sync_core::restart::needs_restart(top, first)
             };
             if row.doc.is_empty() {
                 undocumented.push(row.key.clone());

@@ -155,6 +155,11 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
         JS,
         include_bytes!("../ui/settings/signin.js"),
     ),
+    (
+        "settings/providers.js",
+        JS,
+        include_bytes!("../ui/settings/providers.js"),
+    ),
     ("pages/setup.js", JS, include_bytes!("../ui/pages/setup.js")),
     ("profile.js", JS, include_bytes!("../ui/profile.js")),
     (

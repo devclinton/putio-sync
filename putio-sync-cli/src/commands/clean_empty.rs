@@ -1,13 +1,12 @@
 //! `files clean-empty`: remove empty folders from Put.io
 
 use anyhow::{Context, Result};
-use putio_sync_client::{EmptyFolderReport, FailedStep, PutioApiClient};
+use putio_sync_client::{EmptyFolderReport, FailedStep};
 use putio_sync_core::cleanup::{CleanupTrigger, EmptyFolderCleanup};
-use putio_sync_core::config::{AuthMethod, Config};
+use putio_sync_core::config::Config;
 use putio_sync_core::t;
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 /// Execute the clean-empty command
 ///
@@ -17,12 +16,19 @@ use std::sync::Arc;
 pub async fn execute_clean_empty(
     dry_run: bool,
     yes: bool,
+    provider: Option<String>,
     config_path: Option<PathBuf>,
 ) -> Result<()> {
-    let config = load_config(config_path)?;
-    crate::commands::putio_only(&config.provider, &[putio_sync_client::Feature::Folders])?;
-    let client = Arc::new(build_client(&config)?);
-    let cleanup = EmptyFolderCleanup::from_config(client, &config);
+    let path = resolve_path(config_path)?;
+    let config = load_config(&path)?;
+    // Put.io's alone, also with several providers in use
+    let client = super::putio_for(
+        &config,
+        Some(&path),
+        provider.as_deref(),
+        &[putio_sync_client::Feature::Folders],
+    )?;
+    let cleanup = EmptyFolderCleanup::from_config(client.provider(), &config);
 
     let preview = cleanup.run(CleanupTrigger::Manual, true).await?;
     print_report(&preview);
@@ -129,34 +135,16 @@ fn confirm(count: usize) -> Result<bool> {
     ))?)
 }
 
-pub(crate) fn build_client(config: &Config) -> Result<PutioApiClient> {
-    let auth = config
-        .auth
-        .clone()
-        .context("No authentication configured. Run 'putio-sync login' first.")?;
-    Ok(match auth.auth_method {
-        AuthMethod::Token => {
-            let token = auth
-                .token
-                .context("OAuth token not configured. Run 'putio-sync login' first.")?;
-            PutioApiClient::new(token)
-        }
-        AuthMethod::AppPassword => {
-            let username = auth
-                .username
-                .context("Username not configured for app password authentication")?;
-            let password = auth.password.context("App password not configured")?;
-            PutioApiClient::with_credentials(username, password)
-        }
-    })
+/// The config file named, or the default one
+pub(crate) fn resolve_path(config_path: Option<PathBuf>) -> Result<PathBuf> {
+    match config_path {
+        Some(path) => Ok(path),
+        None => Ok(Config::default_path()?),
+    }
 }
 
-pub(crate) fn load_config(config_path: Option<PathBuf>) -> Result<Config> {
-    let path = config_path.unwrap_or_else(|| {
-        Config::default_path().expect("Failed to determine default config path")
-    });
-
-    Config::load(&path).context("Failed to load configuration. Run 'putio-sync login' first.")
+pub(crate) fn load_config(path: &std::path::Path) -> Result<Config> {
+    Config::load(path).context("Failed to load configuration. Run 'putio-sync login' first.")
 }
 
 #[cfg(test)]

@@ -157,6 +157,9 @@ pub struct AppState {
     /// (feature: hot reload). Built from the initial config; share one with the config
     /// file watcher using [`AppState::with_hub`].
     pub hub: Arc<putio_sync_core::config_hub::ConfigHub>,
+    /// Where a provider's pasted token is checked, by provider name, instead of the
+    /// real service (tests)
+    pub provider_bases: Arc<std::collections::BTreeMap<String, String>>,
     /// Rate limit and daily prune of the web UI's usage and error reports (feature 072)
     pub ui_events: Arc<routes::system::ui_events::Gate>,
 }
@@ -216,6 +219,7 @@ impl AppState {
         AppState {
             ui_events: Arc::default(),
             hub: Arc::new(putio_sync_core::config_hub::ConfigHub::new(config.clone())),
+            provider_bases: Arc::default(),
             arr,
             tailscale,
             hooks,
@@ -341,6 +345,13 @@ impl AppState {
         self
     }
 
+    /// Check a pasted token of the provider `name` against `url` instead of the real
+    /// service
+    pub fn with_provider_base_url(mut self, name: &str, url: &str) -> AppState {
+        Arc::make_mut(&mut self.provider_bases).insert(name.to_string(), url.to_string());
+        self
+    }
+
     /// Share `storage` with the daemon's storage loop, so a manual free-up and the
     /// daily one never overlap
     pub fn with_storage(mut self, storage: Arc<StorageService>) -> AppState {
@@ -435,6 +446,14 @@ fn build_arr(
         download_manager.clone(),
         settings,
         config.download.target_directory.clone(),
+    )
+    .with_category_providers(
+        config
+            .arr
+            .categories
+            .iter()
+            .filter_map(|(category, c)| Some((category.clone(), c.provider.clone()?)))
+            .collect(),
     );
     let service = match config.resolve_precheck() {
         Ok(precheck) => service.with_precheck(
@@ -506,6 +525,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/plugins", routes::system::plugins::router())
         .nest("/bandwidth", routes::system::bandwidth::router())
         .nest("/verify", routes::system::verify::router())
+        .nest("/providers", routes::system::providers::router())
         .nest("/arr", routes::arr::router())
         .route("/active", axum::routing::get(routes::active::get_active))
         .route("/active/pause", axum::routing::post(routes::active::pause))
@@ -735,13 +755,17 @@ pub async fn create_app_state(
 
     // The one place the provider is made: `[provider] name`, signed in from `[auth]`.
     // An unknown name is refused here, whatever `Config::validate` was allowed to pass.
-    let client = putio_sync_core::provider::connect(&config)?;
+    // A renewed device sign-in is saved to the config file
+    let client =
+        putio_sync_core::provider::connect_all_saving(&config, config_path.as_deref())?.provider;
 
     // Initialize database (if path provided)
     let database = if let Some(ref db_path) = database_path {
         match Database::new(db_path).await {
             Ok(db) => {
                 info!("Database initialized: {}", db_path.display());
+                // Real-Debrid keeps which torrents are putio-sync's here (071)
+                client.set_ledger(db.ledger());
                 Some(Arc::new(db))
             }
             Err(e) => {

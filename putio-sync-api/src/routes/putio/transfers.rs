@@ -30,13 +30,13 @@ use crate::models::transfers::{
 };
 use crate::models::{ListResponse, SuccessResponse};
 use axum::{
-    extract::{rejection::JsonRejection, Path, State},
+    extract::{rejection::JsonRejection, Path, Query, State},
     routing::{delete, get, post, put},
     Json, Router,
 };
 use base64::Engine;
 use putio_sync_client::RemoteId;
-use putio_sync_client::{putio_for, Feature};
+use putio_sync_client::{putio_for, putio_for_id, Feature};
 use putio_sync_db::models::{Origin, TransferOrigin};
 use putio_sync_db::Choice;
 use putio_sync_download::waiting::code;
@@ -65,13 +65,26 @@ pub fn router() -> Router<AppState> {
         .route("/:id/choice", delete(clear_choice))
 }
 
+/// `GET /putio/transfers?provider=`: one provider's transfers (feature 071)
+#[derive(Debug, Default, serde::Deserialize)]
+struct ListQuery {
+    #[serde(default)]
+    provider: Option<String>,
+}
+
 /// List all transfers
 ///
 /// GET /putio/transfers
 async fn list_transfers(
     State(state): State<AppState>,
+    Query(query): Query<ListQuery>,
 ) -> Result<Json<ListResponse<TransferResponse>>, ApiError> {
-    let mut listed = transfers::list_transfers(&state.client, &state.stall_tracker).await?;
+    let mut listed = transfers::list_transfers(
+        &state.client,
+        &state.stall_tracker,
+        query.provider.as_deref(),
+    )
+    .await?;
     // Which transfers have their files picked by hand, for the page's marker (feature 070)
     if let Some(db) = state.database.as_ref() {
         match db.choices().all().await {
@@ -167,19 +180,24 @@ async fn remove_transfer(
         .map(Json)
 }
 
-/// Retry a failed transfer; answers with the transfer as Put.io reports it afterwards
+/// Retry a failed transfer; answers with the transfer as its provider reports it
+/// afterwards. Put.io restarts it; Real-Debrid adds the torrent again, so the answer
+/// carries the new transfer's id (feature 071).
 ///
 /// POST /putio/transfers/:id/retry
 async fn retry_transfer(
     State(state): State<AppState>,
     Path(transfer_id): Path<RemoteId>,
 ) -> Result<Json<TransferResponse>, ApiError> {
-    transfers::retry_transfer(
-        putio_for(&state.client, Feature::RetryTransfer)?,
-        putio_id(&transfer_id)?,
-    )
-    .await
-    .map(Json)
+    putio_sync_client::require_for(&*state.client, &transfer_id, Feature::RetryTransfer)?;
+    let owner = putio_sync_client::owner(&*state.client, &transfer_id)?;
+    if let Some(putio) = owner.as_putio() {
+        return transfers::retry_transfer(putio, putio_id(&transfer_id)?)
+            .await
+            .map(Json);
+    }
+    let transfer = owner.retry(transfer_id).await?;
+    Ok(Json(TransferResponse::from(transfer)))
 }
 
 /// Cancel a transfer and add its magnet again to the same folder (feature 007)
@@ -190,7 +208,7 @@ async fn readd_transfer(
     Path(transfer_id): Path<RemoteId>,
 ) -> Result<Json<ReaddResponse>, ApiError> {
     transfers::readd_transfer(
-        putio_for(&state.client, Feature::RetryTransfer)?,
+        putio_for_id(&state.client, &transfer_id, Feature::RetryTransfer)?,
         putio_id(&transfer_id)?,
     )
     .await
@@ -225,11 +243,12 @@ async fn retry_transfers(
     State(state): State<AppState>,
     request: Result<Json<CancelTransfersRequest>, JsonRejection>,
 ) -> Result<Json<RetryManyResponse>, ApiError> {
-    let ids = bulk_ids(request)?
-        .iter()
-        .map(putio_id)
-        .collect::<Result<Vec<i64>, ApiError>>()?;
-    transfers::retry_transfers(putio_for(&state.client, Feature::RetryTransfer)?, ids)
+    let ids = bulk_ids(request)?;
+    // Each transfer's own provider is asked: one that cannot retry refuses the request
+    for id in &ids {
+        putio_sync_client::require_for(&*state.client, id, Feature::RetryTransfer)?;
+    }
+    transfers::retry_transfers(&*state.client, ids)
         .await
         .map(Json)
 }

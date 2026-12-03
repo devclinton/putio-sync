@@ -262,15 +262,17 @@ paths = []
 name = "putio"
 ```
 
-`name` says which cloud provider this install uses. One install uses one provider.
+`name` says which cloud provider this install signs in to from `[auth]`. A second one
+can be added beside it with a `[providers.<name>]` section (experimental): see
+[Use Put.io and Real-Debrid together](guides/two-providers.md).
 `putio` is the default, so a config file without this section works as before. The other
 name is `real-debrid`, which is experimental and has not been tested against a real
 account: see [Real-Debrid](real-debrid.md). Any other name is a config error:
 `putio-sync server` and `putio-sync daemon` say which names this version supports and do
 not start.
 
-The key is read once at startup; change it in the config file and restart. It is not on
-the Settings page.
+The key is read once at startup: change it in the config file, or with **Make default**
+under **Settings › Providers**, and restart.
 
 Not every provider can do everything Put.io does (folders, uploading a `.torrent` file,
 retrying a transfer and so on). What the provider in use cannot do is switched off: the

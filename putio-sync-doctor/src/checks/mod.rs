@@ -158,13 +158,16 @@ pub(crate) fn not_for_this_provider(provider: &dyn Provider, id: CheckId) -> boo
     use CheckId::*;
     let feature = match id {
         EmptyFolders | Duplicates | OrphanedTorrents | Library => Some(Feature::Folders),
-        StuckWatchFiles => Some(Feature::Upload),
+        StuckWatchFiles => Some(Feature::TorrentFile),
         // Written against Put.io's account, transfer list and file walk
         Auth | Storage | Transfers | DeadQueueRows | Reachability | RateLimit | ClockSkew => None,
         _ => return false,
     };
-    provider.as_putio().is_none()
-        || feature.is_some_and(|feature| !provider.capabilities().has(feature))
+    // With several providers these checks look at the Put.io one
+    let Some(putio) = provider.as_putio() else {
+        return true;
+    };
+    feature.is_some_and(|feature| !Provider::capabilities(putio).has(feature))
 }
 
 /// Run check `id` and grade it

@@ -14,6 +14,52 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Added
 
+- Real-Debrid fails safe (071, polish; experimental, tested against stand-in servers
+  only). With `existing = "ignore"`, a torrent putio-sync added is never shown or deleted
+  as someone else's, nor someone else's as putio-sync's: when the database cannot be read
+  the list fails instead of looking empty, a record that could not be written is written
+  again, and the one-shot commands read the same record as the daemon. Adding Real-Debrid
+  beside another provider (with `login --provider`, a pasted token or a code) writes
+  `existing = "ignore"` into its section, so signing out of Put.io later never turns it
+  into "download every torrent"; startup logs the setting in effect. A torrent Real-Debrid
+  accepted but could not start is shown, not reported as failed; an unfinished torrent is
+  never deleted whole by `files delete`; a pasted token is no longer undone by the old
+  code sign-in renewing itself, and a failed renewal waits 30 seconds before the next
+  try. With Put.io and Real-Debrid together, one that cannot be reached no longer fails
+  the other's transfer list, and a sync pass that could not list it keeps its records
+  (stream marks, file choices) instead of forgetting them. Real-Debrid's tokens are
+  masked in logs like Put.io's. `[arr.categories.<name>]` matches the category whatever
+  its case or slashes. The API answers 502 when a provider does not answer for its usage,
+  404 when signing out of a provider never signed in, and 400 for a provider choice it
+  cannot use. `transfers list` no longer stops on a name with non-ASCII letters, and its
+  ID column fits Real-Debrid's ids. `putio-sync login --provider real-debrid` with no
+  config file yet makes Real-Debrid the install's provider.
+- A guide, [Use Put.io and Real-Debrid together](site/book/src/guides/two-providers.md),
+  and the Real-Debrid page reworked as a provider page: how it differs from Put.io,
+  setting it up alone or beside Put.io, and what works (071, step 10). The README
+  mentions Real-Debrid (experimental).
+- `[providers.real-debrid] existing = "ignore" | "download"` (071, step 9; experimental,
+  tested against a stand-in server only): with `"ignore"`, the default beside Put.io, only
+  the torrents putio-sync added are listed and downloaded; `"download"`, the default when
+  Real-Debrid is the only provider, takes every torrent. The torrents putio-sync added and
+  which of their files are downloaded are kept in the database, so a restart loses
+  neither. On Put.io nothing changes.
+- Retry and search on Real-Debrid (071, step 9; experimental, tested against a stand-in
+  server only). Retry deletes a failed torrent and adds it again from its hash, in the web
+  UI, the API and `putio-sync transfers retry rd:…` (which prints the new id); if adding it
+  again fails, the error gives the magnet link to add by hand. Search finds finished
+  torrents, their folders and chosen files by name with one list call; with Put.io and
+  Real-Debrid together it asks both. `transfers retry` takes either provider's id. On
+  Put.io nothing changes.
+- The one-shot commands work with Real-Debrid (071, step 8; experimental, tested against
+  a stand-in server only): `files list`, `download`, `files delete`, `transfers list`,
+  `transfers add`, `transfers cancel`, `queue add` and `files free-space` take
+  `--provider putio|real-debrid`. With no `--provider` they list what every provider in
+  use holds (`transfers list` adds a Provider column when there are several) and send an id to the
+  provider that holds it; Real-Debrid ids start with `rd:`. `files free-space` on
+  Real-Debrid says it has no storage quota and shows the torrents running and the premium
+  days left. `files clean-empty` and folder paths stay Put.io's (retry on Real-Debrid came
+  in step 9, above). A Put.io-only install sees the new option and nothing else changes.
 - Usage and error reports (072): the web UI asks once whether to help improve putio-sync.
   The setup wizard's Review step has a ticked box for it; on an existing install a card
   appears after sign-in with **Yes, help improve** and **No thanks**, and closing it without
@@ -39,8 +85,62 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   putio-sync holds no indexers: only that server's address and key, which is masked
   everywhere and sent to that server only. Download links are fetched from that server
   alone and never shown. `putio-sync search <words>` lists results (`--json`), and the
-  doctor has a Release search check. With Real-Debrid, magnet links work; `.torrent`
-  upload and folders do not. See the Release search page of the docs.
+  doctor has a Release search check. With Real-Debrid, magnet links and `.torrent`
+  files work; folders do not. See the Release search page of the docs.
+- **Settings › Providers** (071, step 7; experimental, Real-Debrid tested against a
+  stand-in server only): sign in to Put.io or Real-Debrid with a pasted token (checked
+  with the provider, then saved to the config file and never shown again), sign out of
+  one that is not the default, make another the default, and see how much of each
+  account is in use. Real-Debrid has no storage quota, so it shows the torrents running
+  and the premium days left. With both in use, Transfers, Put.io, Active and Queue rows
+  show their provider, Transfers can be filtered by provider, and its add form has a
+  provider choice. New API: `GET`/`PUT /providers`, `PUT /providers/:name/token`,
+  `DELETE /providers/:name`, `GET /providers/:name/usage`. A Put.io-only install sees the
+  new section and nothing else changes.
+- Real-Debrid sign-in with a code (071, step 6; experimental, never run against a real
+  account): `putio-sync login --device` shows a code to type at real-debrid.com instead
+  of asking for an API token, and the first-run wizard offers the same as "Link with
+  Real-Debrid" (its account step now names the provider being set up). The token from
+  this sign-in runs out in about an hour; putio-sync renews it before then, and when
+  Real-Debrid refuses it, and saves the new one with what renews it under
+  `[providers.real-debrid]`. A provider's changed token is used by the running daemon
+  without a restart. `putio-sync login --provider putio` adds Put.io beside Real-Debrid
+  when Real-Debrid is the default provider.
+- `putio-sync login --provider real-debrid` adds Real-Debrid beside Put.io (071, step 6;
+  experimental): it asks for the API token, checks it with Real-Debrid and saves it as
+  `[providers.real-debrid]`, leaving the Put.io sign-in as it is. Restart to start using
+  it. Without `--provider`, `login` does what it always did.
+- Choosing the provider when several are in use (071, step 5; experimental):
+  `provider = "…"` under `[watch]` sends the watch folders' files to that provider, and
+  under `[arr.categories.<name>]` sends that Radarr or Sonarr category's releases to it.
+  The API takes `"provider"` on `POST /putio/transfers` and `POST /search/add`,
+  `GET /putio/transfers?provider=…` lists one provider's transfers, and each transfer in
+  the list says which provider holds it. All of it is left out with one provider. The
+  web UI's choice came in step 7 (above).
+- Put.io and Real-Debrid in one install (071, step 4; experimental, tested against
+  stand-in servers only, never a real Real-Debrid account): add
+  `[providers.real-debrid]` with `token = "…"` to the config file and restart, and one
+  queue is filled from both accounts, each file downloaded from the provider that holds
+  it with that provider's token only. A provider that cannot be reached is skipped and
+  the other carries on. What can be done to a file or transfer is decided by the
+  provider that holds it. New transfers, watch folders, Radarr and Sonarr go to the
+  default provider (Put.io) unless told otherwise (see the entries above). `GET /status`
+  gains `providers`, the list of every provider in use. Nothing changes for an install
+  without a `[providers.*]` section. See the Real-Debrid page of the docs.
+- `.torrent` files and watch folders work with Real-Debrid (071, step 3; experimental,
+  tested against a stand-in server only): a `.torrent` added in the web UI, through the
+  API or from a release search, and `.torrent` and `.magnet` files dropped in a watch
+  folder. The Put.io folder set for a watch is not used there. `GET /status` has a new
+  capability, `torrent_file`. Put.io installs see no change.
+- Radarr and Sonarr work with Real-Debrid (071, step 2; experimental, tested against a
+  stand-in server only). Real-Debrid has no folders, so a category is no longer made
+  there: it decides the folder on disk, `<download directory>/<category>/<name>`, as with
+  Put.io. A magnet Real-Debrid already holds is answered with the torrent it has. Put.io
+  installs see no change.
+- `putio-sync daemon` runs with Real-Debrid (071, step 1; still experimental and not run
+  with a real Real-Debrid account). Before, only `putio-sync server --download` did. The
+  jobs Real-Debrid has no use for are not started and the log says so, and a changed
+  `[auth] token` is picked up without a restart. Put.io installs see no change.
 - Experimental: Real-Debrid as the cloud provider instead of Put.io (069, step 6). **It
   was written from Real-Debrid's public API documentation and tested against a stand-in
   server only; it has not been run with a real Real-Debrid account.** Set `[provider]
@@ -246,6 +346,12 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Fixed
 
+- A Radarr/Sonarr item no longer gets stuck when its transfer finishes on Put.io almost at
+  once. The folder sync could download and delete the file before the *arr saw it finish,
+  and the item then asked Put.io for the missing file every 20 seconds and was never
+  imported. The sync now leaves files to the *arr while one of its items waits on them. If
+  an item's file is already gone, the item uses the existing download and finishes, or
+  fails once with "files gone from Put.io" (no blocklist) when nothing was downloaded.
 - **Delete from Put.io after download** no longer deletes a file that was skipped because
   a local file of the same name and size was already there, unless Put.io's checksum
   matched it. When Put.io has no checksum for the file, the local file may be a different

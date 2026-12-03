@@ -240,15 +240,51 @@ function unlockStep(linkFailed = false) {
 // ---- Put.io -----------------------------------------------------------------
 
 function account(a) {
+  // A provider without a quota (Real-Debrid) answers no sizes
+  if (!a.size) return h("p", { class: "notice" }, `Connected as ${a.username}.`);
   return h("p", { class: "notice" }, `Connected as ${a.username}, using ${bytes(a.used)} of ${bytes(a.size)}.`);
+}
+
+/**
+ * How the account step reads for the provider being set up (feature 071). Whole
+ * sentences, so each has its own translation and Put.io's stay as they were.
+ */
+function providerText(name) {
+  if (name === "real-debrid") {
+    return {
+      putio: false,
+      connect: "Connect Real-Debrid",
+      connectFirst: "Connect Real-Debrid first.",
+      link: "Link with Real-Debrid",
+      waiting: "Waiting for Real-Debrid…",
+      linked: "Real-Debrid linked",
+      token: "Real-Debrid API token",
+      tokenHint: "From real-debrid.com/apitoken.",
+      linkHint: "Link this install to your Real-Debrid account with a code typed at real-debrid.com. putio-sync then renews the token by itself. Real-Debrid support is experimental.",
+    };
+  }
+  return {
+    putio: true,
+    connect: "Connect Put.io",
+    connectFirst: "Connect Put.io first.",
+    link: "Link with Put.io",
+    waiting: "Waiting for Put.io…",
+    linked: "Put.io linked",
+    token: "Put.io OAuth token",
+    tokenHint: "From put.io → Settings → API, or an existing token.",
+    linkHint: "Link this install to your Put.io account without copying a token.",
+  };
 }
 
 function putioStep() {
   const s = state.session;
+  const text = providerText(s.provider);
+  // An older daemon has no link_available: Put.io's rule then
+  const canLink = s.link_available ?? s.app_id_available;
   const box = h("div", {});
   const err = errorLine();
   const token = h("input", { class: "input", type: "password", autocomplete: "off", spellcheck: "false" });
-  const paste = form([field("Put.io OAuth token", token, "From put.io → Settings → API, or an existing token."), h("button", { type: "submit", class: "btn", text: "Use token" })], async () => {
+  const paste = form([field(text.token, token, text.tokenHint), h("button", { type: "submit", class: "btn", text: "Use token" })], async () => {
     const res = await call("POST", "/setup/putio/token", { token: token.value.trim() });
     token.value = "";
     s.account = res.account;
@@ -257,7 +293,7 @@ function putioStep() {
   const link = h("button", {
     type: "button",
     class: "btn btn-primary",
-    text: "Link with Put.io",
+    text: text.link,
     onclick: async () => {
       link.disabled = true;
       try {
@@ -265,7 +301,7 @@ function putioStep() {
         box.replaceChildren(
           h("p", {}, "Go to ", h("a", { href: res.link_url, target: "_blank", rel: "noopener", text: res.link_url }), " and enter:"),
           h("p", { class: "setup-code", text: res.code }),
-          h("p", { class: "muted", role: "status", text: "Waiting for Put.io…" }),
+          h("p", { class: "muted", role: "status", text: text.waiting }),
         );
         waitForLink(box, err);
       } catch (e) {
@@ -275,17 +311,17 @@ function putioStep() {
     },
   });
   return [
-    h("h2", { text: "Connect Put.io" }),
+    h("h2", { text: text.connect }),
     // setup mode has no /update; the session says how this was installed
     h("p", { class: "muted small" }, docs(guideFor(s.install_kind), "", "Setup guide")),
     s.account ? account(s.account) : null,
-    s.app_id_available ? [h("p", { class: "muted" }, "Link this install to your Put.io account without copying a token."), link, box] : null,
-    s.app_id_available ? h("h3", { class: "sub", text: "Or paste a token" }) : appIdForm(s),
+    canLink ? [h("p", { class: "muted" }, text.linkHint), link, box] : null,
+    canLink || !text.putio ? h("h3", { class: "sub", text: "Or paste a token" }) : appIdForm(s),
     paste,
     err,
     form(nav({ next: "Next" }), async (e) => {
       if (!state.session.account) {
-        e.textContent = "Connect Put.io first.";
+        e.textContent = text.connectFirst;
         return;
       }
       show(state.step + 1);
@@ -307,6 +343,7 @@ function appIdForm(s) {
       }
       await call("PUT", "/setup/putio/app-id", { app_id: id });
       s.app_id_available = true;
+      s.link_available = true;
       show(state.step);
     }),
     h("h3", { class: "sub", text: "Or paste a token" }),
@@ -320,7 +357,7 @@ function waitForLink(box, err) {
       const res = await call("GET", "/setup/putio/link");
       if (res.state === "linked") {
         state.session.account = res.account;
-        toast("Put.io linked");
+        toast(providerText(state.session.provider).linked);
         return show(state.step);
       }
       if (res.state === "expired") {

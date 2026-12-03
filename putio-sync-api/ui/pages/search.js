@@ -92,7 +92,10 @@ function showForm(status, first) {
     try {
       const listing = await get("/putio/files?parent_id=0");
       if (els !== mounted) return;
-      els.folder.replaceChildren(...folderChoices(listing.items).map((c) => h("option", { value: c.value, text: c.label })));
+      // A found release goes to the default provider, so only its folders are offered
+      // (with several providers the top level lists each one's, every row naming its own)
+      const own = (listing.items || []).filter((f) => !f.provider || f.provider === p.name);
+      els.folder.replaceChildren(...folderChoices(own).map((c) => h("option", { value: c.value, text: c.label })));
       els.folderField.hidden = false;
     } catch {
       // The default folder still works
@@ -180,7 +183,7 @@ function row(r) {
       { class: "actions-cell" },
       why
         ? null
-        : h("button", { type: "button", class: "btn btn-small btn-primary", "data-key": `add-${r.id}`, disabled: done, title: addHint(r.via, has(provider, "upload")), "aria-label": done ? `Added ${r.title}` : `Add ${r.title}`, onclick: (ev) => onAdd(ev.currentTarget, r) }, done ? "Added" : "Add"),
+        : h("button", { type: "button", class: "btn btn-small btn-primary", "data-key": `add-${r.id}`, disabled: done, title: addHint(r.via, has(provider, "torrent_file")), "aria-label": done ? `Added ${r.title}` : `Add ${r.title}`, onclick: (ev) => onAdd(ev.currentTarget, r) }, done ? "Added" : "Add"),
     ),
   );
 }

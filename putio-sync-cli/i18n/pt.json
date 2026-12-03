@@ -436,7 +436,6 @@
  "The check could not complete: it crashed.": "A verificação não pôde ser concluída: ela travou.",
  "The check could not complete: the doctor ran out of time.": "A verificação não pôde ser concluída: o médico ficou sem tempo.",
  "The config file can't be read{0}: {1}": "O arquivo de configuração não pode ser lido{0}: {1}",
- "The daemon command does not work with {0} yet. Run 'putio-sync server --download' instead.": "O comando daemon ainda não funciona com {0}. Execute 'putio-sync server --download' em vez disso.",
  "The database at {0} can't be written: {1}": "O banco de dados em {0} não pode ser gravado: {1}",
  "The database is still in the download folder at {0}.": "O banco de dados ainda está na pasta de download em {0}.",
  "The disk reported no size.": "O disco não relatou nenhum tamanho.",

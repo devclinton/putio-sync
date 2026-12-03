@@ -429,7 +429,6 @@
  "The check could not complete: it crashed.": "Kontrol tamamlanamadı: çöktü.",
  "The check could not complete: the doctor ran out of time.": "Kontrol tamamlanamadı: doktorun zamanı doldu.",
  "The config file can't be read{0}: {1}": "Yapılandırma dosyası okunamıyor{0}: {1}",
- "The daemon command does not work with {0} yet. Run 'putio-sync server --download' instead.": "daemon komutu henüz {0} ile çalışmıyor. Bunun yerine 'putio-sync server --download' komutunu çalıştırın.",
  "The database at {0} can't be written: {1}": "{0} adresindeki veritabanı yazılamaz: {1}",
  "The database is still in the download folder at {0}.": "Veritabanı hala {0} adresindeki indirme klasöründe.",
  "The disk reported no size.": "Disk boyut bildirmedi.",

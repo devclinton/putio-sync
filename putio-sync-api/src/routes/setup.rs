@@ -71,6 +71,10 @@ pub async fn session(State(state): State<SetupState>) -> Json<Value> {
         "metrics_bind": choices.metrics_bind.clone().unwrap_or_else(|| base.metrics.bind.entries().join(", ")),
         "arr_enabled": arr_enabled,
         "app_id_available": resolve_app_id(base).is_some(),
+        // Whether "link with a code" can be offered: Put.io needs an app ID for it,
+        // Real-Debrid nothing (feature 071)
+        "link_available": base.provider.name == realdebrid::NAME
+            || resolve_app_id(base).is_some(),
         "app_id_source": app_id_with_source(base).map(|(_, source)| source),
         "app_register_url": APP_REGISTER_URL,
         "in_container": in_container(),
@@ -126,9 +130,8 @@ async fn provider_info(state: &SetupState) -> Result<&'static ProviderInfo, ApiE
         .map_err(|e| ApiError::BadRequest(e.to_string()))
 }
 
-/// The device link is Put.io's. A config that names another provider is told so
-/// instead of being signed in to the wrong service (feature 069); it signs in with a
-/// pasted token (`POST /setup/putio/token`).
+/// The app ID is Put.io's. A config that names another provider is told so (feature
+/// 069).
 async fn putio_sign_in(state: &SetupState) -> Result<(), ApiError> {
     let info = provider_info(state).await?;
     if info.name != putio_sync_client::DEFAULT_PROVIDER {
@@ -142,8 +145,28 @@ async fn putio_sign_in(state: &SetupState) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// POST /setup/putio/link: ask Put.io for a device-link code
+/// POST /setup/putio/link: ask the provider being set up (Put.io or Real-Debrid) for a
+/// device-link code
 pub async fn link_start(State(state): State<SetupState>) -> Result<Json<Value>, ApiError> {
+    // Real-Debrid's device sign-in answers the same shape (feature 071); the route
+    // keeps its name
+    if provider_info(&state).await?.name == realdebrid::NAME {
+        let base = state.inner.real_debrid_base_url.as_deref();
+        let code = realdebrid::device::start(base)
+            .await
+            .map_err(|e| ApiError::ServiceUnavailable(e.to_string()))?;
+        let body = json!({
+            "code": code.user_code,
+            "qr_code_url": Value::Null,
+            "link_url": code.verification_url,
+        });
+        state.inner.session.lock().await.link = Some(LinkState {
+            code: code.device_code,
+            created_at: Instant::now(),
+            expires_in: (code.expires_in > 0).then(|| Duration::from_secs(code.expires_in)),
+        });
+        return Ok(Json(body));
+    }
     putio_sign_in(&state).await?;
     let app_id = {
         let session = state.inner.session.lock().await;
@@ -164,6 +187,7 @@ pub async fn link_start(State(state): State<SetupState>) -> Result<Json<Value>, 
     state.inner.session.lock().await.link = Some(LinkState {
         code: code.code,
         created_at: Instant::now(),
+        expires_in: None,
     });
     Ok(Json(body))
 }
@@ -180,8 +204,21 @@ pub async fn link_check(State(state): State<SetupState>) -> Result<Json<Value>, 
     let Some(link) = link else {
         return Err(ApiError::BadRequest("No link code was requested".into()));
     };
-    if link.created_at.elapsed() > LINK_EXPIRY {
+    if link.created_at.elapsed() > link.expires_in.unwrap_or(LINK_EXPIRY) {
         return Ok(Json(json!({ "state": "expired" })));
+    }
+    if provider_info(&state).await?.name == realdebrid::NAME {
+        let base = state.inner.real_debrid_base_url.as_deref();
+        return match realdebrid::device::check(base, &link.code).await {
+            Ok(None) => Ok(Json(json!({ "state": "pending" }))),
+            Ok(Some(signin)) => {
+                let account = connect(&state, signin.token.clone()).await?;
+                state.inner.session.lock().await.choices.signin = Some(signin);
+                info!(username = %account.username, "Real-Debrid linked");
+                Ok(Json(json!({ "state": "linked", "account": account })))
+            }
+            Err(e) => Err(ApiError::ServiceUnavailable(e.to_string())),
+        };
     }
     let checked = DeviceLink::with_base_url(&state.inner.putio_base_url)
         .check_code(&link.code)
@@ -260,6 +297,8 @@ async fn connect(state: &SetupState, token: String) -> Result<AccountSummary, Ap
     };
     let mut session = state.inner.session.lock().await;
     session.choices.putio_token = Some(token);
+    // A device sign-in is put back by its caller; a pasted token has none
+    session.choices.signin = None;
     session.account = Some(account.clone());
     session.link = None;
     Ok(account)

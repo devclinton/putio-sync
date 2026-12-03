@@ -25,6 +25,10 @@ pub struct AddTransferRequest {
     /// whose file list is not known until Put.io has fetched it
     #[serde(default)]
     pub choose_first: bool,
+    /// The provider to add to, when several are in use (feature 071). Unset: the one
+    /// that holds `parent_id`, else the default provider.
+    #[serde(default)]
+    pub provider: Option<String>,
 }
 
 /// What a file choice does with a file it does not name (feature 070)
@@ -171,6 +175,10 @@ pub struct TransferResponse {
     /// (feature 070); set by the transfer list
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choice: Option<String>,
+    /// The provider that holds the transfer, given when several are in use (feature
+    /// 071); set by the transfer list. Absent with one provider, as it always was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
 }
 
 /// A stalled transfer's verdict as the API reports it
@@ -271,17 +279,17 @@ pub struct ClearResponse {
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct RetryFailure {
     /// Transfer ID
-    pub id: i64,
-    /// Why Put.io refused
+    pub id: RemoteId,
+    /// Why the provider refused
     pub error: String,
 }
 
 /// Answer to `POST /putio/transfers/retry`
 #[derive(Debug, Serialize, Deserialize, Default)]
 pub struct RetryManyResponse {
-    /// Transfers Put.io accepted, in request order
-    pub retried: Vec<i64>,
-    /// Transfers Put.io refused
+    /// Transfers their provider accepted, in request order
+    pub retried: Vec<RemoteId>,
+    /// Transfers their provider refused
     pub failed: Vec<RetryFailure>,
 }
 
@@ -298,6 +306,7 @@ impl From<putio_sync_client::Transfer> for TransferResponse {
                 .map(str::to_string),
             stall: None,
             choice: None,
+            provider: None,
             id: transfer.id,
             name: transfer.name,
             status: transfer.status,
@@ -394,6 +403,7 @@ mod tests {
             magnet: None,
             stall: None,
             choice: None,
+            provider: None,
         };
 
         let json = serde_json::to_string(&response).unwrap();

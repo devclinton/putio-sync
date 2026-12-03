@@ -11,6 +11,7 @@ import { confirm, empty, h, nasBanner, poll, reasonLine, setNasPaused, toast } f
 import { flagControl, loadFlags } from "../flags.js";
 import { chooseButton } from "../pick_dialog.js";
 import { bytes, duration, percent, relative, speed, utc } from "../format.js";
+import { loadProviders, providerLabel } from "../provider.js";
 import { waitingLine } from "../waiting.js";
 
 const REFRESH_MS = 3000;
@@ -24,6 +25,7 @@ const MOVES = [
 ];
 
 let timer = null;
+let providers = []; // 071: every provider in use, for the label of a row's `provider`
 let seq = 0;
 let items = [];
 let els = null;
@@ -49,6 +51,7 @@ function filterOf(query) {
 }
 
 export function mount(el, { query } = {}) {
+  loadProviders().then((all) => (providers = all));
   only = filterOf(query);
   nasPaused = false;
   banner = nasBanner(() => refresh());
@@ -470,7 +473,7 @@ function queueRow(item, index, last) {
     "tr",
     {},
     // 066: why the row is not downloading, with the setting behind it
-    h("td", { class: "name-cell name", "data-label": "Name" }, item.filename, reasonLine(waitingLine(item.waiting))),
+    h("td", { class: "name-cell name", "data-label": "Name" }, item.filename, badge(providerLabel(providers, item)), reasonLine(waitingLine(item.waiting))),
     h("td", { class: "num right", "data-label": "Size", text: bytes(item.file_size) }),
     h("td", { class: "name muted", "data-label": "Path", text: item.relative_path || "—" }),
     h("td", { "data-label": "State" }, h("span", { class: `badge ${BADGE[s] || ""}`, text: s || "—" })),
@@ -600,4 +603,9 @@ function clamp(x) {
   const n = Number(x);
   if (!Number.isFinite(n)) return 0;
   return Math.max(0, Math.min(100, n)).toFixed(1);
+}
+
+/** The provider badge of a queue row, or nothing for a row that names none */
+function badge(label) {
+  return label ? h("span", { class: "badge", title: "The provider it is on", text: label }) : null;
 }

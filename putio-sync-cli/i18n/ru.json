@@ -438,7 +438,6 @@
  "The check could not complete: it crashed.": "Проверка не может быть завершена: она разбилась.",
  "The check could not complete: the doctor ran out of time.": "Проверка не может быть завершена: у врача закончилось время.",
  "The config file can't be read{0}: {1}": "Не может быть прочитан конфигурационный файл{0}: {1}",
- "The daemon command does not work with {0} yet. Run 'putio-sync server --download' instead.": "Команда daemon пока не работает с {0}. Вместо неё запустите 'putio-sync server --download'.",
  "The database at {0} can't be written: {1}": "База данных в {0} не может быть написана: {1}",
  "The database is still in the download folder at {0}.": "База данных все еще находится в папке загрузки в {0}.",
  "The disk reported no size.": "Диск не сообщил о размере.",

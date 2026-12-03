@@ -140,6 +140,31 @@ CREATE TABLE IF NOT EXISTS transfer_origins (
 )
 "#;
 
+/// SQL to create the provider_torrents table (feature 071): torrents putio-sync added
+/// to a provider that keeps no folder of its own for them (Real-Debrid), so
+/// `existing = "ignore"` still knows them after a restart. `torrent` is the provider's
+/// own torrent id, without the `rd:` prefix.
+pub const CREATE_PROVIDER_TORRENTS_TABLE: &str = r#"
+CREATE TABLE IF NOT EXISTS provider_torrents (
+    provider TEXT NOT NULL,
+    torrent TEXT NOT NULL,
+    added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (provider, torrent)
+)
+"#;
+
+/// SQL to create the provider_file_marks table (feature 071): files of a torrent whose
+/// delete was asked for while others still wait. The torrent is deleted once all are.
+pub const CREATE_PROVIDER_FILE_MARKS_TABLE: &str = r#"
+CREATE TABLE IF NOT EXISTS provider_file_marks (
+    provider TEXT NOT NULL,
+    torrent TEXT NOT NULL,
+    file INTEGER NOT NULL,
+    marked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (provider, torrent, file)
+)
+"#;
+
 /// SQL to create the arr_items table (feature 011): releases Radarr/Sonarr added
 /// through the Transmission RPC. `id` is the Transmission torrent id.
 pub const CREATE_ARR_ITEMS_TABLE: &str = r#"

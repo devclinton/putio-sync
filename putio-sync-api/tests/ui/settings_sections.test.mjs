@@ -8,7 +8,7 @@ import { SECTIONS, fieldId, linkParts, sectionOf, sectionOfKey, settingsHref } f
 test("every card is in exactly one section", () => {
   const ids = SECTIONS.flatMap((s) => s.cards.map(([id]) => id));
   assert.equal(new Set(ids).size, ids.length);
-  assert.deepEqual(SECTIONS.map((s) => s.id), ["general", "notifications", "putio", "downloads", "rules", "integrations", "plugins", "media-server", "network", "sign-in", "advanced"]);
+  assert.deepEqual(SECTIONS.map((s) => s.id), ["general", "notifications", "providers", "putio", "downloads", "rules", "integrations", "plugins", "media-server", "network", "sign-in", "advanced"]);
   assert.ok(SECTIONS.every((s) => s.help.length > 20));
 });
 
@@ -40,6 +40,8 @@ test("config keys map to sections", () => {
   assert.equal(sectionOfKey("watch.paths"), "putio");
   assert.equal(sectionOfKey("cleanup.enabled"), "putio");
   assert.equal(sectionOfKey("hooks"), "integrations");
+  assert.equal(sectionOfKey("provider.name"), "providers");
+  assert.equal(sectionOfKey("providers"), "providers");
   assert.equal(sectionOfKey("pipeline.concurrency"), "integrations");
   assert.equal(sectionOfKey("plugins"), "plugins");
   assert.equal(sectionOfKey("logging.level"), "advanced");

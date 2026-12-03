@@ -10,6 +10,33 @@ putio-sync login
 
 Opens your browser for authentication and saves the token to your config file.
 
+`putio-sync login --provider real-debrid` signs in to Real-Debrid instead, with a pasted
+API token, or with `--device` a code you type at real-debrid.com. A provider that is not
+the install's default one is added beside it (`--provider putio` works the same way when
+Real-Debrid is the default): see
+[Real-Debrid](real-debrid.md#beside-putio).
+
+### Choosing the provider
+
+`files list`, `download`, `files delete`, `transfers` (`list`, `add`, `cancel`,
+`retry`), `queue add` and `files free-space` work with Put.io and with Real-Debrid, and take
+`--provider putio` or `--provider real-debrid` to use one of them when both are in use.
+
+- With no `--provider`, a list shows what every provider in use holds; `transfers list`
+  adds a Provider column (a `provider` field in JSON) when there are several. An id you
+  pass is sent to
+  the provider that holds it: Real-Debrid ids start with `rd:`, such as `rd:ABC123`.
+- `transfers add` sends a new transfer to the default provider unless `--provider` names
+  another.
+- A command or option a provider cannot do stops before anything is sent: `files
+  clean-empty`, a folder path for `files list`, and `--parent-id` are Put.io's only for now.
+- `transfers retry rd:…` deletes the failed torrent on Real-Debrid and adds it again, and
+  prints its new id.
+- `files free-space` on Real-Debrid says it has no storage quota and shows the torrents
+  running and the premium days left instead, because there is nothing to free.
+- `queue add --all` on Real-Debrid's top level skips the torrents, which list as folders.
+  Pass their ids instead.
+
 ### `files list`
 
 List files and folders on Put.io. (The old top-level `list`, `delete` and `create` still
@@ -22,6 +49,7 @@ Arguments:
   [PATH]                    Remote folder path or ID [default: root]
 
 Options:
+  --provider <NAME>         Use one provider: putio or real-debrid (see Choosing the provider)
   -i, --id <ID>             List a folder by ID instead of path
   -r, --recursive           List files recursively
   -l, --long                Long format (size, date, etc.)
@@ -46,6 +74,7 @@ Arguments:
   [FILES]...                Specific file IDs to download
 
 Options:
+  --provider <NAME>         Use one provider: putio or real-debrid (see Choosing the provider)
   -a, --all                 Download all files
   -f, --filter <PATTERN>    Filter by name pattern, as in folder rules (e.g., "*.mkv,*.mp4")
   -d, --dir <PATH>          Download directory [default: from config]
@@ -92,6 +121,7 @@ Arguments:
   [FILES]...                Specific file IDs to delete
 
 Options:
+  --provider <NAME>         Use one provider: putio or real-debrid (see Choosing the provider)
   -a, --all                 Delete all files
   -f, --filter <PATTERN>    Filter files with glob pattern
   -r, --recursive           Delete folders recursively
@@ -144,6 +174,7 @@ files are safe to delete.
 putio-sync files free-space [OPTIONS]
 
 Options:
+  --provider <NAME>         Use one provider: putio or real-debrid (see Choosing the provider)
   --dry-run                 List the files that would be deleted; delete nothing
   -y, --yes                 Skip the confirmation prompt
 ```
@@ -232,6 +263,7 @@ Arguments:
   [SOURCES]...              Torrent files or magnet links to add
 
 Options:
+  --provider <NAME>         Use one provider: putio or real-debrid (see Choosing the provider)
   -w, --watch <PATHS>...    Watch directories for .torrent and .magnet files
   --parent-id <ID>          Parent folder ID for downloads [default: 0]
   -d, --daemon              Run in daemon mode (continuous watching)

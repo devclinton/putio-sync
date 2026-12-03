@@ -123,6 +123,16 @@ pub enum Commands {
         /// Don't open browser automatically
         #[arg(long = "no-browser", help = "Don't open browser automatically")]
         no_browser: bool,
+
+        /// Sign in to this provider (`putio` or `real-debrid`). One that is not the
+        /// install's default provider is added beside it, as `[providers.<name>]`.
+        #[arg(long = "provider", value_name = "NAME")]
+        provider: Option<String>,
+
+        /// Real-Debrid only: sign in with a code typed at real-debrid.com instead of a
+        /// pasted API token. The token is then renewed by putio-sync.
+        #[arg(long = "device")]
+        device: bool,
     },
 
     /// File management commands
@@ -144,7 +154,7 @@ pub enum Commands {
             help = "List folder by ID instead of path",
             conflicts_with = "path"
         )]
-        id: Option<i64>,
+        id: Option<putio_sync_client::RemoteId>,
 
         /// List files recursively
         #[arg(short = 'r', long = "recursive", help = "List files recursively")]
@@ -221,6 +231,14 @@ pub enum Commands {
             help = "Output filename (to be used with -o). Optional"
         )]
         output_file: Option<PathBuf>,
+
+        /// The provider to use when several are in use (feature 071)
+        #[arg(
+            long = "provider",
+            value_name = "NAME",
+            help = "Provider to use when several are in use (putio, real-debrid)"
+        )]
+        provider: Option<String>,
     },
 
     /// Download files from Put.io
@@ -228,7 +246,7 @@ pub enum Commands {
     Download {
         /// Specific file IDs to download
         #[arg(value_name = "FILES", help = "Specific file IDs to download")]
-        files: Vec<i64>,
+        files: Vec<putio_sync_client::RemoteId>,
 
         /// Download all files
         #[arg(
@@ -346,6 +364,14 @@ pub enum Commands {
             help = "Daemon check interval in seconds"
         )]
         interval: u64,
+
+        /// The provider to use when several are in use (feature 071)
+        #[arg(
+            long = "provider",
+            value_name = "NAME",
+            help = "Provider to use when several are in use (putio, real-debrid)"
+        )]
+        provider: Option<String>,
     },
 
     /// Delete files from Put.io (deprecated: use 'files delete')
@@ -353,7 +379,7 @@ pub enum Commands {
     Delete {
         /// Specific file IDs to delete
         #[arg(value_name = "FILES", help = "Specific file IDs to delete")]
-        files: Vec<i64>,
+        files: Vec<putio_sync_client::RemoteId>,
 
         /// Delete all files
         #[arg(
@@ -404,6 +430,14 @@ pub enum Commands {
             conflicts_with = "dry_run"
         )]
         yes: bool,
+
+        /// The provider to use when several are in use (feature 071)
+        #[arg(
+            long = "provider",
+            value_name = "NAME",
+            help = "Provider to use when several are in use (putio, real-debrid)"
+        )]
+        provider: Option<String>,
     },
 
     /// Display download statistics
@@ -558,6 +592,14 @@ pub enum Commands {
             help = "Watch check interval in seconds"
         )]
         interval: u64,
+
+        /// The provider to use when several are in use (feature 071)
+        #[arg(
+            long = "provider",
+            value_name = "NAME",
+            help = "Provider to use when several are in use (putio, real-debrid)"
+        )]
+        provider: Option<String>,
     },
 
     /// Manage download queue
@@ -1103,7 +1145,7 @@ pub enum FilesCommands {
             help = "List folder by ID instead of path",
             conflicts_with = "path"
         )]
-        id: Option<i64>,
+        id: Option<putio_sync_client::RemoteId>,
 
         /// List files recursively
         #[arg(short = 'r', long = "recursive", help = "List files recursively")]
@@ -1180,6 +1222,14 @@ pub enum FilesCommands {
             help = "Output filename (to be used with -o). Optional"
         )]
         output_file: Option<PathBuf>,
+
+        /// The provider to use when several are in use (feature 071)
+        #[arg(
+            long = "provider",
+            value_name = "NAME",
+            help = "Provider to use when several are in use (putio, real-debrid)"
+        )]
+        provider: Option<String>,
     },
 
     /// Delete files from Put.io
@@ -1187,7 +1237,7 @@ pub enum FilesCommands {
     Delete {
         /// Specific file IDs to delete
         #[arg(value_name = "FILES", help = "Specific file IDs to delete")]
-        files: Vec<i64>,
+        files: Vec<putio_sync_client::RemoteId>,
 
         /// Delete all files
         #[arg(
@@ -1238,6 +1288,14 @@ pub enum FilesCommands {
             conflicts_with = "dry_run"
         )]
         yes: bool,
+
+        /// The provider to use when several are in use (feature 071)
+        #[arg(
+            long = "provider",
+            value_name = "NAME",
+            help = "Provider to use when several are in use (putio, real-debrid)"
+        )]
+        provider: Option<String>,
     },
 
     /// Remove empty folders from Put.io
@@ -1265,6 +1323,14 @@ pub enum FilesCommands {
             conflicts_with = "dry_run"
         )]
         yes: bool,
+
+        /// The provider to use when several are in use (feature 071)
+        #[arg(
+            long = "provider",
+            value_name = "NAME",
+            help = "Provider to use when several are in use (putio, real-debrid)"
+        )]
+        provider: Option<String>,
     },
 
     /// Free Put.io space by deleting the oldest files already downloaded
@@ -1293,6 +1359,14 @@ pub enum FilesCommands {
             conflicts_with = "dry_run"
         )]
         yes: bool,
+
+        /// The provider to use when several are in use (feature 071)
+        #[arg(
+            long = "provider",
+            value_name = "NAME",
+            help = "Provider to use when several are in use (putio, real-debrid)"
+        )]
+        provider: Option<String>,
     },
 }
 
@@ -1326,7 +1400,7 @@ pub enum QueueCommands {
     Add {
         /// File IDs to add to queue
         #[arg(value_name = "FILES", help = "File IDs to add to queue")]
-        files: Vec<i64>,
+        files: Vec<putio_sync_client::RemoteId>,
 
         /// Priority (higher = downloaded first)
         #[arg(
@@ -1355,6 +1429,14 @@ pub enum QueueCommands {
             help = "Filter files by name pattern, as in folder rules (e.g., \"*.mkv\")"
         )]
         filter: Option<String>,
+
+        /// The provider to use when several are in use (feature 071)
+        #[arg(
+            long = "provider",
+            value_name = "NAME",
+            help = "Provider to use when several are in use (putio, real-debrid)"
+        )]
+        provider: Option<String>,
     },
 
     /// Pause queue items
@@ -1440,6 +1522,14 @@ pub enum TransfersCommands {
             help = "Output format (table, json)"
         )]
         output: String,
+
+        /// The provider to use when several are in use (feature 071)
+        #[arg(
+            long = "provider",
+            value_name = "NAME",
+            help = "Provider to use when several are in use (putio, real-debrid)"
+        )]
+        provider: Option<String>,
     },
 
     /// Add torrents to Put.io
@@ -1486,6 +1576,14 @@ pub enum TransfersCommands {
             help = "Watch check interval in seconds [default: 60]"
         )]
         interval: u64,
+
+        /// The provider to use when several are in use (feature 071)
+        #[arg(
+            long = "provider",
+            value_name = "NAME",
+            help = "Provider to use when several are in use (putio, real-debrid)"
+        )]
+        provider: Option<String>,
     },
 
     /// Cancel transfers
@@ -1493,11 +1591,19 @@ pub enum TransfersCommands {
     Cancel {
         /// Transfer IDs to cancel
         #[arg(value_name = "IDS", help = "Transfer IDs to cancel")]
-        transfer_ids: Vec<i64>,
+        transfer_ids: Vec<putio_sync_client::RemoteId>,
 
         /// Skip confirmation prompt
         #[arg(short = 'y', long = "yes", help = "Skip confirmation prompt")]
         yes: bool,
+
+        /// The provider to use when several are in use (feature 071)
+        #[arg(
+            long = "provider",
+            value_name = "NAME",
+            help = "Provider to use when several are in use (putio, real-debrid)"
+        )]
+        provider: Option<String>,
     },
 
     /// Retry a failed transfer
@@ -1505,7 +1611,15 @@ pub enum TransfersCommands {
     Retry {
         /// Transfer ID to retry
         #[arg(value_name = "ID", help = "Transfer ID to retry")]
-        transfer_id: i64,
+        transfer_id: putio_sync_client::RemoteId,
+
+        /// The provider to use when several are in use (feature 071)
+        #[arg(
+            long = "provider",
+            value_name = "NAME",
+            help = "Provider to use when several are in use (putio, real-debrid)"
+        )]
+        provider: Option<String>,
     },
 }
 
@@ -1646,7 +1760,7 @@ mod tests {
     fn test_files_clean_empty_flags() {
         let cli = Cli::try_parse_from(["putio-sync", "files", "clean-empty", "--dry-run"]).unwrap();
         match cli.command {
-            Commands::Files(FilesCommands::CleanEmpty { dry_run, yes }) => {
+            Commands::Files(FilesCommands::CleanEmpty { dry_run, yes, .. }) => {
                 assert!(dry_run);
                 assert!(!yes);
             }
@@ -1663,9 +1777,14 @@ mod tests {
     fn test_files_free_space_flags() {
         let cli = Cli::try_parse_from(["putio-sync", "files", "free-space", "--dry-run"]).unwrap();
         match cli.command {
-            Commands::Files(FilesCommands::FreeSpace { dry_run, yes }) => {
+            Commands::Files(FilesCommands::FreeSpace {
+                dry_run,
+                yes,
+                provider,
+            }) => {
                 assert!(dry_run);
                 assert!(!yes);
+                assert_eq!(provider, None);
             }
             _ => panic!("Expected files free-space"),
         }

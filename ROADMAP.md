@@ -549,6 +549,16 @@ to that transfer only and wins over folder rules and glob filters for it;
 unticked files are left on Put.io and shown as skipped by choice (066).
 Queue order and priority already exist and are not part of this.
 
+### 071 Real-Debrid as a full provider, and two providers in one install
+
+Close the gaps 069 left for Real-Debrid (the daemon, Radarr and Sonarr without
+provider folders, `.torrent` and watch folders, the setup wizard and sign-in
+with a code, retry, the one-shot commands, a Providers card in Settings), and
+let one install be signed in to Put.io and Real-Debrid at once, with one queue
+and a choice of where each new download goes. One step per PR; a Put.io
+install sees no change at any step. Built; Real-Debrid stays experimental,
+tested against stand-in servers only. The design is in [specs/071-providers-side-by-side](specs/071-providers-side-by-side/spec.md).
+
 ### 072 Usage and error reports from the web UI
 
 The web UI reports which pages, settings sections and features are used,

@@ -244,6 +244,7 @@ impl Provider for Expiring {
                 files,
                 parent: root,
                 cursor: None,
+                partial: false,
             })
         })
     }

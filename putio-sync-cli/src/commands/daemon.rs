@@ -3,7 +3,7 @@
 //! Delegates to the putio-sync-daemon crate for full daemon functionality
 
 use anyhow::{anyhow, Context, Result};
-use putio_sync_client::PutioApiClient;
+use putio_sync_client::Provider;
 use putio_sync_core::cleanup::EmptyFolderCleanup;
 use putio_sync_core::config::{AuthMethod, Config, ExistingFile};
 use putio_sync_core::events::{self, Payload};
@@ -60,14 +60,6 @@ pub async fn execute_daemon(
         .to_path_buf();
     let _trial = start_trial(&config_dir);
 
-    // The daemon and its setup mode talk to Put.io. A config that names another
-    // provider stops here, before its token is sent to the wrong service (069, T018).
-    if let Ok(config) = Config::load(&config_file_path) {
-        if config.provider.info().is_ok() {
-            super::daemon_is_putio_only(&config.provider)?;
-        }
-    }
-
     // Without a usable config, wait in setup mode instead of exiting (feature 013)
     while let Some((base, reasons)) = super::setup_mode::needs_setup(&config_file_path).await {
         if !super::setup_mode::run(&config_file_path, base, reasons).await? {
@@ -87,7 +79,22 @@ pub async fn execute_daemon(
     // An unknown `[provider] name` is refused now: there is nothing to run without a
     // provider (feature 069)
     let provider = config.provider.info()?;
-    let capabilities = provider.capabilities;
+    // With `[providers.<name>]` sections several run side by side (feature 071): a
+    // background job starts when any of them has a use for it, and a watch folder adds
+    // to the default one
+    let in_use = putio_sync_core::provider::in_use(&config)?;
+    let capabilities = in_use
+        .iter()
+        .fold(putio_sync_client::Capabilities::default(), |all, p| {
+            all.or(p.capabilities)
+        });
+    if in_use.len() > 1 {
+        let names: Vec<&str> = in_use.iter().map(|p| p.label).collect();
+        warn!(
+            providers = names.join(", "),
+            "Several providers in one install is experimental"
+        );
+    }
     for (job, _) in jobs_off(&capabilities) {
         info!(
             job,
@@ -100,8 +107,22 @@ pub async fn execute_daemon(
         anyhow!("No authentication credentials found. Please run 'putio-sync login' first.")
     })?;
 
+    // Another provider than Put.io is made here, from the same `[auth]`, and handed to
+    // the daemon; its token is never given to a Put.io client (feature 071)
+    // Several providers are made here too, each from its own token.
+    let other_provider =
+        if provider.name == putio_sync_client::DEFAULT_PROVIDER && in_use.len() == 1 {
+            None
+        } else {
+            Some(putio_sync_core::provider::connect_all_saving(
+                &config,
+                Some(&config_file_path),
+            )?)
+        };
+
     // Extract OAuth token from auth config
     let oauth_token = match auth.auth_method {
+        _ if other_provider.is_some() => String::new(),
         AuthMethod::Token => auth.token.ok_or_else(super::missing_token)?,
         AuthMethod::AppPassword => {
             // For app password, we'll need to create a client and get a session token
@@ -113,8 +134,16 @@ pub async fn execute_daemon(
         }
     };
 
-    // Determine watch directories; none on a provider that takes no .torrent upload
-    let watch_dirs = if !capabilities.upload {
+    // Determine watch directories; none on a provider that takes no .torrent file
+    let watch_takes_torrents = config
+        .watch
+        .provider
+        .as_deref()
+        .and_then(putio_sync_client::provider_info)
+        .map_or(provider.capabilities.torrent_file, |named| {
+            named.capabilities.torrent_file
+        });
+    let watch_dirs = if !watch_takes_torrents {
         Vec::new()
     } else if watch_paths.is_empty() {
         config.watch.paths.clone()
@@ -276,7 +305,15 @@ pub async fn execute_daemon(
     );
 
     // Create and start daemon
-    let mut daemon = PutioDaemon::new(daemon_config);
+    let mut daemon =
+        PutioDaemon::new(daemon_config).with_watch_provider(config.watch.provider.clone());
+    if let Some(other) = other_provider {
+        daemon = daemon.with_provider(other.provider);
+        // Put.io beside another provider: the jobs only Put.io has still get its client
+        if let Some(putio) = other.putio.filter(|_| in_use.len() > 1) {
+            daemon = daemon.with_putio(putio);
+        }
+    }
 
     info!("Initializing daemon components...");
     daemon
@@ -324,8 +361,8 @@ pub async fn execute_daemon(
     let mut organiser = None;
     if let (Some(manager), Some(client)) = (daemon.get_download_manager(), daemon.get_client()) {
         let mut steps: Vec<Arc<dyn putio_sync_download::ArrivedStep>> = Vec::new();
-        if capabilities.mp4_conversion {
-            steps.push(Arc::new(putio_sync_download::Mp4Step::new(client.clone())));
+        if let Some(putio) = daemon.get_putio().filter(|_| capabilities.mp4_conversion) {
+            steps.push(Arc::new(putio_sync_download::Mp4Step::new(putio)));
         }
         if let Some(db) = daemon.get_database().filter(|_| capabilities.move_rename) {
             let o = Arc::new(putio_sync_download::Organiser::new(
@@ -357,7 +394,7 @@ pub async fn execute_daemon(
             manager.set_redirect(pipeline.clone());
             manager.set_delete_gate(pipeline.clone());
         }
-        if let Some(client) = daemon.get_client().filter(|_| capabilities.subtitle_lookup) {
+        if let Some(client) = daemon.get_putio().filter(|_| capabilities.subtitle_lookup) {
             pipeline.use_putio(client);
         }
     }
@@ -402,7 +439,7 @@ pub async fn execute_daemon(
     // Settings page applies changes), feature 022
     let media_server = Arc::new(putio_sync_dlna::MediaServer::new(
         // Without folders there is no cloud folder to show; downloads are still served
-        daemon.get_client().filter(|_| capabilities.folders),
+        daemon.get_putio().filter(|_| capabilities.folders),
         config_file_path
             .parent()
             .unwrap_or(std::path::Path::new(".")),
@@ -487,9 +524,9 @@ pub async fn execute_daemon(
     // The daemon's loops and both listeners follow every published config, whoever
     // published it
     let handle = daemon.handle().with_pins(pins);
-    let putio = daemon.get_client();
+    let signed_in = daemon.get_client();
     // Outages and a refused token become events, once each (feature 057)
-    if let Some(client) = &putio {
+    if let Some(client) = &daemon.get_putio() {
         putio_sync_core::health::PutioWatch::default().attach(client);
     }
     let mut published = hub.subscribe();
@@ -500,8 +537,9 @@ pub async fn execute_daemon(
             // Names only, so no value can leak through the event (feature 057)
             let sections = putio_sync_core::restart::changed_sections(&applied, &snapshot.config);
             applied = snapshot.config.clone();
-            if let Some(client) = &putio {
-                apply_token(client, &snapshot.config);
+            if let Some(client) = &signed_in {
+                apply_token(&**client, provider.label, &snapshot.config);
+                apply_member_tokens(&**client, &snapshot.config);
             }
             handle.apply(&snapshot.config).await;
             if let Some(api) = &api {
@@ -598,7 +636,7 @@ pub(crate) fn jobs_off(
 ) -> Vec<(&'static str, putio_sync_client::Feature)> {
     use putio_sync_client::Feature;
     [
-        ("watch folders", Feature::Upload),
+        ("watch folders", Feature::TorrentFile),
         ("empty-folder cleanup", Feature::Folders),
         ("media server cloud folder", Feature::Folders),
         ("MP4 conversion", Feature::Mp4Conversion),
@@ -610,9 +648,10 @@ pub(crate) fn jobs_off(
     .collect()
 }
 
-/// Give the daemon's shared Put.io client the config's `[auth] token`, so every service
-/// uses a new token from its next request. A config without a token keeps the one in use.
-fn apply_token(client: &PutioApiClient, config: &Config) {
+/// Give the daemon's shared provider the config's `[auth] token`, so every service uses
+/// a new token from its next request. A config without a token keeps the one in use.
+/// `label` is the provider's name as people know it (`Put.io`).
+fn apply_token(client: &dyn Provider, label: &str, config: &Config) {
     let token = config
         .auth
         .as_ref()
@@ -622,12 +661,29 @@ fn apply_token(client: &PutioApiClient, config: &Config) {
     match token {
         Some(token) => {
             if client.set_token(token) {
-                info!("Put.io token changed; using the new one");
+                info!("{label} token changed; using the new one");
             }
         }
         None => warn!(
-            "Put.io token not applied: the config has no [auth] token; keeping the one in use"
+            "{label} token not applied: the config has no [auth] token; keeping the one in use"
         ),
+    }
+}
+
+/// Give each provider beside the default one its `[providers.<name>] token`, so a
+/// token renewed or pasted while the daemon runs is used from the next request
+fn apply_member_tokens(client: &dyn Provider, config: &Config) {
+    for member in client.members().unwrap_or_default().iter().skip(1) {
+        let token = config
+            .providers
+            .get(member.name())
+            .and_then(|section| section.token.clone())
+            .filter(|token| !token.trim().is_empty());
+        if let Some(token) = token {
+            if member.set_token(token) {
+                info!("{} token changed; using the new one", member.name());
+            }
+        }
     }
 }
 
@@ -688,7 +744,7 @@ mod tests {
         assert_eq!(none.len(), 6);
         let only_search = Capabilities {
             search: true,
-            upload: true,
+            torrent_file: true,
             ..Capabilities::default()
         };
         let off = jobs_off(&only_search);
@@ -699,13 +755,31 @@ mod tests {
     /// A new `[auth] token` reaches the shared client; a config without one keeps it
     #[test]
     fn apply_token_follows_the_config() {
-        let client = PutioApiClient::new("old".to_string());
+        let client = putio_sync_client::PutioApiClient::new("old".to_string());
         let with = |text: &str| Config::from_toml(text).unwrap();
-        apply_token(&client, &with("[auth]\ntoken = \"new\"\n"));
+        apply_token(&client, "Put.io", &with("[auth]\ntoken = \"new\"\n"));
         assert_eq!(client.get_auth_header().unwrap(), "Bearer new");
-        apply_token(&client, &Config::default());
-        apply_token(&client, &with("[auth]\ntoken = \"\"\n"));
+        apply_token(&client, "Put.io", &Config::default());
+        apply_token(&client, "Put.io", &with("[auth]\ntoken = \"\"\n"));
         assert_eq!(client.get_auth_header().unwrap(), "Bearer new");
+    }
+
+    /// A provider beside the default takes its own section's token, and only that one
+    #[test]
+    fn member_tokens_follow_their_sections() {
+        use std::sync::Arc;
+        let putio: Arc<dyn Provider> =
+            Arc::new(putio_sync_client::PutioApiClient::new("p".to_string()));
+        let other: Arc<dyn Provider> = Arc::new(
+            putio_sync_client::realdebrid::RealDebrid::with_base_url("old".to_string(), "http://x"),
+        );
+        let set = putio_sync_client::Providers::new(putio, vec![other.clone()]).unwrap();
+        let with = |text: &str| Config::from_toml(text).unwrap();
+        apply_member_tokens(&set, &with("[providers.putio]\ntoken = \"x\"\n"));
+        apply_member_tokens(&set, &Config::default());
+        assert!(!other.set_token("old".to_string()), "still the old token");
+        apply_member_tokens(&set, &with("[providers.real-debrid]\ntoken = \"new\"\n"));
+        assert!(!other.set_token("new".to_string()), "the section's token");
     }
 
     /// `[transfers]` reaches the daemon's stall check (feature 007)

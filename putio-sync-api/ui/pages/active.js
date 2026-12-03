@@ -11,6 +11,7 @@ import { get, post } from "../api.js";
 import { confirm, empty, fill, h, nasBanner, poll, reasonLine, refill, setNasPaused, toast } from "../app.js";
 import { bytes, dateTime, duration, percent, relative, speed, utc } from "../format.js";
 import { chooseButton } from "../pick_dialog.js";
+import { loadProviders, providerLabel } from "../provider.js";
 import { selection } from "../select.js";
 import { stepLine } from "../timeline.js";
 import { timelineView } from "../timeline_view.js";
@@ -46,6 +47,7 @@ export const BADGE = { downloading: "active", finishing: "active", stalled: "war
 const ON_HOLD = "on_hold";
 
 let timer = null;
+let providers = []; // 071: every provider in use, for the label of a row's `provider`
 let seq = 0;
 let els = null;
 let data = null;
@@ -63,6 +65,7 @@ let timelines = new Map();
 const RESULT = { paused: "paused", held: "held (Put.io keeps downloading)", resumed: "resumed", already: "already so", not_found: "not found" };
 
 export function mount(el) {
+  loadProviders().then((all) => (providers = all));
   data = null;
   shown = null;
   shownCounts = null;
@@ -371,6 +374,7 @@ function origin(o) {
 function row(i) {
   const pct = Math.max(0, Math.min(100, Number(i.percent) || 0));
   const from = origin(i.origin);
+  const on = providerLabel(providers, i);
   const files = i.files && i.files.total > 1 ? `${i.files.done} of ${i.files.total} files` : null;
   const notes = [
     from ? h("small", { class: "muted block", text: from }) : null,
@@ -389,7 +393,7 @@ function row(i) {
     "tr",
     {},
     sel.box(i.key, { label: `Select ${i.name}`, disabled: !actionable(i), title: actionable(i) ? null : "Retry it on the Transfers or Queue page" }),
-    h("td", { class: "name-cell name", "data-label": "Name" }, i.name, notes),
+    h("td", { class: "name-cell name", "data-label": "Name" }, i.name, on ? h("span", { class: "badge", title: "The provider it is on", text: on }) : null, notes),
     h(
       "td",
       { "data-label": "Stage" },

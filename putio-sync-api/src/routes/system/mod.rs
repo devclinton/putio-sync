@@ -17,6 +17,7 @@ pub mod network;
 pub mod organise;
 pub mod plugins;
 pub mod profile;
+pub mod providers;
 pub mod rules;
 pub mod search;
 pub mod settings;

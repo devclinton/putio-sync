@@ -82,6 +82,17 @@ impl ApiError {
     pub fn with_details(self, details: impl Into<String>) -> Self {
         ApiError::WithDetails(Box::new(self), details.into())
     }
+
+    /// A provider named by the caller that is not in use (`?provider=`, `"provider"`,
+    /// `[watch] provider`): the caller's mistake, `400` on every route (071)
+    pub fn provider_choice(err: putio_sync_client::error::ClientError) -> Self {
+        match err {
+            putio_sync_client::error::ClientError::Refused(message) => {
+                ApiError::BadRequest(message)
+            }
+            err => err.into(),
+        }
+    }
 }
 
 impl std::error::Error for ApiError {}

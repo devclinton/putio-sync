@@ -8,7 +8,7 @@ use crate::models::transfers::{
 use crate::models::{ListResponse, SuccessResponse};
 use base64::Engine;
 use putio_sync_client::RemoteId;
-use putio_sync_client::{putio_for, Feature, NewTransfer, Provider, PutioApiClient, ReaddError};
+use putio_sync_client::{Feature, NewTransfer, Provider, PutioApiClient, ReaddError};
 use putio_sync_core::stall::StallTracker;
 use std::time::SystemTime;
 
@@ -36,14 +36,30 @@ fn with_stall(transfer: putio_sync_client::Transfer, tracker: &StallTracker) -> 
 pub async fn list_transfers(
     client: &dyn Provider,
     tracker: &StallTracker,
+    provider: Option<&str>,
 ) -> ApiResult<ListResponse<TransferResponse>> {
-    // List transfers
-    let transfers = client.list_transfers().await?;
+    // `?provider=`: that provider's transfers only, and only it is asked (071)
+    let several = client.members().is_some();
+    let asked = match provider {
+        Some(name) => putio_sync_client::named(client, name).map_err(ApiError::provider_choice)?,
+        None => client,
+    };
+    let transfers = asked.list_transfers().await?;
 
     // Convert to response models
     let transfer_responses: Vec<TransferResponse> = transfers
         .into_iter()
-        .map(|transfer| with_stall(transfer, tracker))
+        .map(|transfer| {
+            // With several providers each row says whose it is
+            let holder = several
+                .then(|| putio_sync_client::owner(client, &transfer.id).ok())
+                .flatten()
+                .map(|owner| owner.name().to_string());
+            TransferResponse {
+                provider: holder,
+                ..with_stall(transfer, tracker)
+            }
+        })
         .collect();
 
     Ok(ListResponse::new(transfer_responses))
@@ -63,13 +79,21 @@ pub async fn add_transfer(
     client: &dyn Provider,
     request: AddTransferRequest,
 ) -> ApiResult<TransferResponse> {
+    // With several providers: the one named, else the one that holds the folder, else
+    // the default (071). A name that is not in use is the caller's mistake.
+    let client = putio_sync_client::choose(
+        client,
+        request.provider.as_deref(),
+        Some(&request.parent_id),
+    )
+    .map_err(ApiError::provider_choice)?;
     // Asked before anything is sent or stored: a folder to save into, and a .torrent
     // file to upload, are features a provider may lack (feature 069)
     if request.parent_id != 0 {
         putio_sync_client::require(client, Feature::SaveIntoFolder)?;
     }
     if request.url.is_none() && request.file_data.is_some() {
-        putio_for(client, Feature::Upload)?;
+        putio_sync_client::require(client, Feature::TorrentFile)?;
     }
     // Add transfer based on what's provided
     let transfer = if let Some(url) = request.url {
@@ -83,6 +107,14 @@ pub async fn add_transfer(
             .decode(&file_data)
             .map_err(|e| ApiError::BadRequest(format!("Invalid base64 file data: {}", e)))?;
 
+        // A provider that is not Put.io takes the bytes as they are
+        let Some(putio) = client.as_putio() else {
+            let transfer = client
+                .add_transfer(NewTransfer::torrent("upload.torrent", file_bytes, None))
+                .await?;
+            return Ok(crate::models::transfers::TransferResponse::from(transfer));
+        };
+
         // Write to temporary file
         let temp_dir = std::env::temp_dir();
         let temp_file_path = temp_dir.join(format!("upload_{}.torrent", uuid::Uuid::new_v4()));
@@ -92,8 +124,8 @@ pub async fn add_transfer(
             ApiError::InternalError("Failed to store the uploaded file".to_string())
         })?;
 
-        // Upload the file; only Put.io takes one this way
-        let result = putio_for(client, Feature::Upload)?
+        // Put.io takes the file as an upload
+        let result = putio
             .add_transfer_file(
                 &temp_file_path,
                 Some(super::putio_id(&request.parent_id)?),
@@ -246,24 +278,25 @@ pub async fn remove_transfers(
     })
 }
 
-/// Retry several transfers, one Put.io call each (Put.io has no multi-id retry); a
-/// refusal is reported for that id and the rest still run (feature 008)
+/// Retry several transfers, one call each (Put.io has no multi-id retry); a refusal is
+/// reported for that id and the rest still run (feature 008). Each id goes to its own
+/// provider: Put.io's restart, another provider's [`Provider::retry`] (feature 071).
 ///
 /// # Arguments
 ///
-/// * `client` - The shared Put.io client from `AppState`
+/// * `client` - The shared client from `AppState`
 /// * `transfer_ids` - Transfers to retry, already deduplicated
 ///
 /// # Returns
 ///
-/// The ids Put.io accepted and those it refused, with why
+/// The ids their provider accepted and those it refused, with why
 pub async fn retry_transfers(
-    client: &PutioApiClient,
-    transfer_ids: Vec<i64>,
+    client: &dyn Provider,
+    transfer_ids: Vec<RemoteId>,
 ) -> ApiResult<RetryManyResponse> {
     let mut response = RetryManyResponse::default();
     for id in transfer_ids {
-        match client.retry_transfer(id).await {
+        match retry_one(client, &id).await {
             Ok(()) => response.retried.push(id),
             Err(e) => response.failed.push(RetryFailure {
                 id,
@@ -277,6 +310,15 @@ pub async fn retry_transfers(
         "Retried transfers"
     );
     Ok(response)
+}
+
+/// Retry one transfer with the provider that holds it
+async fn retry_one(client: &dyn Provider, id: &RemoteId) -> putio_sync_client::ClientResult<()> {
+    let owner = putio_sync_client::owner(client, id)?;
+    match owner.as_putio() {
+        Some(putio) => putio.retry_transfer(id.putio()?).await,
+        None => owner.retry(id.clone()).await.map(|_| ()),
+    }
 }
 
 /// Clear the transfers in a status group from the Put.io transfer list (feature 008)
@@ -371,6 +413,7 @@ mod tests {
             parent_id: 123.into(),
             choice: None,
             choose_first: false,
+            provider: None,
         };
 
         assert_eq!(request.url, Some("magnet:?xt=urn:btih:test".to_string()));

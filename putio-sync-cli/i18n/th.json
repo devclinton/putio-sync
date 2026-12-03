@@ -439,7 +439,6 @@
  "The check could not complete: it crashed.": "การตรวจสอบไม่เสร็จสมบูรณ์: มันล่ม",
  "The check could not complete: the doctor ran out of time.": "การตรวจสอบไม่เสร็จสมบูรณ์: แพทย์หมดเวลา",
  "The config file can't be read{0}: {1}": "ไม่สามารถอ่านไฟล์คอนฟิกได้{0}: {1}",
- "The daemon command does not work with {0} yet. Run 'putio-sync server --download' instead.": "คำสั่ง daemon ยังไม่ทำงานกับ {0} ให้เรียกใช้ 'putio-sync server --download' แทน",
  "The database at {0} can't be written: {1}": "ฐานข้อมูลที่ {0} ไม่สามารถเขียนได้: {1}",
  "The database is still in the download folder at {0}.": "ฐานข้อมูลยังอยู่ในโฟลเดอร์ดาวน์โหลดที่ {0}",
  "The disk reported no size.": "ดิสก์รายงานว่าไม่มีขนาด",

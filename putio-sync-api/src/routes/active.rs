@@ -132,12 +132,38 @@ pub async fn get_active(State(state): State<AppState>) -> ApiResult<Json<ActiveR
             item.warnings = warned.contains(&item.key);
         }
     }
-    let pipeline = with_processing(&state, pipeline).await;
+    let mut pipeline = with_processing(&state, pipeline).await;
+    with_providers(&state, &mut pipeline);
     Ok(Json(ActiveResponse {
         pipeline,
         nas_paused,
         recently_finished,
     }))
+}
+
+/// With several providers, each item that came from a transfer says whose it is
+/// (feature 071); with one, the JSON is as it always was
+fn with_providers(state: &AppState, view: &mut serde_json::Value) {
+    if state.client.members().is_none() {
+        return;
+    }
+    let Some(items) = view
+        .get_mut("items")
+        .and_then(serde_json::Value::as_array_mut)
+    else {
+        return;
+    };
+    for item in items {
+        let holder = item
+            .get("transfer_id")
+            .cloned()
+            .and_then(|id| serde_json::from_value::<putio_sync_client::RemoteId>(id).ok())
+            .and_then(|id| putio_sync_client::owner(&*state.client, &id).ok())
+            .map(|owner| owner.name());
+        if let Some(name) = holder {
+            item["provider"] = serde_json::Value::from(name);
+        }
+    }
 }
 
 /// The download view as JSON, with a `step` on every item (feature 038: the step an item

@@ -1,12 +1,13 @@
 //! Download command implementation
 //!
-//! Handles downloading files from Put.io with support for workers, progress tracking,
+//! Handles downloading files from every provider in use (or the one `--provider`
+//! names) with support for workers, progress tracking,
 //! resume, and daemon mode.
 
 use crate::services::Services;
 use anyhow::{anyhow, Context, Result};
-use putio_sync_client::{FileEntry, PutioApiClient};
-use putio_sync_core::config::{AuthMethod, Config, ExistingFile, ProgressStyle, SortOrder};
+use putio_sync_client::{FileEntry, Provider, RemoteId};
+use putio_sync_core::config::{Config, ExistingFile, ProgressStyle, SortOrder};
 use putio_sync_core::filter::{parse_size, sort_files, FileFilter, SortField};
 use putio_sync_core::t;
 use putio_sync_db::Database;
@@ -19,7 +20,7 @@ use tracing::{debug, error, info, warn};
 /// Execute the download command
 #[allow(clippy::too_many_arguments)]
 pub async fn execute_download(
-    files: Vec<i64>,
+    files: Vec<RemoteId>,
     all: bool,
     filter: Option<String>,
     dir: Option<PathBuf>,
@@ -36,6 +37,7 @@ pub async fn execute_download(
     progress: Option<String>,
     daemon: bool,
     interval: u64,
+    provider: Option<String>,
     config_path: Option<PathBuf>,
 ) -> Result<()> {
     // Validate arguments
@@ -52,13 +54,10 @@ pub async fn execute_download(
 
     let config = Config::load(&config_file_path)
         .context("Failed to load configuration. Have you run 'putio-sync login'?")?;
-    crate::commands::putio_only(&config.provider, &[putio_sync_client::Feature::Folders])?;
+    // The database is opened below and given to Real-Debrid there
+    let client = super::connect_for(&config, Some(&config_file_path), provider.as_deref(), &[])?;
     let services = Services::start(&config, &config_file_path);
     let db_path = putio_sync_core::database::prepare(&config, Some(&config_file_path)).await;
-
-    let auth = config.auth.ok_or_else(|| {
-        anyhow!("No authentication credentials found. Please run 'putio-sync login' first.")
-    })?;
 
     // Get old config for reference
     let old_config = config.download;
@@ -101,7 +100,7 @@ pub async fn execute_download(
 
     // Handle chunk size warning
     if chunk_size.is_some() {
-        warn!("--chunk-size is deprecated and ignored: Put.io does not support chunked downloads, files stream and resume");
+        warn!("--chunk-size is deprecated and ignored: files stream and resume, never in chunks");
     }
 
     // Store settings that need to be handled separately
@@ -142,23 +141,6 @@ pub async fn execute_download(
         old_config.progress_style
     };
 
-    // Create API client
-    let client = match auth.auth_method {
-        AuthMethod::Token => {
-            let token = auth.token.ok_or_else(crate::commands::missing_token)?;
-            PutioApiClient::new(token)
-        }
-        AuthMethod::AppPassword => {
-            let username = auth
-                .username
-                .ok_or_else(crate::commands::missing_username)?;
-            let password = auth
-                .password
-                .ok_or_else(crate::commands::missing_password)?;
-            PutioApiClient::with_credentials(username, password)
-        }
-    };
-
     info!("Download configuration:");
     debug!("  Workers: {}", workers_count);
     debug!("  Target directory: {:?}", download_config.target_directory);
@@ -171,7 +153,7 @@ pub async fn execute_download(
     debug!("  Reverse sort: {}", reverse_sort);
     debug!("  Progress style: {:?}", progress_style);
 
-    let client_arc = Arc::new(client);
+    let client_arc = client;
 
     let result = if daemon {
         info!("Starting daemon mode with interval: {} seconds", interval);
@@ -218,12 +200,12 @@ pub async fn execute_download(
 #[allow(clippy::too_many_arguments)]
 async fn run_single_download(
     services: &Services,
-    client: Arc<PutioApiClient>,
+    client: Arc<dyn Provider>,
     download_config: DownloadConfig,
     db_path: PathBuf,
     filter: Option<String>,
     all: bool,
-    file_ids: Vec<i64>,
+    file_ids: Vec<RemoteId>,
     _workers_count: usize,
     delete_after_download: bool,
     delete_empty_folders: bool,
@@ -254,6 +236,8 @@ async fn run_single_download(
                 "Database initialized successfully at: {}",
                 db_path.display()
             );
+            // Real-Debrid keeps which torrents are putio-sync's here (071)
+            client.set_ledger(db.ledger());
             Some(Arc::new(db))
         }
         Err(e) => {
@@ -266,20 +250,20 @@ async fn run_single_download(
         }
     };
 
-    // Fetch file list from Put.io
-    info!("Fetching file list from Put.io...");
+    // Fetch the file list from the provider(s) in use
+    info!("Fetching file list...");
     let mut files_to_download: Vec<FileEntry> = if all {
         // Get all files recursively
-        list_all_files(&client, 0).await?
+        list_all_files(&*client, RemoteId::from(0)).await?
     } else if !file_ids.is_empty() {
         // Get specific files
         let mut files = Vec::new();
         for file_id in file_ids {
-            let response = client
-                .get_file_details(file_id)
+            let file = client
+                .file(file_id.clone())
                 .await
                 .with_context(|| format!("Failed to get file {}", file_id))?;
-            files.push(response.file);
+            files.push(file);
         }
         files
     } else {
@@ -294,7 +278,7 @@ async fn run_single_download(
     }
 
     // Filter out folders - only download files
-    files_to_download.retain(|f| f.file_type != "FOLDER");
+    files_to_download.retain(|f| !f.is_folder && f.file_type != "FOLDER");
 
     if files_to_download.is_empty() {
         info!("No files to download after filtering");
@@ -335,8 +319,10 @@ async fn run_single_download(
             file.size
         );
 
-        let putio_id = file.id.putio()?;
-        let download_url = client.get_download_url(putio_id);
+        // A link that expires (Real-Debrid's) is asked for when the download starts
+        let download_url = putio_sync_client::link_to_keep(&*client, file.id.clone())
+            .await
+            .with_context(|| format!("Failed to get a download link for {}", file.id))?;
         let download_file = DownloadFile {
             file_id: file.id.clone(),
             filename: file.name.clone(),
@@ -356,11 +342,14 @@ async fn run_single_download(
                     total_bytes += result.bytes_downloaded;
                     files_downloaded += 1;
 
-                    // Delete from Put.io if requested
+                    // Delete from the provider if requested, unless the download kept it
+                    // (a same-size local file whose checksum could not be checked)
                     if delete_after_download && !result.keep_remote {
-                        match client.delete_files(vec![putio_id]).await {
-                            Ok(_) => info!("Deleted from Put.io: {}", file.name),
-                            Err(e) => warn!("Failed to delete {} from Put.io: {}", file.name, e),
+                        match client.delete_files(vec![file.id.clone()]).await {
+                            Ok(_) => info!("Deleted from the provider: {}", file.name),
+                            Err(e) => {
+                                warn!("Failed to delete {} from the provider: {}", file.name, e)
+                            }
                         }
                     }
                 } else {
@@ -430,12 +419,12 @@ async fn run_single_download(
 #[allow(clippy::too_many_arguments)]
 async fn run_daemon_mode(
     services: &Services,
-    client: Arc<PutioApiClient>,
+    client: Arc<dyn Provider>,
     download_config: DownloadConfig,
     db_path: PathBuf,
     filter: Option<String>,
     all: bool,
-    files: Vec<i64>,
+    files: Vec<RemoteId>,
     interval: u64,
     workers_count: usize,
     delete_after_download: bool,
@@ -554,8 +543,8 @@ fn parse_progress_style(s: &str) -> Result<ProgressStyle> {
 // Note: apply_filters and apply_sorting functions removed as they're now handled
 // by DownloadOps::run_sync_cycle for unified behavior between daemon and direct download modes
 
-/// List all files recursively from Put.io
-async fn list_all_files(client: &PutioApiClient, parent_id: i64) -> Result<Vec<FileEntry>> {
+/// List all files recursively
+async fn list_all_files(client: &dyn Provider, parent_id: RemoteId) -> Result<Vec<FileEntry>> {
     let mut all_files = Vec::new();
     let mut folders_to_process = vec![parent_id];
 
@@ -563,13 +552,13 @@ async fn list_all_files(client: &PutioApiClient, parent_id: i64) -> Result<Vec<F
         debug!("Fetching files from folder: {}", current_folder);
 
         let response = client
-            .list_files(current_folder)
+            .list_files(current_folder.clone())
             .await
             .with_context(|| format!("Failed to list folder {}", current_folder))?;
 
         for file in response.files {
-            if file.file_type == "FOLDER" {
-                folders_to_process.push(file.id.putio()?);
+            if file.is_folder || file.file_type == "FOLDER" {
+                folders_to_process.push(file.id.clone());
             }
             all_files.push(file);
         }

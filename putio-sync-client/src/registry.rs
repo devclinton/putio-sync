@@ -60,6 +60,13 @@ pub enum Credentials {
         /// App-specific password
         password: String,
     },
+    /// Real-Debrid's device sign-in: a token that is renewed, and who is told when
+    Device {
+        /// The token and what renews it
+        signin: realdebrid::device::Signin,
+        /// Called with each renewed sign-in, so it can be saved
+        saved: Option<realdebrid::device::SigninSaved>,
+    },
 }
 
 /// Make the provider called `name`, signed in with `credentials`
@@ -67,10 +74,33 @@ pub enum Credentials {
 /// The only place a provider is constructed for the running program. An unknown name
 /// is an error that lists the known ones.
 pub fn connect(name: &str, credentials: Credentials) -> ClientResult<Arc<dyn Provider>> {
+    connect_with(name, credentials, Options::default())
+}
+
+/// What a provider is made with besides its sign-in
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Options {
+    /// Real-Debrid: what to do with torrents putio-sync did not add (071, FR-018)
+    pub existing: crate::Existing,
+}
+
+/// [`connect`] with [`Options`]
+pub fn connect_with(
+    name: &str,
+    credentials: Credentials,
+    options: Options,
+) -> ClientResult<Arc<dyn Provider>> {
     match name {
-        "putio" => Ok(Arc::new(connect_putio(credentials))),
+        "putio" => Ok(Arc::new(connect_putio(credentials)?)),
         realdebrid::NAME => match credentials {
-            Credentials::Token(token) => Ok(Arc::new(realdebrid::RealDebrid::new(token))),
+            Credentials::Token(token) => Ok(Arc::new(
+                realdebrid::RealDebrid::new(token).with_existing(options.existing),
+            )),
+            Credentials::Device { signin, saved } => Ok(Arc::new(
+                realdebrid::RealDebrid::new(signin.token.clone())
+                    .with_signin(signin, saved)
+                    .with_existing(options.existing),
+            )),
             Credentials::AppPassword { .. } => Err(ClientError::AuthError(
                 "Real-Debrid signs in with an API token: set [auth] token".to_string(),
             )),
@@ -79,12 +109,17 @@ pub fn connect(name: &str, credentials: Credentials) -> ClientResult<Arc<dyn Pro
     }
 }
 
-/// The Put.io client for `credentials`
-pub fn connect_putio(credentials: Credentials) -> PutioApiClient {
+/// The Put.io client for `credentials`. A Real-Debrid code sign-in is refused: its
+/// token would be sent to Put.io.
+pub fn connect_putio(credentials: Credentials) -> ClientResult<PutioApiClient> {
     match credentials {
-        Credentials::Token(token) => PutioApiClient::new(token),
+        Credentials::Token(token) => Ok(PutioApiClient::new(token)),
+        Credentials::Device { .. } => Err(ClientError::AuthError(
+            "Put.io signs in with a token or a password, not a Real-Debrid code sign-in"
+                .to_string(),
+        )),
         Credentials::AppPassword { username, password } => {
-            PutioApiClient::with_credentials(username, password)
+            Ok(PutioApiClient::with_credentials(username, password))
         }
     }
 }

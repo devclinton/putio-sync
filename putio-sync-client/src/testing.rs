@@ -34,6 +34,7 @@ pub const FAKE_CAPABILITIES: Capabilities = Capabilities {
     clean_transfers: false,
     transfer_callback: false,
     upload: false,
+    torrent_file: false,
     authenticated_downloads: false,
     lasting_links: false,
 };
@@ -130,6 +131,10 @@ impl Provider for FakeProvider {
         FAKE_CAPABILITIES
     }
 
+    fn id_prefix(&self) -> Option<&'static str> {
+        Some(FAKE)
+    }
+
     fn account(&self) -> BoxFuture<'_, ClientResult<AccountInfo>> {
         Box::pin(async {
             Ok(AccountInfo {
@@ -181,6 +186,7 @@ impl Provider for FakeProvider {
                 files,
                 parent: root,
                 cursor: None,
+                partial: false,
             })
         })
     }

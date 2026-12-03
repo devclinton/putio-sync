@@ -72,11 +72,13 @@ pub mod client;
 pub mod delete;
 pub mod error;
 pub mod files;
+pub mod ledger;
 pub mod models;
 pub mod oob;
 pub mod path;
 pub mod probe;
 pub mod provider;
+pub mod providers;
 pub mod realdebrid;
 pub mod registry;
 pub mod subtitles;
@@ -95,15 +97,18 @@ pub use client::{
     error_chain, AttemptObserver, PutioApiClient, RetryPolicy, DEFAULT_BASE_URL, DEFAULT_UPLOAD_URL,
 };
 pub use error::{ClientError, ClientResult};
+pub use ledger::{Existing, Kept, Ledger, MemoryLedger};
 pub use models::{
     AccountInfo, AccountInfoResponse, ApiError, ApiResponse, DiskInfo, FileEntry, FileResponse,
     FilesListResponse, Transfer, TransferResponse, TransfersListResponse,
 };
 pub use probe::AccountProbe;
 pub use provider::{
-    link_to_keep, putio_for, require, require_putio, Capabilities, Feature, InvalidRemoteId,
-    NewTransfer, Provider, RemoteId, TransferSource,
+    choose, default_of, each, link_to_keep, member, named, owner, putio_for, putio_for_id, require,
+    require_for, require_putio, target, Capabilities, Feature, InvalidRemoteId, NewTransfer,
+    Provider, Quota, RemoteId, TransferSource, Usage,
 };
+pub use providers::Providers;
 pub use registry::{
     connect, provider_info, provider_names, Credentials, ProviderInfo, DEFAULT_PROVIDER, PROVIDERS,
 };

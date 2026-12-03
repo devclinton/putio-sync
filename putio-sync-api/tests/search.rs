@@ -709,7 +709,7 @@ async fn a_provider_that_takes_no_files_or_folders_says_so() {
     let response = app.post_json("/search/add", json!({ "id": id })).await;
     assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
     let text = body_text(response).await;
-    assert!(text.to_lowercase().contains("uploading"), "{text}");
+    assert!(text.contains(".torrent"), "{text}");
     assert!(
         text.contains("is not available with this provider"),
         "{text}"

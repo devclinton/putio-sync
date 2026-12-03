@@ -42,6 +42,7 @@ pub mod maintenance;
 pub mod models;
 pub mod organise_moves;
 pub mod pipeline;
+pub mod provider_torrents;
 pub mod queue;
 pub mod releases;
 pub mod schema;
@@ -66,6 +67,7 @@ pub use organise_moves::{MoveStatus, NewMove, OrganiseMove, OrganiseMovesReposit
 pub use pipeline::{
     DeferredDelete, DeferredDeletesRepository, FinishedRepository, FlagsRepository, HoldsRepository,
 };
+pub use provider_torrents::DbLedger;
 pub use queue::{QueueRepository, QueueStats};
 pub use releases::{
     CheckState, FlagUndo, HeldSettle, NewCheck, NewReport, PendingCheck, ReleaseStats,
@@ -275,6 +277,12 @@ impl Database {
     /// Get the held magnets repository (feature 043)
     pub fn held(&self) -> HeldRepository<'_> {
         HeldRepository::new(&self.pool)
+    }
+
+    /// What a provider keeps across restarts, for [`putio_sync_client::Provider::set_ledger`]
+    /// (feature 071)
+    pub fn ledger(&self) -> std::sync::Arc<DbLedger> {
+        std::sync::Arc::new(DbLedger::new(self.pool.clone()))
     }
 
     /// Get the transfer file choices repository (feature 070)
@@ -633,6 +641,15 @@ impl Database {
             (
                 schema::CREATE_UPDATE_STATE_TABLE,
                 "Failed to create update_state table",
+            ),
+            // A provider's own torrents and done files (feature 071)
+            (
+                schema::CREATE_PROVIDER_TORRENTS_TABLE,
+                "Failed to create provider_torrents table",
+            ),
+            (
+                schema::CREATE_PROVIDER_FILE_MARKS_TABLE,
+                "Failed to create provider_file_marks table",
             ),
             // UI usage and error counts (feature 072)
             (

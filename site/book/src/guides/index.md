@@ -45,6 +45,8 @@ Add one piece to a running setup:
   folder.
 - [Play downloads on your TV](media-server.md): the built-in DLNA media server.
 - [Watch it with Prometheus and Grafana](metrics-grafana.md): metrics and a dashboard.
+- [Use Put.io and Real-Debrid together](two-providers.md): add a Real-Debrid account
+  beside Put.io (experimental).
 - [When something isn't working](troubleshooting.md): the doctor, the logs and common causes.
 
 ## I'm switching
