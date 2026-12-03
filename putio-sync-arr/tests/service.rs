@@ -2013,3 +2013,67 @@ async fn an_unreachable_app_is_announced_once_and_its_recovery_once() {
     };
     assert_eq!(d.since, since);
 }
+
+/// Put.io answers 404 for the finished transfer's file
+async fn file_gone(h: &mut Harness, file_id: i64) -> Mock {
+    h.putio
+        .mock("GET", format!("/files/{file_id}").as_str())
+        .with_status(404)
+        .with_header("content-type", "application/json")
+        .with_body(r#"{"error_type":"NotFound","status":"ERROR"}"#)
+        .create_async()
+        .await
+}
+
+/// The sync downloaded and deleted the item's file before the *arr saw the transfer
+/// finish: the item takes the download it already has, instead of asking Put.io for
+/// the file on every refresh
+#[tokio::test]
+async fn file_gone_from_putio_but_downloaded_finishes_the_item() {
+    let mut h = Harness::new().await;
+    let service = h.service(vec![]);
+    h.added(&service).await;
+    h.transfers(&[transfer("COMPLETED", 100, Some(1), None)])
+        .await;
+    let gone = file_gone(&mut h, 1).await;
+    h.db.downloads()
+        .insert(
+            1,
+            "Show.S01E01.mkv",
+            900,
+            "sonarr/Show.S01E01.mkv",
+            DownloadStatus::Completed,
+        )
+        .await
+        .unwrap();
+
+    service.refresh().await;
+    service.refresh().await;
+    let item = h.db.arr().get_by_hash(HASH).await.unwrap().unwrap();
+    assert_eq!(item.state, ArrState::Done);
+    assert_eq!(item.output_name.as_deref(), Some("Show.S01E01.mkv"));
+    assert_eq!(item.total_size, 900);
+    assert_eq!(h.db.arr().files(HASH).await.unwrap(), vec![(1.into(), 900)]);
+    // Settled on the first refresh: Put.io is not asked again
+    gone.expect(1).assert_async().await;
+}
+
+/// The finished transfer's file is gone from Put.io and was never downloaded: the item
+/// fails once, without a blocklist, rather than retrying forever
+#[tokio::test]
+async fn file_gone_from_putio_and_not_downloaded_fails_the_item() {
+    let mut h = Harness::new().await;
+    let service = h.service(vec![]);
+    h.added(&service).await;
+    h.transfers(&[transfer("COMPLETED", 100, Some(1), None)])
+        .await;
+    let gone = file_gone(&mut h, 1).await;
+
+    service.refresh().await;
+    service.refresh().await;
+    let (state, error, blocklist) = state(&h.db).await;
+    assert_eq!(state, ArrState::Failed);
+    assert_eq!(error.as_deref(), Some("files gone from Put.io"));
+    assert_eq!(blocklist, BlocklistState::None);
+    gone.expect(1).assert_async().await;
+}

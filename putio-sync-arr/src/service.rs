@@ -11,11 +11,12 @@ use putio_sync_client::{error_chain, putio_for, Feature, NewTransfer, Provider};
 use putio_sync_core::config::{normalize_arr_category, ArrServer, ArrSettings, PrecheckConfig};
 use putio_sync_core::pipeline_gate::PipelineGate;
 use putio_sync_core::rules::RuleSet;
+use putio_sync_db::models::DownloadStatus;
 use putio_sync_db::{
     ArrItem, ArrState, BlocklistState, CheckState, Database, Held, HeldSettle, NewArrItem,
     NewCheck, NewHeld, NewReport, PendingCheck, PutioProgress, ReportKind,
 };
-use putio_sync_download::{DownloadManager, TreeDecision};
+use putio_sync_download::{DownloadError, DownloadManager, TreeDecision};
 use putio_sync_precheck::fetch::{self, Fetched};
 use putio_sync_precheck::policy::Key;
 use putio_sync_precheck::putio::{self, OnPutio};
@@ -1514,6 +1515,9 @@ impl ArrService {
             .await
         {
             Ok(report) => report,
+            Err(DownloadError::ClientError(e)) if e.is_not_found() => {
+                return self.settle_gone(item, file_id).await;
+            }
             Err(e) => {
                 // Stays on Put.io; the next refresh tries again
                 warn!(hash = %item.hash, error = %e, "Failed to queue arr item files");
@@ -1567,6 +1571,40 @@ impl ArrService {
             name = %output_name,
             files = accepted.len(),
             "arr item on Put.io is complete; downloading"
+        );
+        Ok(())
+    }
+
+    /// The finished transfer's file is gone from Put.io, so asking again can't help. When
+    /// it was already downloaded (the folder sync took it first), the item waits for that
+    /// download, which `check_local` finds complete. Otherwise the item fails, without a
+    /// blocklist: the release itself was fine.
+    async fn settle_gone(&self, item: &ArrItem, file_id: RemoteId) -> Result<(), ArrError> {
+        let repo = self.db.arr();
+        let downloaded = self
+            .db
+            .downloads()
+            .find_by_file_id(file_id.clone())
+            .await?
+            .filter(|d| d.status == DownloadStatus::Completed.to_string());
+        let Some(download) = downloaded else {
+            let reason = "files gone from Put.io";
+            repo.set_state(&item.hash, ArrState::Failed, Some(reason), false)
+                .await?;
+            warn!(hash = %item.hash, name = %item.name, error = reason, "arr item failed");
+            return Ok(());
+        };
+        repo.set_local(
+            &item.hash,
+            file_id.clone(),
+            &download.filename,
+            &[(file_id, download.file_size)],
+        )
+        .await?;
+        info!(
+            hash = %item.hash,
+            name = %download.filename,
+            "arr item's file is gone from Put.io but was already downloaded"
         );
         Ok(())
     }

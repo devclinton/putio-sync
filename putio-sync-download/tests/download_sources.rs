@@ -196,3 +196,43 @@ async fn pending_release_check_holds_its_transfer() {
     assert!(db.queue().get_by_file_id(60).await.unwrap().is_some());
     transfers.expect(1).assert_async().await;
 }
+
+/// The sync leaves a transfer an *arr item is still waiting on to the *arr: queueing it
+/// here downloaded and deleted the file before the *arr saw it finish, which left the
+/// item asking Put.io for a file that was gone
+#[tokio::test]
+async fn arr_item_on_putio_holds_its_transfer() {
+    let (_server, _dir, db, manager, transfers) = setup(200).await;
+    let arr = db.arr();
+    for (hash, transfer_id) in [
+        ("c12fe1c06bba254a9dc9f519b335aa7c1367a88a", 900),
+        ("b0af81ea6d6a0c3db8a53a42f08fcbbdd0ebb942", 901),
+    ] {
+        arr.insert(&putio_sync_db::NewArrItem {
+            hash,
+            name: "t",
+            category: "sonarr",
+            transfer_id: Some(transfer_id.into()),
+            putio_status: "COMPLETED",
+            total_size: 100,
+        })
+        .await
+        .unwrap();
+    }
+    // The *arr already took 900's files: the sync may queue them again as usual
+    arr.set_state(
+        "c12fe1c06bba254a9dc9f519b335aa7c1367a88a",
+        putio_sync_db::ArrState::Done,
+        None,
+        false,
+    )
+    .await
+    .unwrap();
+
+    let stats = manager.enqueue_tree(0).await.unwrap();
+    assert_eq!(stats.files_skipped, 1);
+    assert!(db.queue().get_by_file_id(60).await.unwrap().is_none());
+    assert!(db.queue().get_by_file_id(52).await.unwrap().is_some());
+    assert!(db.queue().get_by_file_id(70).await.unwrap().is_some());
+    transfers.expect(1).assert_async().await;
+}
