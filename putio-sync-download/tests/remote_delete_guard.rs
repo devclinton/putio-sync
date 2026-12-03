@@ -143,3 +143,59 @@ async fn skipped_file_whose_checksum_matches_is_deleted_from_putio() {
     download.assert_async().await;
     delete.assert_async().await;
 }
+
+/// The database refuses to record finished downloads, as a full disk or a long
+/// lock would
+async fn refuse_download_rows(db: &Database) {
+    sqlx::query(
+        "CREATE TRIGGER refuse_downloads BEFORE INSERT ON downloads \
+         BEGIN SELECT RAISE(ABORT, 'database is full'); END",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+}
+
+async fn accept_download_rows(db: &Database) {
+    sqlx::query("DROP TRIGGER refuse_downloads")
+        .execute(db.pool())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn download_that_could_not_be_recorded_stays_on_putio_until_it_is() {
+    let mut s = setup().await;
+    let body = vec![9u8; SIZE];
+    let _file = s.file(Some(&crc(&body))).await;
+    let download = s
+        .server
+        .mock("GET", "/files/1/download")
+        .with_body(body.clone())
+        .expect(1)
+        .create_async()
+        .await;
+    let no_delete = s.delete(0).await;
+    refuse_download_rows(&s.db).await;
+    s.queue().await;
+
+    assert!(s.manager.process_queue().await.unwrap());
+
+    download.assert_async().await;
+    no_delete.assert_async().await;
+    assert_eq!(std::fs::read(s.dir.path().join("movie.mkv")).unwrap(), body);
+    assert!(s.db.downloads().find_by_file_id(1).await.unwrap().is_none());
+
+    // With no completed row the next sync queues the file again; this time the
+    // record is written and the matching local file lets the delete go ahead
+    no_delete.remove_async().await;
+    let delete = s.delete(1).await;
+    accept_download_rows(&s.db).await;
+    s.queue().await;
+
+    assert!(s.manager.process_queue().await.unwrap());
+
+    delete.assert_async().await;
+    let row = s.db.downloads().find_by_file_id(1).await.unwrap().unwrap();
+    assert_eq!(row.status, "completed");
+}
