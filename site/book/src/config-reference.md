@@ -86,6 +86,7 @@ Download configuration
 | `min_free_space_mb` | whole number | `5120` |  | live | Hold new downloads while the download folder has less than this much free space, in MB (1 MB = 1 048 576 bytes); a file that would take the free space below it waits too. 0 turns the check off (default 5120, 5 GB) |
 | `pause_free_space_mb` | whole number | `0` |  | live | Pause every download while the download folder has less than this much free space, in MB; 0 turns it off (feature 064) |
 | `resume_free_space_mb` | whole number | `0` |  | live | Downloads paused by `pause_free_space_mb` start again once this much is free, in MB; 0 means `pause_free_space_mb` plus 1024 |
+| `require_folder_marker` | true or false | `true` |  | live | Only download while the download folder holds `.putio-sync-folder` (feature 073), so an empty stand-in for a share that is not mounted is never used. Off: the folder need only exist and be writable. |
 | `max_retries` | whole number | `3` |  | live | Maximum number of retry attempts for failed downloads (default: 3) |
 | `retry_initial_delay_secs` | whole number | `1` |  | live | Initial retry delay in seconds (doubles with each retry) |
 | `delete_empty_folders` | true or false | `true` |  | live | Delete empty folders after downloading all files from them (default: true) |

@@ -2112,6 +2112,7 @@ mod tests {
             windows: Vec::new(),
             pause_free_space_bytes: 0,
             resume_free_space_bytes: 0,
+            require_folder_marker: true,
             workers: 3,
             delete_after_download: true,
             stream_mp4: true,

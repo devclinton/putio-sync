@@ -1497,6 +1497,7 @@
  "Server URL": "כתובת ה-URL של השרת",
  "Server test failed: {0}": "בדיקת השרת נכשלה: {0}",
  "Service URL": "כתובת ה-URL של השירות",
+ "Set by PUTIO_SYNC_USAGE_STATS": "Set by PUTIO_SYNC_USAGE_STATS",
  "Set by environment (PUTIO_SYNC_APP_ID), so it can't be changed here.": "מוגדר על ידי הסביבה (PUTIO_SYNC_APP_ID), ולכן אינו ניתן לשנות כאן.",
  "Set by environment (PUTIO_SYNC_ARR_PASSWORD)": "מוגדר על ידי הסביבה (PUTIO_SYNC_ARR_PASSWORD)",
  "Set by environment (PUTIO_SYNC_{0}_API_KEY)": "מוגדר על ידי הסביבה (PUTIO_SYNC_{0}_API_KEY)",

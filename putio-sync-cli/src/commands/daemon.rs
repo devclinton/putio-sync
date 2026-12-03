@@ -850,6 +850,7 @@ mod tests {
                 windows: config.download.windows.clone(),
                 pause_free_space_bytes: config.download.pause_free_space_bytes(),
                 resume_free_space_bytes: config.download.resume_free_space_bytes(),
+                require_folder_marker: true,
             }
         );
         assert_eq!(

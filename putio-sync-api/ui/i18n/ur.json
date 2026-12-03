@@ -1497,6 +1497,7 @@
  "Server URL": "سرور URL",
  "Server test failed: {0}": "سرور ٹیسٹ ناکام: {0}",
  "Service URL": "سروس URL",
+ "Set by PUTIO_SYNC_USAGE_STATS": "Set by PUTIO_SYNC_USAGE_STATS",
  "Set by environment (PUTIO_SYNC_APP_ID), so it can't be changed here.": "ماحول سے مقرر (PUTIO_SYNC_APP_ID)، اس لیے یہاں تبدیل نہیں ہو سکتا۔",
  "Set by environment (PUTIO_SYNC_ARR_PASSWORD)": "ماحول سے مقرر (PUTIO_SYNC_ARR_PASSWORD)",
  "Set by environment (PUTIO_SYNC_{0}_API_KEY)": "ماحول سے مقرر (PUTIO_SYNC_{0}_API_KEY)",

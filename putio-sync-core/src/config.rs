@@ -1122,6 +1122,11 @@ pub struct DownloadConfig {
     /// MB; 0 means `pause_free_space_mb` plus 1024
     #[serde(default)]
     pub resume_free_space_mb: u64,
+    /// Only download while the download folder holds `.putio-sync-folder` (feature 073),
+    /// so an empty stand-in for a share that is not mounted is never used. Off: the folder
+    /// need only exist and be writable.
+    #[serde(default = "default_true")]
+    pub require_folder_marker: bool,
     /// Maximum number of retry attempts for failed downloads (default: 3)
     pub max_retries: u32,
     /// Initial retry delay in seconds (doubles with each retry)
@@ -1348,6 +1353,7 @@ impl Default for DownloadConfig {
             windows: Vec::new(),
             pause_free_space_mb: 0,
             resume_free_space_mb: 0,
+            require_folder_marker: true,
             max_retries: 3,              // 3 retries by default
             retry_initial_delay_secs: 1, // Start with 1 second delay
             delete_empty_folders: true,  // Delete empty folders by default
@@ -3216,6 +3222,14 @@ fn toml_error_summary(contents: &str, error: &toml::de::Error) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn an_old_config_requires_the_folder_marker() {
+        let config: Config = toml::from_str("[download]\nworkers = 2\n").unwrap();
+        assert!(config.download.require_folder_marker);
+        let config: Config = toml::from_str("[download]\nrequire_folder_marker = false\n").unwrap();
+        assert!(!config.download.require_folder_marker);
+    }
+
+    #[test]
     fn enums_accept_the_api_casing_too() {
         use super::{NotificationBackend, ProgressStyle, SortOrder};
         #[derive(serde::Deserialize)]
@@ -3476,6 +3490,7 @@ mod tests {
                 windows: Vec::new(),
                 pause_free_space_mb: 0,
                 resume_free_space_mb: 0,
+                require_folder_marker: true,
                 max_retries: 3,
                 retry_initial_delay_secs: 1,
                 delete_empty_folders: true,

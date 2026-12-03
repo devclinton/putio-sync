@@ -46,6 +46,14 @@ const FAILED = {
   integrity: "Failed: the file did not match its size or checksum. Retry it to download it again.",
 };
 
+// Why every download is held because of the download folder (feature 073), by `reason`
+const FOLDER_HOLD = {
+  missing: (path) => `Held: the download folder ${path} does not exist. Mount the share it lives on, or check the container's volume for this path.`,
+  marker: (path) => `Held: ${path} has no .putio-sync-folder file, so it may be an empty stand-in for a share that is not mounted. If it is the right folder, create that file in it.`,
+  unwritable: (path) => `Held: the download folder ${path} can't be written to. Check its permissions, or whether the disk is mounted read-only.`,
+  timeout: (path) => `Held: the download folder ${path} did not answer in time. The share is not responding; check the NAS or the network.`,
+};
+
 /**
  * The line for a `waiting` object: `{ text, tone, link, guide }`, or null for none or a
  * code this UI doesn't know. `tone` is "muted", "warn" or "error"; `link` is
@@ -75,6 +83,8 @@ export function waitingLine(w) {
       const [free, min] = space(w);
       return line(`Paused for disk space: ${free} free, under the ${min} pause level. Downloads resume at ${bytes(w.resume_bytes)} free.`, "warn");
     }
+    case "folder_hold":
+      return line(FOLDER_HOLD[w.reason] ? FOLDER_HOLD[w.reason](w.path || "") : "Held: the download folder is not available.", "warn", settingLink(w.setting) || settingLink("download.target_directory"), guide("troubleshooting"));
     case "disk_unreadable":
       return line("Waiting: the free space of the download folder can't be read, so nothing starts.", "warn", settingLink(w.setting), guide("troubleshooting"));
     case "file_too_big": {
