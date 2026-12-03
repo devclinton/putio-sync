@@ -32,10 +32,12 @@ starts a new probe at once.
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `reason` | `Option<FolderReason>` | `None` = available |
+| `reason` | `Option<FolderReason>` | `None` = available, or not yet probed |
 | `since` | `Option<DateTime<Utc>>` | When the current hold began |
-| `last_write_ok_at` | `Option<Instant>` | Write test reused for 60 s (R3) |
-| `probing` | `bool` | One probe at a time (R2) |
+| `probed` | `bool` | A probe has answered since start |
+
+The write test's last pass (reused for 60 s, R3) and the one-probe-at-a-time flag (R2)
+live in the probe task (`folder_guard::FolderGuard`), not in `Gates`.
 
 Transitions (each emits one event, one log line, and sets the gauge):
 
@@ -45,8 +47,10 @@ held(r1)  --probe fails(r2≠r1)--> held(r2, since unchanged)     log only, gaug
 held      --probe ok-----------> available                      emit DownloadFolderBack(held_secs)
 ```
 
-At start the state is `held(missing)` until the first probe answers. A queue never claims
-before the first probe.
+At start nothing is held, so the limiter's cached answer does not delay every start by a
+second. Instead the queue waits for the first probe before its first claim
+(`FolderGuard::ensure_probed` in `process_queue`): a queue never claims before the first
+probe.
 
 ## Marker file
 

@@ -60,6 +60,15 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   Real-Debrid says it has no storage quota and shows the torrents running and the premium
   days left. `files clean-empty` and folder paths stay Put.io's (retry on Real-Debrid came
   in step 9, above). A Put.io-only install sees the new option and nothing else changes.
+- Download folder guard (073): downloads wait when the download folder is missing, has no
+  `.putio-sync-folder` marker, can't be written to, or stops answering (a share that is not
+  mounted), and start again on their own within a few seconds once it is back. While they
+  wait, nothing is deleted from Put.io. The setup wizard writes the marker into the folder
+  you choose. An existing install marks its folder itself when it holds files putio-sync
+  downloaded; an empty folder waits until you create the marker file in it, or set
+  `download.require_folder_marker = false`, which needs no restart. The Queue and Active
+  pages say why downloads are held; hooks get `download_folder.unavailable` and
+  `download_folder.back`, and metrics `putio_sync_download_folder_held{reason}`.
 - Usage and error reports (072): the web UI asks once whether to help improve putio-sync.
   The setup wizard's Review step has a ticked box for it; on an existing install a card
   appears after sign-in with **Yes, help improve** and **No thanks**, and closing it without

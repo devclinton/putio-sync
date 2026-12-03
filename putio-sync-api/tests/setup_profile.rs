@@ -224,6 +224,10 @@ async fn finish_saves_the_plan_and_the_profile() {
     assert!(saved.watch.enabled);
     assert_eq!(saved.watch.paths, vec![watch.clone()]);
     assert!(watch.is_dir());
+    // Feature 073: the download folder is marked as the real one, a watch folder is not
+    let marker = putio_sync_core::download_folder::MARKER_FILE;
+    assert!(saved.download.target_directory.join(marker).is_file());
+    assert!(!watch.join(marker).exists());
     let key = watch.display().to_string();
     assert_eq!(saved.precheck.watch[&key].min_size_mb, Some(5));
     assert!(!saved.download.delete_after_download);

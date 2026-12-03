@@ -2,7 +2,9 @@
 
 use std::time::Duration;
 
-use crate::{global, DownloadRetryReason, ExistingOutcome, FailReason, Telemetry};
+use crate::{
+    global, DownloadRetryReason, ExistingOutcome, FailReason, FolderHeldReason, Telemetry,
+};
 
 /// Counts one active download for as long as it is held.
 #[must_use = "the download is only counted while the guard is held"]
@@ -32,6 +34,16 @@ impl Telemetry {
     /// Set whether a timed bandwidth pause or slow-down is in force.
     pub fn set_bandwidth_override(&self, active: bool) {
         self.bandwidth_override.set(i64::from(active));
+    }
+
+    /// Set which reason holds every download because of the download folder; `None`
+    /// when it is available (feature 073).
+    pub fn set_download_folder_held(&self, reason: Option<FolderHeldReason>) {
+        for r in FolderHeldReason::ALL {
+            self.download_folder_held
+                .with_label_values(&[r.as_str()])
+                .set(i64::from(Some(*r) == reason));
+        }
     }
 
     /// Add bytes written to disk.
@@ -132,4 +144,9 @@ pub fn bandwidth_limit(bytes_per_sec: Option<u64>) {
 /// Set the bandwidth override gauge on the global instance.
 pub fn bandwidth_override(active: bool) {
     global().set_bandwidth_override(active);
+}
+
+/// Set the download folder hold gauge on the global instance (feature 073).
+pub fn download_folder_held(reason: Option<FolderHeldReason>) {
+    global().set_download_folder_held(reason);
 }

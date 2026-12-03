@@ -72,6 +72,10 @@ pub enum EventType {
     LocalDiskLow,
     /// The download folder's disk is back above the doctor's line (feature 057)
     LocalDiskRecovered,
+    /// The download folder is missing or not the real one, so downloads are held (073)
+    DownloadFolderUnavailable,
+    /// The download folder is back and downloads go on (feature 073)
+    DownloadFolderBack,
     /// A Radarr or Sonarr server stopped answering (feature 057)
     ArrUnreachable,
     /// A Radarr or Sonarr server answers again (feature 057)
@@ -106,7 +110,7 @@ pub enum EventType {
 
 impl EventType {
     /// Every type, in documentation order.
-    pub const ALL: [EventType; 36] = [
+    pub const ALL: [EventType; 38] = [
         EventType::DownloadFinished,
         EventType::DownloadFailed,
         EventType::TransferAdded,
@@ -128,6 +132,8 @@ impl EventType {
         EventType::StorageRecovered,
         EventType::LocalDiskLow,
         EventType::LocalDiskRecovered,
+        EventType::DownloadFolderUnavailable,
+        EventType::DownloadFolderBack,
         EventType::ArrUnreachable,
         EventType::ArrRecovered,
         EventType::SyncStarted,
@@ -169,6 +175,8 @@ impl EventType {
             EventType::StorageRecovered => "storage.recovered",
             EventType::LocalDiskLow => "local_disk.low",
             EventType::LocalDiskRecovered => "local_disk.recovered",
+            EventType::DownloadFolderUnavailable => "download_folder.unavailable",
+            EventType::DownloadFolderBack => "download_folder.back",
             EventType::ArrUnreachable => "arr.unreachable",
             EventType::ArrRecovered => "arr.recovered",
             EventType::SyncStarted => "sync.started",
@@ -375,6 +383,12 @@ pub enum Payload {
     /// `local_disk.recovered`
     #[serde(rename = "local_disk.recovered")]
     LocalDiskRecovered(LocalDisk),
+    /// `download_folder.unavailable`
+    #[serde(rename = "download_folder.unavailable")]
+    DownloadFolderUnavailable(DownloadFolderUnavailable),
+    /// `download_folder.back`
+    #[serde(rename = "download_folder.back")]
+    DownloadFolderBack(DownloadFolderBack),
     /// `arr.unreachable`
     #[serde(rename = "arr.unreachable")]
     ArrUnreachable(ArrUnreachable),
@@ -447,6 +461,8 @@ impl Payload {
             Payload::StorageRecovered(_) => EventType::StorageRecovered,
             Payload::LocalDiskLow(_) => EventType::LocalDiskLow,
             Payload::LocalDiskRecovered(_) => EventType::LocalDiskRecovered,
+            Payload::DownloadFolderUnavailable(_) => EventType::DownloadFolderUnavailable,
+            Payload::DownloadFolderBack(_) => EventType::DownloadFolderBack,
             Payload::ArrUnreachable(_) => EventType::ArrUnreachable,
             Payload::ArrRecovered(_) => EventType::ArrRecovered,
             Payload::SyncStarted(_) => EventType::SyncStarted,
@@ -779,6 +795,24 @@ pub struct LocalDisk {
     pub free_percent: f64,
     /// The doctor check's summary
     pub summary: String,
+}
+
+/// `download_folder.unavailable` (feature 073)
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DownloadFolderUnavailable {
+    /// The download folder
+    pub path: String,
+    /// `missing`, `marker`, `unwritable` or `timeout`
+    pub reason: crate::download_folder::FolderReason,
+}
+
+/// `download_folder.back` (feature 073)
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DownloadFolderBack {
+    /// The download folder
+    pub path: String,
+    /// How long downloads were held, in seconds
+    pub held_secs: u64,
 }
 
 /// `arr.unreachable` (feature 057)
@@ -1177,6 +1211,14 @@ pub fn samples() -> Vec<Payload> {
             free_bytes: 1280251849605,
             free_percent: 32.0,
             summary: "1.2 TB free of 3.6 TB (32%).".to_string(),
+        }),
+        Payload::DownloadFolderUnavailable(DownloadFolderUnavailable {
+            path: "/downloads".to_string(),
+            reason: crate::download_folder::FolderReason::Missing,
+        }),
+        Payload::DownloadFolderBack(DownloadFolderBack {
+            path: "/downloads".to_string(),
+            held_secs: 312,
         }),
         Payload::ArrUnreachable(ArrUnreachable {
             kind: "sonarr".to_string(),

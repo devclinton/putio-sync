@@ -72,6 +72,7 @@ const BASIC_FAMILIES: &[&str] = &[
     "putio_sync_nas_downloads_paused",
     "putio_sync_download_bandwidth_limit_bytes_per_second",
     "putio_sync_download_bandwidth_override",
+    "putio_sync_download_folder_held",
     "putio_sync_arr_rpc_requests_total",
     "putio_sync_arr_items",
     "putio_sync_arr_blocklist_total",
@@ -309,6 +310,7 @@ fn closed_set(label: &str) -> Vec<&'static str> {
             v.extend(strs(FailReason::ALL, FailReason::as_str));
             v.extend(strs(SyncFailReason::ALL, SyncFailReason::as_str));
             v.extend(strs(DownloadRetryReason::ALL, DownloadRetryReason::as_str));
+            v.extend(strs(FolderHeldReason::ALL, FolderHeldReason::as_str));
             v.extend(putio_sync_telemetry::logs::DROP_REASONS);
             v
         }
@@ -687,6 +689,23 @@ fn bandwidth_metrics() {
     );
     t.set_bandwidth_limit(None);
     assert_eq!(t.sample(limit, &[]), Some(f64::INFINITY));
+}
+
+/// Feature 073: one series per reason from the start, 1 only for the reason in force
+#[test]
+fn download_folder_held_metric() {
+    let t = Telemetry::new();
+    let held = "putio_sync_download_folder_held";
+    for r in ["missing", "marker", "unwritable", "timeout"] {
+        assert_eq!(t.sample(held, &[("reason", r)]), Some(0.0), "{r}");
+    }
+    t.set_download_folder_held(Some(FolderHeldReason::Marker));
+    assert_eq!(t.sample(held, &[("reason", "marker")]), Some(1.0));
+    t.set_download_folder_held(Some(FolderHeldReason::Missing));
+    assert_eq!(t.sample(held, &[("reason", "missing")]), Some(1.0));
+    assert_eq!(t.sample(held, &[("reason", "marker")]), Some(0.0));
+    t.set_download_folder_held(None);
+    assert_eq!(t.sample(held, &[("reason", "missing")]), Some(0.0));
 }
 
 /// Feature 010: doctor series appear after the first run and hold the last result
