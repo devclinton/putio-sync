@@ -236,26 +236,28 @@ timed out), and resume within the check interval with no restart.
 `download_folder.state == "held"`; the Doctor check is a Problem; `putio-sync status`
 prints the line.
 
-- [ ] T034 Create branch `feat/073-download-folder-guard-3` stacked on PR 2.
-- [ ] T035 [US2] Test first, in `putio-sync-api/tests/` (a new `download_folder.rs`): the
+- [X] T034 Create branch `feat/073-download-folder-guard-3` stacked on PR 2.
+- [X] T035 [US2] Test first, in `putio-sync-api/tests/` (a new `download_folder.rs`): the
   `GET /api/system/status` `download_folder` object exactly as in contracts/interfaces.md,
   with `state` `"available" | "held"`, and `reason` and `since` present only when held.
-- [ ] T036 [US2] In `putio-sync-api/src/routes/system/status.rs`, add `download_folder`
+- [X] T036 [US2] In `putio-sync-api/src/routes/system/status.rs`, add `download_folder`
   from `DownloadManager`. Expose `folder_status()` in `putio-sync-download/src/manager.rs`,
   reading `gates.folder()` and `config.target_directory`.
-- [ ] T037 [US2] In `putio-sync-api/ui/pages/status.js` `headline()`, when
+- [X] T037 [US2] In `putio-sync-api/ui/pages/status.js` `headline()`, when
   `s.download_folder.state === "held"`, show tone `bad`, the text "Downloads held: the
   download folder is not available", the reason's fix (data-model.md table) and links to
   Doctor and **Check now**. It ranks below "Database unavailable" and above the rest
   (R10). Add a Node test `putio-sync-api/tests/ui/status_headline.test.mjs` covering the
-  ranking.
-- [ ] T038 [P] [US2] In `putio-sync-doctor/src/checks/local.rs` `download_dir`, add the
+  ranking. (Done in `putio-sync-api/tests/ui/download_folder.test.mjs`, next to the pure
+  `ui/download_folder.js` that ranks it; `folder_status()` became `download_folder()` and
+  `download_folder_path()`.)
+- [X] T038 [P] [US2] In `putio-sync-doctor/src/checks/local.rs` `download_dir`, add the
   marker rule when `require_folder_marker` is on: a Problem "<path> has no
   .putio-sync-folder marker", with a fix that names the unmounted-share cause and
   `putio-sync folder confirm`. Extend the missing-folder fix text: "Mount the share or
   check the container's volume; putio-sync does not create it." Tests in the same file
   next to `download_dir_missing_is_a_problem` (line ~421).
-- [ ] T039 [P] [US2] In `putio-sync-cli/src/commands/status.rs`, add a "Download folder"
+- [X] T039 [P] [US2] In `putio-sync-cli/src/commands/status.rs`, add a "Download folder"
   line (`available`, or `held: <reason>` with the fix), and add `download_folder` to the
   JSON output (line ~65). All text goes through `t!`.
 
@@ -263,10 +265,10 @@ prints the line.
 
 ## Phase 6: User Story 3, Check now (P3), PR 3
 
-- [ ] T040 [US3] Test first, in `putio-sync-api/tests/download_folder.rs`:
+- [X] T040 [US3] Test first, in `putio-sync-api/tests/download_folder.rs`:
   `POST /api/system/download-folder/check` answers 200 with the new state, and the hold
   ends at once after the folder is fixed. It needs sign-in.
-- [ ] T041 [US3] Implement the route in a new `putio-sync-api/src/routes/system/download_folder.rs`,
+- [X] T041 [US3] Implement the route in a new `putio-sync-api/src/routes/system/download_folder.rs`,
   registered in `putio-sync-api/src/routes/system/mod.rs`. It calls
   `DownloadManager::recheck_folder()`, which notifies the probe task and awaits one
   probe. Wire the **Check now** link from T037 to it, and add a button in the Doctor page's
@@ -287,31 +289,31 @@ prints the line.
   it where the wizard saves the folder: `check_folder` with `create` (line ~231),
   `putio-sync-cli/src/commands/setup.rs`, and `putio-sync-api/src/routes/setup.rs`. Use
   the same function in T025's adoption (replace any local writer).
-- [ ] T044 [US4] Test first, then implement `POST /api/system/download-folder/confirm` in
+- [X] T044 [US4] Test first, then implement `POST /api/system/download-folder/confirm` in
   `putio-sync-api/src/routes/system/download_folder.rs`. Answers: `200`; `404
   {"error":"folder_missing"}`; `409 {"error":"not_writable"}`; `400` for a non-absolute
   `path`. CSRF and sign-in follow other settings writes. It rechecks after writing.
-- [ ] T045 [P] [US4] Add the CLI command `putio-sync folder confirm [PATH]` in a new
+- [X] T045 [P] [US4] Add the CLI command `putio-sync folder confirm [PATH]` in a new
   `putio-sync-cli/src/commands/folder.rs`, registered in `putio-sync-cli/src/cli.rs` and
   `commands/mod.rs`. It exits 1 with a message when the folder is missing or not writable,
   and never creates it. Add a test with a tempdir.
-- [ ] T046 [US4] In the Settings download-folder field (`putio-sync-api/ui/settings/`, in
+- [X] T046 [US4] In the Settings download-folder field (`putio-sync-api/ui/settings/`, in
   the file that saves `download.target_directory`): on save, when the new folder has no
   marker, ask "Use <path> as the download folder? putio-sync will put a small
   .putio-sync-folder file there." Yes calls confirm with `{path}` and then saves; No leaves
   the setting unchanged. Add the `download.require_folder_marker` switch to the settings
   catalog, and update `putio-sync-api/tests/ui/settings_catalog.test.mjs`.
-- [ ] T047 [US4] In the mock UI (`putio-sync-api/examples/mock_ui.rs`), seed a held state
+- [X] T047 [US4] In the mock UI (`putio-sync-api/examples/mock_ui.rs`), seed a held state
   so the Status, Queue and Doctor views can be checked in the browser pane.
 
 ---
 
 ## Phase 8: Polish and cross-cutting (PR 3)
 
-- [ ] T048 [P] i18n: add every new UI string to `putio-sync-api/ui/i18n/en.json`, and fill
+- [X] T048 [P] i18n: add every new UI string to `putio-sync-api/ui/i18n/en.json`, and fill
   the other 34 locale files through the `atranslate` skill. Add the CLI and Doctor `t!` and
   `msg!` strings to their catalogs (FR-014).
-- [ ] T049 [P] Docs:
+- [X] T049 [P] Docs:
   - a "Download folder guard" section in `site/book/src/configuration.md` covering what it
     protects against, the marker, how to move a download folder, and that watch folders
     are not covered;
@@ -319,13 +321,13 @@ prints the line.
   - the Status line in `site/book/src/web-ui.md`;
   - a README note;
   - a 073 entry in `ROADMAP.md`.
-- [ ] T050 CHANGELOG.md, under Unreleased `### Added`: "Status, Doctor and `putio-sync
+- [X] T050 CHANGELOG.md, under Unreleased `### Added`: "Status, Doctor and `putio-sync
   status` say when downloads are held because of the download folder, with **Check now**
   and **Use this folder**, and `putio-sync folder confirm`."
-- [ ] T051 Check by hand in the browser pane, with the mock UI (quickstart.md "By hand"):
+- [X] T051 Check by hand in the browser pane, with the mock UI (quickstart.md "By hand"):
   the headline, the Queue reason, Doctor, Check now, and Settings confirm, in light and dark
   themes and at mobile width.
-- [ ] T052 Run fmt, clippy `-D warnings` and `make ci`, commit PR 3, and run `cargo clean`.
+- [X] T052 Run fmt, clippy `-D warnings` and `make ci`, commit PR 3, and run `cargo clean`.
   Run `/speckit-converge` against this tasks.md before proposing PRs.
 
 ---

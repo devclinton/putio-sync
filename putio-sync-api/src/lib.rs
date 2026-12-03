@@ -536,6 +536,10 @@ pub fn router(state: AppState) -> Router {
         .nest("/logs", routes::system::logs::router())
         .nest("/media-server", routes::system::media_server::router())
         .nest("/organise", routes::system::organise::router())
+        .nest(
+            "/download-folder",
+            routes::system::download_folder::router(),
+        )
         .route(
             "/listen",
             axum::routing::get(routes::system::network::get_listen),

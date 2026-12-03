@@ -12,6 +12,7 @@ pub mod daemon;
 pub mod delete;
 pub mod doctor;
 pub mod download;
+pub mod folder;
 pub mod free_space;
 pub mod history;
 pub mod languages;

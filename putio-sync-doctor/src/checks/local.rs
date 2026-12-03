@@ -22,7 +22,20 @@ pub(crate) async fn download_dir(ctx: &Ctx) -> Finding {
     let shown = dir.display().to_string();
     if !dir.is_dir() {
         return Finding::new(Status::Problem, msg!("{0} does not exist.", shown)).suggest(msg!(
-            "Create the folder or fix `download.target_directory` in the config."
+            "Mount the share or check the container's volume; putio-sync does not create it. If the path is wrong, fix `download.target_directory` in the config."
+        ));
+    }
+    if ctx.config.download.require_folder_marker
+        && !dir
+            .join(putio_sync_core::download_folder::MARKER_FILE)
+            .is_file()
+    {
+        return Finding::new(
+            Status::Problem,
+            msg!("{0} has no .putio-sync-folder marker, so downloads are held.", shown),
+        )
+        .suggest(msg!(
+            "An empty folder where a share should be means the share is not mounted: mount it. If this is the right folder, run `putio-sync folder confirm` or use Use this folder on the Status page."
         ));
     }
     let probe = dir.join(format!(".putio-sync-doctor-{}", std::process::id()));
@@ -425,6 +438,37 @@ mod tests {
         c.config.download.target_directory = dir.path().join("nope");
         assert_eq!(download_dir(&c).await.status, Status::Problem);
         assert_eq!(disk_space(&c).await.status, Status::Skipped);
+    }
+
+    #[tokio::test]
+    async fn a_missing_download_dir_is_not_to_be_created() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut c = ctx("http://127.0.0.1:9", dir.path(), None);
+        c.config.download.target_directory = dir.path().join("nope");
+        let f = download_dir(&c).await;
+        let fix = f.suggestion.unwrap();
+        assert!(fix.contains("Mount the share"), "{fix}");
+        assert!(fix.contains("does not create it"), "{fix}");
+        assert!(!dir.path().join("nope").exists());
+    }
+
+    #[tokio::test]
+    async fn an_unmarked_download_dir_is_a_problem_while_the_marker_rule_is_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut c = ctx("http://127.0.0.1:9", dir.path(), None);
+        let target = c.config.download.target_directory.clone();
+        std::fs::remove_file(target.join(putio_sync_core::download_folder::MARKER_FILE)).unwrap();
+
+        let f = download_dir(&c).await;
+        assert_eq!(f.status, Status::Problem);
+        assert!(f.summary.contains(".putio-sync-folder"), "{}", f.summary);
+        let fix = f.suggestion.unwrap();
+        assert!(fix.contains("putio-sync folder confirm"), "{fix}");
+        assert!(fix.contains("not mounted"), "{fix}");
+
+        // The rule off: an existing, writable folder is enough
+        c.config.download.require_folder_marker = false;
+        assert_eq!(download_dir(&c).await.status, Status::Ok);
     }
 
     #[tokio::test]

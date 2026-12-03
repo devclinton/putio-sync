@@ -19,10 +19,14 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   mounted), and start again on their own within a few seconds once it is back. While they
   wait, nothing is deleted from Put.io. The setup wizard writes the marker into the folder
   you choose. An existing install marks its folder itself when it holds files putio-sync
-  downloaded; an empty folder waits until you create the marker file in it, or set
-  `download.require_folder_marker = false`, which needs no restart. The Queue and Active
-  pages say why downloads are held; hooks get `download_folder.unavailable` and
-  `download_folder.back`, and metrics `putio_sync_download_folder_held{reason}`.
+  downloaded; an empty folder waits until you confirm it with **Use this folder** on the
+  Status page or `putio-sync folder confirm`, or turn off **Require folder marker**
+  (`download.require_folder_marker`), which needs no restart. The Status page headline, the
+  Queue and Active pages, `putio-sync status` and the Doctor's Download folder check say why
+  downloads are held and how to fix it, with **Check now** to look again at once. Saving a
+  new download folder in Settings asks first and marks it. Hooks get
+  `download_folder.unavailable` and `download_folder.back`, and metrics
+  `putio_sync_download_folder_held{reason}`.
 - Usage and error reports (072): the web UI asks once whether to help improve putio-sync.
   The setup wizard's Review step has a ticked box for it; on an existing install a card
   appears after sign-in with **Yes, help improve** and **No thanks**, and closing it without

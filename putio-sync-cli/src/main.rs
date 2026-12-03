@@ -502,6 +502,9 @@ async fn run() {
             commands::execute_status(args.config, detailed, json).await
         }
         Commands::Health {} => commands::execute_health(args.config).await,
+        Commands::Folder(cli::FolderCommands::Confirm { path }) => {
+            commands::folder::execute_confirm(path, args.config).await
+        }
         Commands::Debug {} => commands::execute_debug(args.config).await,
         #[cfg(feature = "server")]
         Commands::Setup {

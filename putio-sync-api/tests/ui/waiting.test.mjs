@@ -48,6 +48,9 @@ test("a held download folder says why, names the folder and links to it", () => 
     assert.match(line.text, /^Held: .*\/downloads/, reason);
     assert.ok(line.link, reason);
   }
+  const marker = waitingLine({ code: "folder_hold", reason: "marker", path: "/downloads", setting: "download.require_folder_marker" });
+  assert.equal(marker.link.label, "Require folder marker");
+  assert.match(marker.text, /Use this folder on the Status page/);
   assert.equal(waitingLine({ code: "folder_hold", reason: "from_a_newer_daemon" }).text, "Held: the download folder is not available.");
 });
 

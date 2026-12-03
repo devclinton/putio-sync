@@ -159,6 +159,10 @@ const AFFECTS: &[(&str, &[(&str, &str)])] = &[
                 "Checks each download against Put.io's CRC32 or size before it is finished",
             ),
             (
+                "require_folder_marker",
+                "Holds downloads until the download folder has its .putio-sync-folder file, so an unmounted share is never filled",
+            ),
+            (
                 "verify_max_redownloads",
                 "How often a file that does not match is downloaded again before it fails",
             ),
