@@ -59,7 +59,7 @@ export const advancedCards = (ctx) => [groupCard(LOGGING, ctx), usageStatsCard(c
 
 /** Loaded on demand: it is a few hundred bytes only when this section is opened */
 function usageStatsCard(ctx) {
-  const card = h("section", { class: "card", id: "card-usage-stats" }, h("h2", { text: "Usage stats" }));
+  const card = h("section", { class: "card", id: "card-usage-stats" }, h("h2", { text: "Usage and error reports" }));
   import("../usage_stats.js").then((m) => m.fillUsageStats(card, ctx.alive), () => {});
   return card;
 }

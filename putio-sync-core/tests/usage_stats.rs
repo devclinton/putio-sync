@@ -5,7 +5,9 @@ use putio_sync_core::config::{ArrKind, ArrServer, AuthConfig, Config};
 use putio_sync_core::hooks::{HookConfig, HookStage};
 use putio_sync_core::net_guard::Reach;
 use putio_sync_core::plugins::PluginSettings;
-use putio_sync_core::usage_stats::{self as stats, Inputs, Schedule, SendError};
+use putio_sync_core::usage_stats::{
+    self as stats, Answer, Inputs, Schedule, SendError, UsageStatsConfig,
+};
 use std::time::Duration;
 
 fn hook(name: &str, stage: Option<HookStage>) -> HookConfig {
@@ -57,8 +59,8 @@ fn sensitive() -> Config {
         plugin("ntfy", true),
         plugin("plex", false),
     ];
-    c.usage_stats.enabled = true;
-    c.usage_stats.endpoint = "https://stats.example/ingest".into();
+    c.usage_stats.enabled = Some(true);
+    c.usage_stats.endpoint = Some("https://stats.example/ingest".into());
     c
 }
 
@@ -68,6 +70,7 @@ fn inputs() -> Inputs {
         downloads_7d: 30,
         library_bytes: 2_000_000_000_000,
         crash_reports: true,
+        ui: Default::default(),
     }
 }
 
@@ -96,7 +99,7 @@ fn the_payload_has_flags_and_buckets_and_nothing_personal() {
     }
 
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(v["schema"], 1);
+    assert_eq!(v["schema"], 2);
     assert_eq!(v["install_id"], id);
     assert_eq!(v["build"], "snap");
     assert!(
@@ -132,6 +135,7 @@ fn the_payload_has_flags_and_buckets_and_nothing_personal() {
             "os",
             "schema",
             "sizes",
+            "ui",
             "version"
         ]
     );
@@ -146,8 +150,8 @@ fn at(h: i64) -> DateTime<Utc> {
 
 fn config_for(endpoint: &str, enabled: bool) -> Config {
     let mut c = sensitive();
-    c.usage_stats.enabled = enabled;
-    c.usage_stats.endpoint = endpoint.into();
+    c.usage_stats.enabled = Some(enabled);
+    c.usage_stats.endpoint = Some(endpoint.into());
     c
 }
 
@@ -194,7 +198,7 @@ async fn a_send_posts_the_payload_once_and_records_the_time() {
             concat!("putio-sync/", env!("CARGO_PKG_VERSION")),
         )
         .match_body(mockito::Matcher::PartialJson(serde_json::json!({
-            "schema": 1,
+            "schema": 2,
             "build": "snap",
         })))
         .with_status(204)
@@ -300,13 +304,196 @@ fn the_config_round_trips_and_defaults_stay_out_of_a_saved_file() {
         .unwrap()
         .contains("usage_stats"));
     let mut c = Config::default();
-    c.usage_stats.enabled = true;
-    c.usage_stats.endpoint = "https://stats.example/ingest".into();
+    c.usage_stats.enabled = Some(true);
+    c.usage_stats.endpoint = Some("https://stats.example/ingest".into());
     c.save(&path).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("[usage_stats]"), "{text}");
     let back: Config = toml::from_str(&text).unwrap();
     assert_eq!(back.usage_stats, c.usage_stats);
-    c.usage_stats.endpoint = "ftp://x".into();
+    c.usage_stats.endpoint = Some("ftp://x".into());
     assert!(c.validate().is_err());
+}
+
+fn parse(text: &str) -> Config {
+    toml::from_str(text).unwrap()
+}
+
+#[test]
+fn no_key_is_unanswered() {
+    let c = UsageStatsConfig::default();
+    assert_eq!(stats::answer(&c), Answer::Unanswered);
+    assert!(!stats::recording(&c));
+}
+
+#[test]
+fn answered_no_survives_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let mut c = Config::default();
+    c.usage_stats.enabled = Some(false);
+    c.save(&path).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("[usage_stats]"), "{text}");
+    assert!(text.contains("enabled = false"), "{text}");
+    assert_eq!(stats::answer(&parse(&text).usage_stats), Answer::No);
+}
+
+#[test]
+fn upgrade_from_058_on_keeps_endpoint() {
+    let c = parse("[usage_stats]\nenabled = true\nendpoint = \"https://stats.example/\"\n");
+    assert_eq!(stats::answer(&c.usage_stats), Answer::Yes);
+    assert_eq!(stats::endpoint(&c.usage_stats), "https://stats.example/");
+}
+
+#[test]
+fn empty_endpoint_records_but_does_not_send() {
+    let c = UsageStatsConfig {
+        enabled: Some(true),
+        endpoint: Some(String::new()),
+    };
+    assert!(stats::recording(&c));
+    assert!(!stats::sending(&c));
+}
+
+#[test]
+fn answer_serializes_lowercase() {
+    let json = |a: Answer| serde_json::to_string(&a).unwrap();
+    assert_eq!(json(Answer::Unanswered), "\"unanswered\"");
+    assert_eq!(json(Answer::Yes), "\"yes\"");
+    assert_eq!(json(Answer::No), "\"no\"");
+}
+
+fn ek(kind: &str, line: u32) -> stats::ErrorKey {
+    stats::ErrorKey {
+        kind: kind.into(),
+        name: "TypeError".into(),
+        file: "pages/status.js".into(),
+        line,
+    }
+}
+
+#[test]
+fn payload_v2_has_every_listed_name() {
+    use putio_sync_core::ui_events::{FEATURES, PAGES, SECTIONS};
+    let p = stats::payload(&Config::default(), &Inputs::default(), "id");
+    assert_eq!(p.ui.pages.len(), PAGES.len());
+    assert_eq!(p.ui.sections.len(), SECTIONS.len());
+    assert_eq!(p.ui.features.len(), FEATURES.len());
+    for m in [&p.ui.pages, &p.ui.sections, &p.ui.features] {
+        assert!(m.values().all(|v| v == "0"));
+    }
+    assert!(p.ui.errors.is_empty());
+}
+
+#[test]
+fn payload_usage_is_bucketed_and_unknown_names_dropped() {
+    let mut i = Inputs::default();
+    i.ui.usage = vec![
+        ("page".into(), "settings".into(), 3),
+        ("page".into(), "status".into(), 9),
+        ("page".into(), "not-a-page".into(), 4),
+        ("feature".into(), "tour_start".into(), 1),
+    ];
+    let p = stats::payload(&Config::default(), &i, "id");
+    assert_eq!(p.ui.pages["settings"], "1-5");
+    assert_eq!(p.ui.pages["status"], "6+");
+    assert!(!p.ui.pages.contains_key("not-a-page"));
+    assert_eq!(p.ui.features["tour_start"], "1-5");
+}
+
+#[test]
+fn payload_errors_capped_and_bucketed() {
+    let mut i = Inputs::default();
+    i.ui.errors = (0..25).map(|n| (ek("uncaught", n), 1)).collect();
+    i.ui.errors.push((ek("load", 99), 11));
+    let p = stats::payload(&Config::default(), &i, "id");
+    assert_eq!(p.ui.errors.len(), 20);
+    assert_eq!(p.ui.errors[0].count, "11+");
+    assert_eq!(p.ui.errors[0].kind, "load");
+    assert_eq!(p.ui.errors[1].count, "1");
+    // Ties sort by kind, file, line
+    assert_eq!(p.ui.errors[1].line, 0);
+    assert_eq!(p.ui.errors[2].line, 1);
+}
+
+fn row(kind: &str, name: &str, file: &str, line: u32, version: &str, count: u64) -> stats::UiRow {
+    stats::UiRow {
+        kind: kind.into(),
+        name: name.into(),
+        file: file.into(),
+        line,
+        version: version.into(),
+        count,
+    }
+}
+
+#[test]
+fn payload_has_no_message() {
+    // Rows go through the same mapping the API and CLI use. Free text in any field that
+    // could carry it (name, file, kind, or a usage name) must not reach the payload.
+    let secret = "SECRETMARK";
+    let rows = vec![
+        row(
+            "uncaught",
+            &format!("TypeError: {secret} at /home/bob"),
+            "pages/status.js",
+            7,
+            "1.0.0",
+            3,
+        ),
+        row(
+            "load",
+            "SyntaxError",
+            &format!("{secret}/../x.js"),
+            8,
+            "1.0.0",
+            2,
+        ),
+        row("api", &format!("{secret}-route"), "api.js", 500, "1.0.0", 1),
+        row(secret, "TypeError", "api.js", 1, "1.0.0", 1),
+        row("page", secret, "", 0, "1.0.0", 4),
+        row("uncaught", "Error", "app.js", 1, "0.0.1", 9),
+    ];
+    let counts = stats::UiCounts::from_rows(rows, "1.0.0");
+    // Old-version row dropped, unknown kind dropped, names and files fall back to `other`
+    assert_eq!(counts.errors.len(), 3);
+    assert!(counts
+        .errors
+        .iter()
+        .all(|(k, _)| k.name == "other" || k.name == "SyntaxError"));
+    let i = Inputs {
+        ui: counts,
+        ..Default::default()
+    };
+    let json = serde_json::to_string(&stats::payload(&Config::default(), &i, "id")).unwrap();
+    assert!(!json.contains(secret), "{json}");
+    assert!(!json.contains("/home"), "{json}");
+    assert!(json.contains("\"file\":\"pages/status.js\""));
+    assert!(json.contains("\"count\":\"2-10\""));
+    assert!(!json.contains("0.0.1"));
+}
+
+#[test]
+fn shipped_files_are_one_directory_deep_at_most() {
+    let f = |file: &str| {
+        stats::UiCounts::from_rows(vec![row("load", "Error", file, 1, "v", 1)], "v").errors[0]
+            .0
+            .file
+            .clone()
+    };
+    assert_eq!(f("pages/status.js"), "pages/status.js");
+    assert_eq!(f("api.js"), "api.js");
+    assert_eq!(f("a/b/c.js"), "other");
+    assert_eq!(f("../x.js"), "other");
+    assert_eq!(f("Status.js"), "other");
+    assert_eq!(f(""), "other");
+}
+
+#[test]
+fn window_start_is_six_days_back_utc() {
+    let now = DateTime::parse_from_rfc3339("2026-12-07T01:00:00Z")
+        .unwrap()
+        .with_timezone(&Utc);
+    assert_eq!(stats::ui_window_start(now), "2026-12-01");
 }

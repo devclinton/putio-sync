@@ -194,7 +194,9 @@ async function onClear() {
     text: n === 1 ? "Remove 1 completed item from the queue?" : `Remove ${n} completed items from the queue?`,
     verb: "Remove",
   });
-  if (ok) await act(els && els.clear, "clear completed items", () => post("/local/queue/clear"));
+  if (!ok) return;
+  globalThis.putioReport?.({ type: "feature", name: "clear_completed" });
+  await act(els && els.clear, "clear completed items", () => post("/local/queue/clear"));
 }
 
 /** Apply `path(item)` to every failed item, one request each; says how many went through */
@@ -287,6 +289,7 @@ async function onCancel(button, d) {
 }
 
 async function onSync() {
+  globalThis.putioReport?.({ type: "feature", name: "manual_sync" });
   els.syncBtn.disabled = true;
   try {
     const sync = await syncNow();

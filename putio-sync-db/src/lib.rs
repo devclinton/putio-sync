@@ -50,6 +50,7 @@ pub mod stats;
 pub mod storage;
 pub mod stream_files;
 pub mod torrents;
+pub mod ui_usage;
 pub mod updates;
 pub mod verify;
 pub mod whats_new;
@@ -75,6 +76,7 @@ pub use stats::{ExtensionStats, StatsRepository};
 pub use storage::{NewRunFile, StorageRepository, StorageRun, StorageRunFile, UsageSample};
 pub use stream_files::{StreamFile, StreamFilesRepository};
 pub use torrents::ProcessedTorrentsRepository;
+pub use ui_usage::{UiUsageRepository, UsageKey};
 pub use updates::{UpdateState, UpdatesRepository};
 pub use verify::{NewProblem, RunCounts, VerifyProblem, VerifyRepository, VerifyRun};
 pub use whats_new::WhatsNewRepository;
@@ -318,6 +320,11 @@ impl Database {
     /// Get the What's new seen-entries repository (feature 017)
     pub fn whats_new(&self) -> WhatsNewRepository<'_> {
         WhatsNewRepository::new(&self.pool)
+    }
+
+    /// Get the daily UI usage and error counts repository (feature 072)
+    pub fn ui_usage(&self) -> UiUsageRepository<'_> {
+        UiUsageRepository::new(&self.pool)
     }
 
     /// Get the verify runs and problems repository (feature 034)
@@ -626,6 +633,11 @@ impl Database {
             (
                 schema::CREATE_UPDATE_STATE_TABLE,
                 "Failed to create update_state table",
+            ),
+            // UI usage and error counts (feature 072)
+            (
+                schema::CREATE_UI_USAGE_TABLE,
+                "Failed to create ui_usage table",
             ),
         ] {
             sqlx::query(sql)

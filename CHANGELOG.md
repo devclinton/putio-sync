@@ -14,6 +14,22 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Added
 
+- Usage and error reports (072): the web UI asks once whether to help improve putio-sync.
+  The setup wizard's Review step has a ticked box for it; on an existing install a card
+  appears after sign-in with **Yes, help improve** and **No thanks**, and closing it without
+  choosing saves nothing. Until you say yes, nothing is recorded or sent; yes records which
+  pages and features are used, and UI errors, on your server, and sends a small anonymous
+  summary once a day. **See exactly what is sent** shows the JSON. No saves nothing and
+  deletes the counts, however you turn it off (Settings, `putio-sync usage-stats disable`,
+  the config file or `PUTIO_SYNC_USAGE_STATS=0`; a running server clears them within a minute). **Settings › Advanced › Usage and error reports** changes it later.
+- With `PUTIO_SYNC_USAGE_STATS` set, the usage checkbox in Settings and in setup is greyed out
+  and says "Set by PUTIO_SYNC_USAGE_STATS", since a saved answer would change nothing.
+- `config.example.toml` no longer answers the usage question for you: `[usage_stats] enabled`
+  is commented out, so a config copied from it is asked once like any new install. The
+  comments explain not set, `true` and `false`, and that `endpoint = ""` keeps counts local.
+- The daily usage summary (schema 2) adds which pages, settings and features were used in
+  the last 7 days and UI error signatures, as rough buckets. Never messages, addresses or
+  paths.
 - Release search (068): a search box that finds releases through your own Prowlarr or
   Jackett (the Torznab API) and adds a result in one click. Set the feed address and API
   key under **Settings › Integrations › Release search** or `[search]` in the config
@@ -38,6 +54,8 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Changed
 
+- Usage stats now tell "not asked yet" apart from "no"; `PUTIO_SYNC_USAGE_STATS=0|1` answers for
+  headless installs.
 - A download link that the download server says is gone (`410` or `404`) is asked for
   again once in the same attempt, for a provider whose links expire (069, step 6).
   Put.io's links last, so nothing changes for Put.io.

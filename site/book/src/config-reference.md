@@ -585,8 +585,8 @@ Anonymous usage stats, off by default (feature 058)
 
 | Key | Type | Default | Environment | Applies | Description |
 |-----|------|---------|-------------|---------|-------------|
-| `enabled` | true or false | `false` |  | live | Send the payload once a day (also needs an `endpoint`) |
-| `endpoint` | string | `""` |  | live | Where to POST it: an http(s) URL; empty means no receiver |
+| `enabled` | true or false | unset | `PUTIO_SYNC_USAGE_STATS` (`1` or `0`; wins over the file) | live | The answer: absent means not asked yet, `false` means asked and declined |
+| `endpoint` | string | unset |  | live | Where to POST: an http(s) URL; absent means the project's receiver, empty means no receiver |
 
 ## `[profile]`
 

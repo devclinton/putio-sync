@@ -75,6 +75,11 @@ const ENV: &[(&str, &str, &str)] = &[
         "",
     ),
     ("ui.language", "PUTIO_SYNC_LANG", "for one process"),
+    (
+        "usage_stats.enabled",
+        "PUTIO_SYNC_USAGE_STATS",
+        "`1` or `0`; wins over the file",
+    ),
 ];
 
 /// Variables that are read but set no key of `config.toml`: `(variable, what it does)`

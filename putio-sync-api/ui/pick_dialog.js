@@ -146,6 +146,7 @@ function show(name, body, buttons) {
  * the choice for `POST /putio/transfers`, or null when cancelled.
  */
 export async function pickFromList({ name, files }) {
+  globalThis.putioReport?.({ type: "feature", name: "pick_files" });
   const p = picker(files, { fresh: true, later: true });
   const answer = await show(name, p.el, [
     ["Cancel", "cancel"],
@@ -166,6 +167,7 @@ export async function chooseFiles({ id, name, onDone = () => {} }) {
     if (e.status !== 401 && e.status !== 429) toastError(e);
     return;
   }
+  globalThis.putioReport?.({ type: "feature", name: "pick_files" });
   const title = data.name || name || "";
   const chosen = data.choice || null;
   const forget = chosen ? [["Let the rules decide", "forget"]] : [];

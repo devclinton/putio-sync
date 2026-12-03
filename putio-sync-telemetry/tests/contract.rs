@@ -96,6 +96,10 @@ const BASIC_FAMILIES: &[&str] = &[
     "putio_sync_plugin_events_dropped_total",
     "putio_sync_plugin_counter_total",
     "putio_sync_log_lines_dropped_total",
+    "putio_sync_ui_page_views_total",
+    "putio_sync_ui_settings_saved_total",
+    "putio_sync_ui_features_used_total",
+    "putio_sync_ui_errors_total",
     "putio_sync_db_errors_total",
     "putio_sync_disk_free_bytes",
     "putio_sync_disk_total_bytes",
@@ -257,6 +261,10 @@ fn record_everything(t: &Telemetry) {
     t.plugin_run("test-plugin", "tick", "timeout", Duration::from_secs(10));
     t.plugin_dropped("test-plugin", 1);
     t.plugin_counter("test-plugin", "refreshes", 1);
+    t.ui_page_view("status");
+    t.ui_section_saved("general");
+    t.ui_feature_used("palette_open");
+    t.ui_error("load", "app.js");
     t.db_error(DbOp::Queue);
     t.set_queue_counts(&[(QueueState::Pending, 2)]);
     let dir = tempfile::tempdir().unwrap();
@@ -344,6 +352,7 @@ fn closed_set(label: &str) -> Vec<&'static str> {
             v.extend(putio_sync_telemetry::steps::KINDS);
             v.extend(putio_sync_telemetry::dlna::KINDS);
             v.extend(putio_sync_telemetry::update::ATTEMPT_KINDS);
+            v.extend(putio_sync_telemetry::ui::ERROR_KINDS);
             v
         }
         "state" => {
@@ -359,6 +368,11 @@ fn closed_set(label: &str) -> Vec<&'static str> {
             v
         }
         "decision" => strs(RuleDecision::ALL, RuleDecision::as_str),
+        "page" => putio_sync_telemetry::ui::PAGES.to_vec(),
+        "section" => putio_sync_telemetry::ui::SECTIONS.to_vec(),
+        "feature" => putio_sync_telemetry::ui::FEATURES.to_vec(),
+        // A shipped UI script name, bounded by the caller
+        "file" => vec!["app.js"],
         other => panic!("unexpected label {}", other),
     }
 }
@@ -808,4 +822,52 @@ fn precheck_metrics() {
         t.sample("putio_sync_release_flags_total", &[("kind", "fake")]),
         Some(1.0)
     );
+}
+
+#[test]
+fn ui_families_start_at_zero_for_every_page_section_and_feature() {
+    let t = Telemetry::new();
+    t.init(2, "1.2.3", "abc1234");
+    let output = t.encode();
+    for page in putio_sync_telemetry::ui::PAGES {
+        assert!(output.contains(&format!(
+            "putio_sync_ui_page_views_total{{page=\"{page}\"}} 0"
+        )));
+    }
+    for section in putio_sync_telemetry::ui::SECTIONS {
+        assert!(output.contains(&format!(
+            "putio_sync_ui_settings_saved_total{{section=\"{section}\"}} 0"
+        )));
+    }
+    for feature in putio_sync_telemetry::ui::FEATURES {
+        assert!(output.contains(&format!(
+            "putio_sync_ui_features_used_total{{feature=\"{feature}\"}} 0"
+        )));
+    }
+    // The file label is not zero-initialised, so the errors family has no series yet.
+    assert!(!output.contains("putio_sync_ui_errors_total{"));
+
+    t.ui_page_view("status");
+    t.ui_error("load", "app.js");
+    t.reset_ui();
+    let output = t.encode();
+    assert!(output.contains("putio_sync_ui_page_views_total{page=\"status\"} 0"));
+    assert!(!output.contains("putio_sync_ui_errors_total{"));
+}
+
+#[test]
+fn contract_doc_lists_the_ui_families() {
+    let doc = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../specs/003-telemetry-prometheus/contracts/metrics.md"
+    ))
+    .unwrap();
+    for family in [
+        "putio_sync_ui_page_views_total",
+        "putio_sync_ui_settings_saved_total",
+        "putio_sync_ui_features_used_total",
+        "putio_sync_ui_errors_total",
+    ] {
+        assert!(doc.contains(family), "contract doc misses {family}");
+    }
 }

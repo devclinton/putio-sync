@@ -67,7 +67,7 @@ export const SECTIONS = [
     id: "advanced",
     title: "Advanced",
     help: "Logging and how many lines the Logs page keeps, and saving or restoring every setting as one file.",
-    cards: [["logging", "Logging"], ["usage-stats", "Usage stats"], ["backup", "Backup and restore"]],
+    cards: [["logging", "Logging"], ["usage-stats", "Usage and error reports"], ["backup", "Backup and restore"]],
   },
 ];
 

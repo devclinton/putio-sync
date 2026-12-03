@@ -7,15 +7,20 @@ nothing until someone turns usage stats on and sets `[usage_stats] endpoint` to 
 ## What it accepts
 
 `POST /` with `Content-Type: application/json`, at most 4 KB (4096 bytes; a request with no
-`Content-Length` gets 411, one over the limit gets 413, and the body is byte-counted as it is read), one payload of `"schema": 1`.
+`Content-Length` gets 411, one over the limit gets 413, and the body is byte-counted as it is read), one payload of `"schema": 1` or `"schema": 2`.
 `validate.js` checks every field against an allow-list (install kinds, OS, architectures,
 bundled plugin names, size buckets, a UUID v4 install id, a version) and refuses anything with
-an extra or missing key. A user plugin name, path, host or any other text cannot get in.
+an extra or missing key. Schema 2 adds a `ui` object: a usage bucket (`0`, `1-5`, `6+`) for
+every listed page, settings section and feature, and up to 20 error signatures (`kind`, `name`,
+`file`, `line`, count bucket `1`, `2-10`, `11+`). `file` is a shipped script such as
+`pages/status.js` (at most one directory deep) or `other`; no message, URL or path is accepted.
+The lists in `validate.js` are a copy of `putio-sync-core/src/ui_events.rs`; keep them in step.
+A user plugin name, path, host or any other text cannot get in.
 
 ## What it keeps
 
 - One KV entry per day, `day:YYYY-MM-DD`, holding counts keyed by field and value, e.g.
-  `os:linux`, `feature:dlna`, `plugin:ntfy`, `library:1-10TB`. Entries expire after 400 days.
+  `os:linux`, `feature:dlna`, `plugin:ntfy`, `library:1-10TB`, `page:settings:1-5`, `error:uncaught:TypeError:pages/status.js:42`. Entries expire after 400 days.
 - To count an install once a day, a SHA-256 of `day:install id` for 2 days. The install id itself
   is not stored.
 - The request's IP address and headers are never read, logged or stored. `[observability]` is

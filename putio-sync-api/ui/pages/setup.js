@@ -10,6 +10,7 @@
 import { arrStatus } from "../api.js";
 import { docs, fill, h, toast } from "../app.js";
 import { guideFor } from "../guides.js";
+import { reviewLine, usageAnswerToSend } from "../consent.js";
 import { bytes } from "../format.js";
 import { LANGUAGES, choice, nativeName, setLanguage } from "../i18n.js";
 import { afterStartApps, codeFromHash, startAnswers } from "../profile.js";
@@ -491,6 +492,7 @@ function profileReviewStep() {
     list,
     h("p", { class: "muted", text: "Nothing is downloaded until you start. A dry run shows what the first sync would fetch." }),
     dryRunBox(),
+    reviewLine(state, async () => (await call("GET", "/setup/usage-stats")).payload, h, () => call("GET", "/setup/usage-stats")),
     form(nav({ next: "Start syncing" }), startSyncing),
   ];
 }
@@ -762,6 +764,7 @@ function reviewStep() {
     ),
     h("p", { class: "muted", text: "Nothing is downloaded until you start. A dry run shows what the first sync would fetch." }),
     dryRunBox(),
+    reviewLine(state, async () => (await call("GET", "/setup/usage-stats")).payload, h, () => call("GET", "/setup/usage-stats")),
     form(nav({ next: "Save and start syncing" }), finish),
   ];
 }
@@ -769,6 +772,15 @@ function reviewStep() {
 async function finish(err) {
   let res;
   try {
+    // Only a box the person was shown answers the question; a failed save leaves it unanswered
+    const answer = usageAnswerToSend(state);
+    if (answer !== null) {
+      try {
+        await call("PUT", "/setup/usage-stats", { enabled: answer });
+      } catch {
+        // setup goes on; the sign-in card asks later
+      }
+    }
     res = await call("POST", "/setup/finish");
   } catch (e) {
     if (e.body && e.body.missing) {
