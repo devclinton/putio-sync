@@ -246,6 +246,11 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Fixed
 
+- **Delete from Put.io after download** no longer deletes a file that was skipped because
+  a local file of the same name and size was already there, unless Put.io's checksum
+  matched it. When Put.io has no checksum for the file, the local file may be a different
+  one, so the Put.io copy now stays and the log says why. Files that are downloaded, or
+  whose checksum matches, are deleted as before.
 - `files list` and the other tables no longer crash on a long name with accented, CJK or
   emoji characters (the name was cut in the middle of a character), and their columns line
   up when names hold wide or combining characters.

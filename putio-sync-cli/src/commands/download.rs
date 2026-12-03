@@ -357,7 +357,7 @@ async fn run_single_download(
                     files_downloaded += 1;
 
                     // Delete from Put.io if requested
-                    if delete_after_download {
+                    if delete_after_download && !result.keep_remote {
                         match client.delete_files(vec![putio_id]).await {
                             Ok(_) => info!("Deleted from Put.io: {}", file.name),
                             Err(e) => warn!("Failed to delete {} from Put.io: {}", file.name, e),
