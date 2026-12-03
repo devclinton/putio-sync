@@ -317,6 +317,8 @@ pub(crate) mod test_support {
         let mut config = Config::default();
         config.download.target_directory = dir.join("downloads");
         std::fs::create_dir_all(&config.download.target_directory).unwrap();
+        // A configured install: the setup wizard marked the folder (feature 073)
+        putio_sync_core::setup::write_folder_marker(&config.download.target_directory).unwrap();
         let client = Arc::new(
             PutioApiClient::with_base_url("t".into(), url.to_string()).with_retry_policy(
                 RetryPolicy {

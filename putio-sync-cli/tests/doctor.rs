@@ -48,6 +48,7 @@ async fn env() -> Env {
     let mut config = Config::default();
     config.download.target_directory = dir.path().join("downloads");
     std::fs::create_dir_all(&config.download.target_directory).unwrap();
+    putio_sync_core::setup::write_folder_marker(&config.download.target_directory).unwrap();
     let client = Arc::new(
         PutioApiClient::with_base_url("t".into(), server.url()).with_retry_policy(RetryPolicy {
             max_attempts: 1,

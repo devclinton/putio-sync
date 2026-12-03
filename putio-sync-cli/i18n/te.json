@@ -81,7 +81,6 @@
  "Could not read {0}: {1}": "{0} ను చదవడం సాధ్యం కాలేదు: {1}",
  "Crash reports are written next to the config file when putio-sync panics, and when it stopped without a chance to write one. Nothing is sent anywhere: `open` prints a prefilled GitHub issue link (and opens it in your browser) for you to review and submit.": "putio-sync పానిక్ అయినప్పుడు, అలాగే నివేదిక రాసే అవకాశం లేకుండా ఆగిపోయినప్పుడు, క్రాష్ నివేదికలు కాన్ఫిగ్ ఫైల్ పక్కన రాయబడతాయి. ఏదీ ఎక్కడికీ పంపబడదు: `open` ముందే నింపిన GitHub ఇష్యూ లింక్‌ను ముద్రిస్తుంది (దాన్ని మీ బ్రౌజర్‌లో తెరుస్తుంది కూడా), మీరు సమీక్షించి సమర్పించడానికి.",
  "Crashes": "క్రాష్‌లు",
- "Create the folder or fix `download.target_directory` in the config.": "ఫోల్డర్‌ను సృష్టించండి లేదా కాన్ఫిగ్‌లో `download.target_directory` ను సరిచేయండి.",
  "Daemon check interval in seconds": "డీమన్ తనిఖీ విరామం సెకన్లలో",
  "Database": "డేటాబేస్",
  "Date Range:": "తేదీ పరిధి:",

@@ -261,9 +261,9 @@ fn hold_message(dir: &Path, reason: FolderReason) -> String {
             "{dir} does not exist. Mount the share, or check the container's volume for this path"
         ),
         FolderReason::Marker => format!(
-            "{dir} has no {MARKER_FILE} file. If this is the right folder, create an empty \
-             file named {MARKER_FILE} in it; if not, mount the share. \
-             download.require_folder_marker = false turns this check off"
+            "{dir} has no {MARKER_FILE} file. If this is the right folder, run \
+             `putio-sync folder confirm` or choose Use this folder on the Status page; if \
+             not, mount the share"
         ),
         FolderReason::Unwritable => format!(
             "{dir} cannot be written to. Check its permissions, or whether the disk is \

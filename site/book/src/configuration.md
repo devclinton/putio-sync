@@ -111,6 +111,47 @@ restart, hold the one-off `download` command too, and pause verify runs that fol
 bandwidth pauses. Mistakes are refused with the entry and field named, such as
 `download.windows entry 1: start '25:00': expected HH:MM between 00:00 and 23:59`.
 
+### Download folder guard
+
+A download folder on a NAS share or mounted volume can be missing for a while: the share
+is not mounted yet when the daemon starts, or it drops. putio-sync then holds the queue
+instead of filling the disk underneath the mount point. While it is held nothing new
+starts, running downloads pause where they are, and nothing is deleted from Put.io. It
+checks the folder about once a second and goes on by itself within a few seconds once it
+is back.
+
+```toml
+[download]
+target_directory = "/downloads"
+require_folder_marker = true   # Hold until the folder has its .putio-sync-folder file
+```
+
+The folder is held when it:
+
+- **does not exist.** putio-sync never creates the download folder itself; mount the
+  share or check the container's volume.
+- **has no `.putio-sync-folder` file**, while `require_folder_marker` is on (the
+  default). An empty folder where a share should be is the usual sign that the share is
+  not mounted. The setup wizard writes the file into the folder you choose, and an
+  existing install writes it when the folder still holds files putio-sync downloaded.
+  If Sonarr or Radarr move every file away, confirm the folder once with **Use this
+  folder** on the Status page or `putio-sync folder confirm`.
+- **can't be written to**, or **does not answer within 3 seconds** (a share that hangs).
+
+The Status page headline, the Queue and Active pages, `putio-sync status` and Doctor say
+which it is and what to do; **Check now** on Status or Doctor looks again at once.
+Changing the download folder in Settings asks first and writes the file into the new
+folder.
+
+**Moving the download folder.** Mount or create the new folder first, then change it in
+Settings › Downloads, which asks and marks it. When editing the config file instead, run
+`putio-sync folder confirm /new/path` before the change, or downloads hold for the
+missing marker until you do. Turning `require_folder_marker` off ends a marker hold
+without a restart. The
+one-off `download --download-dir` command does not require the file.
+
+Watch folders (`.torrent` and `.magnet` files) are not checked by the guard.
+
 ### When a file already exists
 
 If a file is already at its local path and the download history does not list it as

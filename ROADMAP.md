@@ -563,6 +563,16 @@ or sent until they answer, and one switch in Settings › Advanced changes it.
 Prompted by the 071 syntax error that only showed up in a browser on the
 NAS. Spec: `specs/072-ui-telemetry/`.
 
+### 073 Download folder guard (done)
+
+Hold the queue, and every Put.io delete, while the download folder is not the
+real one: missing (a share not mounted), without its `.putio-sync-folder`
+marker, unwritable, or not answering. Never create the folder, resume on its
+own within seconds, and say why on Status, Queue, Active, Doctor and
+`putio-sync status`, with **Use this folder** / `putio-sync folder confirm`.
+Watching mounts with inotify and checking watch folders are out of scope.
+Spec: `specs/073-download-folder-guard/`.
+
 ### Magnet file lists from peers (deferred from 043)
 
 When the .torrent caches never have a magnet's file list, fetch it from
