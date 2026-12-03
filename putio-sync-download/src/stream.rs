@@ -388,14 +388,18 @@ pub async fn stream_to_temp(
     // Create temporary download path with .downloading extension and . prefix
     let temp_path = create_temp_path(target_path)?;
 
-    // Ensure parent directory exists
+    // The caller made the folder inside the download folder. It is not made again here:
+    // if it is gone, the download folder's share went away, and creating the path would
+    // put the file on the wrong disk (feature 073)
     if let Some(parent) = temp_path.parent() {
-        tokio::fs::create_dir_all(parent).await.map_err(|e| {
-            DownloadError::IoError(std::io::Error::new(
-                e.kind(),
-                format!("Failed to create download directory: {}", e),
-            ))
-        })?;
+        if !parent.as_os_str().is_empty()
+            && !tokio::fs::metadata(parent).await.is_ok_and(|m| m.is_dir())
+        {
+            return Err(DownloadError::IoError(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("Download folder {} is not available", parent.display()),
+            )));
+        }
     }
 
     // Make the authenticated request on the shared download client (connect and read
