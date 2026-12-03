@@ -216,6 +216,20 @@ fix that deletes asks first, and with `--json` it needs `--yes` or `--dry-run`.
 fix the web page offers. It changes nothing; the fixes are applied on the page. Exit
 codes: 0 nothing to fix, 1 something to fix, 3 the comparison could not be made.
 
+### `folder confirm`
+
+Mark a folder as the real download folder, so downloads held by the
+[download folder guard](configuration.md#download-folder-guard) for a missing
+`.putio-sync-folder` file go on within a few seconds.
+
+```bash
+putio-sync folder confirm [PATH]
+```
+
+With no `PATH` it marks the configured `download.target_directory`. It writes the file and
+nothing else: a folder that does not exist is an error, never created, because it usually
+means the share is not mounted. Run it only when the share is mounted.
+
 ### `plugins check`
 
 Check a plugin folder the way **Reload plugins** does. See

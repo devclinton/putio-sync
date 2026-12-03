@@ -34,6 +34,8 @@ pub struct StatusResponse {
     pub nas_paused: bool,
     /// New downloads are held back for lack of free space (`[download] min_free_space_mb`)
     pub low_disk: Option<LowDisk>,
+    /// The download folder guard (feature 073): `held` while downloads wait for it
+    pub download_folder: super::download_folder::DownloadFolderView,
     pub workers: WorkersSection,
     /// The download limit in force (feature 032), the `GET /bandwidth` body
     pub bandwidth: putio_sync_core::bandwidth::Status,
@@ -360,6 +362,7 @@ pub async fn get_status(State(state): State<AppState>) -> Json<StatusResponse> {
             min_free_bytes: l.min_free_bytes,
             file_too_big: l.file_too_big,
         }),
+        download_folder: super::download_folder::DownloadFolderView::of(&state),
         workers,
         bandwidth: state.download_manager.bandwidth().status(),
         watcher,

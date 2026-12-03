@@ -876,6 +876,17 @@ pub enum Commands {
     )]
     UsageStats(UsageStatsCommands),
 
+    /// The download folder guard (feature 073)
+    #[command(
+        subcommand,
+        about = "Confirm the download folder",
+        long_about = "Downloads are held while the download folder has no .putio-sync-folder \
+                      file, so an empty folder left by a share that is not mounted is never \
+                      filled. `confirm` writes that file into the folder; it never creates \
+                      the folder."
+    )]
+    Folder(FolderCommands),
+
     /// First-run setup in the terminal (feature 013)
     #[cfg(feature = "server")]
     #[command(
@@ -985,6 +996,17 @@ pub struct ArchivePrometheus {
         help = "Prometheus instance label [default: the only putio-sync instance]"
     )]
     pub instance: Option<String>,
+}
+
+/// Download folder subcommands (feature 073)
+#[derive(Subcommand, Debug)]
+pub enum FolderCommands {
+    /// Mark a folder as the download folder
+    #[command(about = "Mark the download folder as the real one")]
+    Confirm {
+        /// The folder; the configured download folder when left out
+        path: Option<PathBuf>,
+    },
 }
 
 /// Crash report subcommands (feature 058)
@@ -1751,6 +1773,18 @@ mod tests {
             _ => panic!("Expected doctor"),
         }
         assert!(Cli::try_parse_from(["putio-sync", "doctor", "--dry-run"]).is_err());
+        let cli = Cli::try_parse_from(["putio-sync", "folder", "confirm", "/mnt/media"]).unwrap();
+        match cli.command {
+            Commands::Folder(FolderCommands::Confirm { path }) => {
+                assert_eq!(path, Some(PathBuf::from("/mnt/media")));
+            }
+            _ => panic!("Expected folder confirm"),
+        }
+        let cli = Cli::try_parse_from(["putio-sync", "folder", "confirm"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::Folder(FolderCommands::Confirm { path: None })
+        ));
         assert!(
             Cli::try_parse_from(["putio-sync", "doctor", "--fix", "x", "--dry-run", "-y"]).is_err()
         );

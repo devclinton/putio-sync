@@ -11,6 +11,9 @@ The pages:
 - **Status**: version, uptime, last and next sync, queue counts, active downloads,
   workers, watch folders, disk space and Put.io reachability. **Sync now** starts a
   folder sync at once; a second click while one runs says it is already in progress.
+  While the [download folder guard](configuration.md#download-folder-guard) holds the
+  queue, the headline says why, with the fix, **Check now** and, for a folder with no
+  marker file, **Use this folder**.
 - **Active**: every transfer on its way to local storage, once each, in its Put.io or Local stage,
   with pause, resume and a Recently finished list ([details](sync-and-watch.md#active-transfers)).
 - **Queue**: pause, resume, skip, reorder (up, down, first, last), clear completed,
@@ -289,7 +292,7 @@ daemon's download manager and watcher:
 | Group | Applies live | Needs a restart |
 |---|---|---|
 | Logging | `level`, `module_filters`, `buffer_lines`, at once (level and filters are ignored while `RUST_LOG` is set) | `console_format`, `console_enabled`, `file_*` |
-| Download | `workers` (the pool scales), `bandwidth_limit_bytes_per_sec`, `bandwidth_schedule`, `slow_limit_bytes_per_sec`, `windows`, `pause_free_space_mb`, `resume_free_space_mb` (running downloads too), `buffer_size_mb`, `max_retries`, `retry_initial_delay_secs`, `min_free_space_mb`, `on_existing`, `resume_enabled`, `delete_after_download`, `blocked_extensions`, `verify`, `verify_max_redownloads`, `verify_read_limit_mb_per_sec`, `verify_follow_bandwidth_pause`, for the next download or verify run | `target_directory` (new downloads go there at once, but the disk figures stay on the startup folder), and the rest of the group |
+| Download | `workers` (the pool scales), `bandwidth_limit_bytes_per_sec`, `bandwidth_schedule`, `slow_limit_bytes_per_sec`, `windows`, `pause_free_space_mb`, `resume_free_space_mb` (running downloads too), `buffer_size_mb`, `max_retries`, `retry_initial_delay_secs`, `min_free_space_mb`, `on_existing`, `resume_enabled`, `delete_after_download`, `blocked_extensions`, `verify`, `verify_max_redownloads`, `verify_read_limit_mb_per_sec`, `verify_follow_bandwidth_pause`, for the next download or verify run; `require_folder_marker` within a second | `target_directory` (new downloads go there at once, but the disk figures stay on the startup folder), and the rest of the group |
 | Watcher | everything, at the next scan (also the watcher Start/Stop endpoints); `refresh_cycle` unless `--watch-interval` pins it | — |
 | Cleanup | `enabled`, `run_at`, `min_age_hours`, `nested`, from the next run or schedule check | — |
 | Release check | — | everything |
