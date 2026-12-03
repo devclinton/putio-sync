@@ -106,6 +106,9 @@ pub mod crash;
 /// Anonymous usage stats: opt-in payload, install id and schedule (feature 058, part 2)
 pub mod usage_stats;
 
+/// Checking of events reported by the web UI (feature 072)
+pub mod ui_events;
+
 /// Recent log lines kept for the web UI's Logs page (feature 047)
 pub mod log_capture;
 

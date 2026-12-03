@@ -27,6 +27,7 @@ pub mod status;
 pub mod subtitles;
 pub mod tailscale;
 pub mod translation;
+pub mod ui_events;
 pub mod update;
 pub mod usage_stats;
 pub mod verify;

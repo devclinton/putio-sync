@@ -847,3 +847,43 @@ pub async fn finish(State(state): State<SetupState>) -> Result<Response, ApiErro
     })
     .into_response())
 }
+
+/// Body of `PUT /setup/usage-stats`
+#[derive(Debug, Deserialize)]
+pub struct UsageStatsBody {
+    enabled: bool,
+}
+
+/// GET /setup/usage-stats: the exact payload a copy with these settings would send (feature
+/// 072). Looking saves nothing: the id shown is a placeholder until setup is finished.
+pub async fn usage_stats_show(State(state): State<SetupState>) -> Json<serde_json::Value> {
+    let session = state.inner.session.lock().await;
+    let inputs = putio_sync_core::usage_stats::Inputs {
+        build: putio_sync_update::channel::Channel::detect()
+            .kind()
+            .to_string(),
+        downloads_7d: 0,
+        library_bytes: 0,
+        crash_reports: false,
+        ui: Default::default(),
+    };
+    let payload = putio_sync_core::usage_stats::payload(
+        &session.base,
+        &inputs,
+        "00000000-0000-0000-0000-000000000000",
+    );
+    Json(json!({
+        "payload": payload,
+        "env_override": putio_sync_core::usage_stats::env_override(),
+        "enabled": putio_sync_core::usage_stats::recording(&session.base.usage_stats),
+    }))
+}
+
+/// PUT /setup/usage-stats: the answer, saved with the config by `finish`
+pub async fn usage_stats_set(
+    State(state): State<SetupState>,
+    Json(body): Json<UsageStatsBody>,
+) -> StatusCode {
+    state.inner.session.lock().await.choices.usage_stats = Some(body.enabled);
+    StatusCode::NO_CONTENT
+}

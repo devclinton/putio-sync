@@ -100,6 +100,6 @@ export const HELP = {
   tailscale: { text: "With Tailscale on this machine, people on your tailnet can sign in without a token. You can also limit putio-sync to answer only on the tailnet.", guide: "guides/troubleshooting" },
   "sign-in": { text: "How people sign in to this page: with a username and password, or with a Google, GitHub or Discord account. Only the people you list are let in.", guide: "guides/troubleshooting" },
   logging: { text: "How much detail putio-sync writes to its log and how many lines the Logs page keeps. Raise the level only while you look for a problem.", guide: "guides/troubleshooting" },
-  "usage-stats": { text: "Usage stats are off until you turn them on here. The README lists every field that would be sent, under What leaves your machine.", guide: "guides/index" },
+  "usage-stats": { text: "Usage and error reports are off until you say yes here. The README lists every field that would be sent, under What leaves your machine.", guide: "guides/index" },
   backup: { text: "Saves every setting as one file, and restores settings from such a file. Make a backup before a big change or a move to another machine.", guide: "guides/index" },
 };

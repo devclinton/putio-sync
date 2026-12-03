@@ -86,6 +86,7 @@ function movesList(body, el) {
   const run = (action, done) => async () => {
     const ids = idsFor(moves, picked, action);
     if (!ids.length) return toast("Tick the moves first", "error");
+    globalThis.putioReport?.({ type: "feature", name: "organise_run" });
     try {
       const res = await post(`/organise/${action}`, { file_ids: ids });
       const failed = res.results.some((r) => r.status === "failed");
@@ -96,6 +97,7 @@ function movesList(body, el) {
     load(el);
   };
   async function scan() {
+    globalThis.putioReport?.({ type: "feature", name: "organise_run" });
     try {
       const res = await post("/organise/scan");
       toast(res.planned ? `${res.planned} moves planned` : "No new files found");

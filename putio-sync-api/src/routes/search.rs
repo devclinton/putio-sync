@@ -75,42 +75,49 @@ struct Kept {
     releases: Vec<Release>,
 }
 
-static KEPT: LazyLock<Mutex<VecDeque<Kept>>> = LazyLock::new(|| Mutex::new(VecDeque::new()));
+/// Recent searches' results, oldest first. The server holds one ([`KEPT`]); tests hold
+/// their own so that one test's searches never push out another's.
+#[derive(Default)]
+struct KeptSearches(Mutex<VecDeque<Kept>>);
 
-fn kept() -> std::sync::MutexGuard<'static, VecDeque<Kept>> {
-    KEPT.lock().unwrap_or_else(|e| e.into_inner())
-}
+static KEPT: LazyLock<KeptSearches> = LazyLock::new(KeptSearches::default);
 
-/// Keep `releases` and return the token their ids start with
-fn keep(feed: &str, releases: Vec<Release>) -> String {
-    let token = uuid::Uuid::new_v4().simple().to_string();
-    let mut all = kept();
-    all.retain(|k| k.at.elapsed() < KEEP);
-    while all.len() >= KEEP_SEARCHES {
-        all.pop_front();
+impl KeptSearches {
+    fn lock(&self) -> std::sync::MutexGuard<'_, VecDeque<Kept>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
-    all.push_back(Kept {
-        token: token.clone(),
-        feed: feed.to_string(),
-        at: Instant::now(),
-        releases,
-    });
-    token
-}
 
-/// The kept result `id` (`<token>.<index>`) names, when it came from `feed`
-fn kept_release(id: &str, feed: &str) -> Result<Release, ApiError> {
-    let bad = || ApiError::BadRequest("id is not a search result's id".to_string());
-    let (token, index) = id.split_once('.').ok_or_else(bad)?;
-    let index: usize = index.parse().map_err(|_| bad())?;
-    if token.len() != 32 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(bad());
+    /// Keep `releases` and return the token their ids start with
+    fn keep(&self, feed: &str, releases: Vec<Release>) -> String {
+        let token = uuid::Uuid::new_v4().simple().to_string();
+        let mut all = self.lock();
+        all.retain(|k| k.at.elapsed() < KEEP);
+        while all.len() >= KEEP_SEARCHES {
+            all.pop_front();
+        }
+        all.push_back(Kept {
+            token: token.clone(),
+            feed: feed.to_string(),
+            at: Instant::now(),
+            releases,
+        });
+        token
     }
-    let all = kept();
-    all.iter()
-        .find(|k| k.token == token && k.at.elapsed() < KEEP && k.feed == feed)
-        .and_then(|k| k.releases.get(index).cloned())
-        .ok_or_else(|| ApiError::NotFound(GONE.to_string()))
+
+    /// The kept result `id` (`<token>.<index>`) names, when it came from `feed`
+    fn release(&self, id: &str, feed: &str) -> Result<Release, ApiError> {
+        let bad = || ApiError::BadRequest("id is not a search result's id".to_string());
+        let (token, index) = id.split_once('.').ok_or_else(bad)?;
+        let index: usize = index.parse().map_err(|_| bad())?;
+        if token.len() != 32 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(bad());
+        }
+        let all = self.lock();
+        all.iter()
+            .find(|k| k.token == token && k.at.elapsed() < KEEP && k.feed == feed)
+            .and_then(|k| k.releases.get(index).cloned())
+            .ok_or_else(|| ApiError::NotFound(GONE.to_string()))
+    }
 }
 
 // ---- rate limits ----------------------------------------------------------------------
@@ -257,7 +264,7 @@ async fn search(
     })?;
     info!(server = %client.server(), results = found.len(), "Release search");
     let vias: Vec<Via> = found.iter().map(|r| client.via(r)).collect();
-    let token = keep(&settings.url, found.clone());
+    let token = KEPT.keep(&settings.url, found.clone());
     let results: Vec<Value> = found
         .iter()
         .zip(vias)
@@ -355,7 +362,7 @@ async fn check(
     let client = client(&config.search)?;
     let Json(pick) = pick.map_err(|r| ApiError::BadRequest(r.body_text()))?;
     gate_folder(&state, &pick.parent_id)?;
-    let release = kept_release(&pick.id, &config.search.url)?;
+    let release = KEPT.release(&pick.id, &config.search.url)?;
     allow("fetch", &config.search.url, FETCHES_PER_MINUTE)?;
     let (_, check) = resolved(&state, &config, &client, &release, &pick.parent_id).await?;
     Ok(Json(check_json(&check, &config)))
@@ -369,7 +376,7 @@ async fn add(
     let client = client(&config.search)?;
     let Json(pick) = pick.map_err(|r| ApiError::BadRequest(r.body_text()))?;
     gate_folder(&state, &pick.parent_id)?;
-    let release = kept_release(&pick.id, &config.search.url)?;
+    let release = KEPT.release(&pick.id, &config.search.url)?;
     let via = client.via(&release);
     allow("fetch", &config.search.url, FETCHES_PER_MINUTE)?;
     let (source, check) = resolved(&state, &config, &client, &release, &pick.parent_id).await?;
@@ -450,15 +457,18 @@ mod tests {
 
     #[test]
     fn kept_results_are_found_by_id_for_their_own_feed_only() {
-        let token = keep("http://a.lan/1/api", vec![release("one"), release("two")]);
-        let got = kept_release(&format!("{token}.1"), "http://a.lan/1/api").unwrap();
+        let kept = KeptSearches::default();
+        let token = kept.keep("http://a.lan/1/api", vec![release("one"), release("two")]);
+        let got = kept
+            .release(&format!("{token}.1"), "http://a.lan/1/api")
+            .unwrap();
         assert_eq!(got.title, "two");
         assert!(matches!(
-            kept_release(&format!("{token}.2"), "http://a.lan/1/api"),
+            kept.release(&format!("{token}.2"), "http://a.lan/1/api"),
             Err(ApiError::NotFound(_))
         ));
         assert!(matches!(
-            kept_release(&format!("{token}.0"), "http://b.lan/1/api"),
+            kept.release(&format!("{token}.0"), "http://b.lan/1/api"),
             Err(ApiError::NotFound(_))
         ));
         for bad in [
@@ -471,7 +481,7 @@ mod tests {
         ] {
             assert!(
                 matches!(
-                    kept_release(bad, "http://a.lan/1/api"),
+                    kept.release(bad, "http://a.lan/1/api"),
                     Err(ApiError::BadRequest(_))
                 ),
                 "{bad}"
@@ -481,12 +491,15 @@ mod tests {
 
     #[test]
     fn only_so_many_searches_are_kept() {
-        let first = keep("http://keep.lan/1/api", vec![release("first")]);
+        let kept = KeptSearches::default();
+        let first = kept.keep("http://keep.lan/1/api", vec![release("first")]);
         for _ in 0..KEEP_SEARCHES {
-            keep("http://keep.lan/1/api", vec![release("later")]);
+            kept.keep("http://keep.lan/1/api", vec![release("later")]);
         }
-        assert!(kept().len() <= KEEP_SEARCHES);
-        assert!(kept_release(&format!("{first}.0"), "http://keep.lan/1/api").is_err());
+        assert!(kept.lock().len() <= KEEP_SEARCHES);
+        assert!(kept
+            .release(&format!("{first}.0"), "http://keep.lan/1/api")
+            .is_err());
     }
 
     #[test]

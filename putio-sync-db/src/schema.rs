@@ -606,6 +606,22 @@ CREATE TABLE IF NOT EXISTS update_state (
 )
 "#;
 
+/// SQL to create the ui_usage table (feature 072): daily counts of what the web UI reported.
+/// `day` is `YYYY-MM-DD` in UTC. `kind` is `page`, `section`, `feature` or an error kind.
+/// Usage rows have `file = ''` and `line = 0`.
+pub const CREATE_UI_USAGE_TABLE: &str = r#"
+CREATE TABLE IF NOT EXISTS ui_usage (
+    day TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    file TEXT NOT NULL DEFAULT '',
+    line INTEGER NOT NULL DEFAULT 0,
+    version TEXT NOT NULL DEFAULT '',
+    count INTEGER NOT NULL,
+    PRIMARY KEY (day, kind, name, file, line, version)
+)
+"#;
+
 /// SQL to create performance indexes
 /// These indexes optimize common query patterns
 pub const CREATE_INDEXES: &str = r#"

@@ -160,6 +160,8 @@ pub struct AppState {
     /// Where a provider's pasted token is checked, by provider name, instead of the
     /// real service (tests)
     pub provider_bases: Arc<std::collections::BTreeMap<String, String>>,
+    /// Rate limit and daily prune of the web UI's usage and error reports (feature 072)
+    pub ui_events: Arc<routes::system::ui_events::Gate>,
 }
 
 /// The engine behind the API (FR-018: a save says what applies now)
@@ -215,6 +217,7 @@ impl AppState {
         );
         let arr = build_arr(&config, &client, database.as_ref(), &download_manager);
         AppState {
+            ui_events: Arc::default(),
             hub: Arc::new(putio_sync_core::config_hub::ConfigHub::new(config.clone())),
             provider_bases: Arc::default(),
             arr,
@@ -548,6 +551,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/update", routes::system::update::router())
         .nest("/crash-reports", routes::system::crash::router())
         .nest("/usage-stats", routes::system::usage_stats::router())
+        .nest("/ui-events", routes::system::ui_events::router())
         .nest("/tailscale", routes::system::tailscale::router())
         .nest("/logs", routes::system::logs::router())
         .nest("/media-server", routes::system::media_server::router())

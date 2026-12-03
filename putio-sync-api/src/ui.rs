@@ -46,6 +46,7 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
     ("listctl.js", JS, include_bytes!("../ui/listctl.js")),
     ("fuzzy.js", JS, include_bytes!("../ui/fuzzy.js")),
     ("crash.js", JS, include_bytes!("../ui/crash.js")),
+    ("consent.js", JS, include_bytes!("../ui/consent.js")),
     ("usage_stats.js", JS, include_bytes!("../ui/usage_stats.js")),
     ("guides.js", JS, include_bytes!("../ui/guides.js")),
     ("palette.js", JS, include_bytes!("../ui/palette.js")),
@@ -57,6 +58,7 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
         include_bytes!("../ui/tour_content.js"),
     ),
     ("theme.js", JS, include_bytes!("../ui/theme.js")),
+    ("errors.js", JS, include_bytes!("../ui/errors.js")),
     ("i18n.js", JS, include_bytes!("../ui/i18n.js")),
     ("translate.js", JS, include_bytes!("../ui/translate.js")),
     ("rules.js", JS, include_bytes!("../ui/rules.js")),
@@ -351,6 +353,16 @@ fn etag(bytes: &[u8]) -> HeaderValue {
     bytes.hash(&mut hasher);
     HeaderValue::from_str(&format!("\"{:016x}\"", hasher.finish()))
         .expect("hex digits are a valid header value")
+}
+
+/// Every script the UI ships, as `/assets/` paths (`provider.js`, `settings/form.js`), without
+/// the translation files. `errors.js` reports its own file in this form.
+pub fn js_asset_names() -> Vec<&'static str> {
+    ASSETS
+        .iter()
+        .map(|(name, _, _)| *name)
+        .filter(|name| name.ends_with(".js"))
+        .collect()
 }
 
 /// ETags of `INDEX` and then each of `ASSETS`, computed once on first use

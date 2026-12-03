@@ -910,12 +910,22 @@ auto_install = false
 # ============================================================================
 # Usage stats
 # ============================================================================
-# Anonymous, opt-in. Nothing is sent unless `enabled` is true AND `endpoint`
-# is set; there is no built-in address. Once a day putio-sync posts the JSON
-# that `putio-sync usage-stats show` prints (install id, version, OS, feature
-# names, bucketed counts; never paths, names, hosts or tokens).
+# Anonymous, opt-in. Nothing is recorded or sent unless the answer is yes. Once
+# a day putio-sync posts the JSON that `putio-sync usage-stats show` prints
+# (install id, version, OS, feature names, bucketed counts; never paths, names,
+# hosts or tokens).
+#
+# `enabled` has three states:
+#   - not set (the default): not answered yet; the web UI asks once
+#   - true: yes; usage and UI errors are counted and sent
+#   - false: no; nothing is counted, and counts already stored are deleted
+# Leave it commented out unless you mean to answer. `PUTIO_SYNC_USAGE_STATS=1|0`
+# overrides it.
+#
+# `endpoint = ""` keeps the counts on this machine: they are recorded (when the
+# answer is yes) but never sent.
 [usage_stats]
-enabled = false
+# enabled = true
 # endpoint = "https://stats.example.com/"
 
 # ============================================================================

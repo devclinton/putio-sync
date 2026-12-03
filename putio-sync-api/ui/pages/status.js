@@ -59,6 +59,7 @@ async function refresh() {
 }
 
 async function onSync() {
+  globalThis.putioReport?.({ type: "feature", name: "manual_sync" });
   syncButton.disabled = true;
   try {
     await syncNow();
