@@ -281,6 +281,41 @@ async fn free_deletes_exactly_the_plan_files_and_records_the_run() {
     ));
 }
 
+/// Feature 073: a download folder on a share that is not mounted looks like every local
+/// copy is gone, and free-up deletes nothing
+#[tokio::test]
+#[cfg_attr(windows, ignore = "set_len makes real, not sparse, files on Windows")]
+async fn free_deletes_nothing_while_the_download_folder_is_missing() {
+    let mut w = full_world().await;
+    for id in 1..=5 {
+        w.downloaded(id, 5 * GB).await;
+    }
+    let plan = w.svc.plan().await.unwrap();
+    assert_eq!(ids(&plan.files), vec![1, 2, 3]);
+    for id in 1..=3 {
+        w.details(id, 5 * GB).await;
+    }
+    let delete = w.delete("").await.expect(0);
+
+    // The share goes away
+    let away = w.dir.path().with_extension("unmounted");
+    std::fs::rename(w.dir.path(), &away).unwrap();
+    let result = w
+        .svc
+        .free(Trigger::Manual, &plan.id, &[1.into(), 2.into(), 3.into()])
+        .await;
+    std::fs::rename(&away, w.dir.path()).unwrap();
+
+    let result = result.unwrap();
+    delete.assert_async().await;
+    assert!(result.deleted.is_empty());
+    assert_eq!(result.skipped.len(), 3);
+    assert!(result
+        .skipped
+        .iter()
+        .all(|s| s.reason == "local copy missing or changed"));
+}
+
 #[tokio::test]
 #[cfg_attr(windows, ignore = "set_len makes real, not sparse, files on Windows")]
 async fn free_skips_files_that_changed_since_the_preview() {

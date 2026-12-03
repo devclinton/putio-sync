@@ -86,8 +86,12 @@ impl Harness {
             }
             None => provider,
         };
+        // The download folder must exist, with its marker: putio-sync never creates it (073)
+        let target = dir.path().join("downloads");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join(".putio-sync-folder"), "").unwrap();
         let config = DownloadConfig {
-            target_directory: dir.path().join("downloads"),
+            target_directory: target,
             retry_initial_delay_secs: 0,
             ..DownloadConfig::default()
         };
