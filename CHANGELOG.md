@@ -357,6 +357,11 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   matched it. When Put.io has no checksum for the file, the local file may be a different
   one, so the Put.io copy now stays and the log says why. Files that are downloaded, or
   whose checksum matches, are deleted as before.
+- **Delete from Put.io after download** no longer deletes a file whose download could not
+  be recorded in the database (a full disk, or the database locked for too long). The file
+  stayed on disk but counted as not downloaded, and with the Put.io copy gone nothing could
+  put that right: Radarr and Sonarr could show it as downloading for good. The Put.io copy
+  now stays, the log says why, and the next sync records the file and then deletes it.
 - `files list` and the other tables no longer crash on a long name with accented, CJK or
   emoji characters (the name was cut in the middle of a character), and their columns line
   up when names hold wide or combining characters.

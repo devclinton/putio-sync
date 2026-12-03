@@ -471,7 +471,8 @@ pub struct DownloadOperationResult {
     pub transient: bool,
     /// The local copy is not known to be the same file as the remote one, so the
     /// remote copy must stay even with delete after download on: a same-size local
-    /// file was skipped with no checksum to compare
+    /// file was skipped with no checksum to compare, or the completed row could not be
+    /// written (the next sync queues the file again and records it)
     pub keep_remote: bool,
 }
 
@@ -1655,7 +1656,8 @@ impl DownloadManager {
             ExistingAction::Fresh => None,
             ExistingAction::Skip => {
                 existing.record(&target_path, ExistingOutcome::Skipped, None);
-                self.record_download(&file, &filename, &target_path, 0, None)
+                let recorded = self
+                    .record_download(&file, &filename, &target_path, 0, None)
                     .await;
                 self.record_history(
                     &file,
@@ -1671,8 +1673,8 @@ impl DownloadManager {
                 }
                 // Only a matching checksum shows the local file is this one; a
                 // same-size file with nothing to compare may be another file
-                let keep_remote = crc_match != Some(true);
-                if keep_remote {
+                let unchecked = crc_match != Some(true);
+                if unchecked {
                     info!(
                         file_id = file_id.log(),
                         name = %filename,
@@ -1686,7 +1688,7 @@ impl DownloadManager {
                     bytes_downloaded: 0,
                     file_path: Some(target_path),
                     transient: false,
-                    keep_remote,
+                    keep_remote: unchecked || !recorded,
                 });
             }
             ExistingAction::Refuse => {
@@ -1919,7 +1921,8 @@ impl DownloadManager {
                     progress.complete = true;
                     callback.on_file_progress(&progress);
                 }
-                self.record_download(&file, &filename, &target_path, attempts, Some(&verified))
+                let recorded = self
+                    .record_download(&file, &filename, &target_path, attempts, Some(&verified))
                     .await;
                 let avg_speed =
                     (duration.as_secs() > 0).then(|| (fetched / duration.as_secs()) as i64);
@@ -1987,7 +1990,7 @@ impl DownloadManager {
                     bytes_downloaded: file.file_size,
                     file_path: Some(target_path),
                     transient: false,
-                    keep_remote: false,
+                    keep_remote: !recorded,
                 })
             }
             Err(DownloadError::Stopped) => {
@@ -2275,7 +2278,9 @@ impl DownloadManager {
         })
     }
 
-    /// Record a `completed` downloads row, so the file counts as downloaded
+    /// Record a `completed` downloads row, so the file counts as downloaded. False when
+    /// the row could not be written: the remote copy must then stay, and the next sync
+    /// queues the file again, which finds the local file and records it.
     async fn record_download(
         &self,
         file: &DownloadFile,
@@ -2283,13 +2288,13 @@ impl DownloadManager {
         path: &std::path::Path,
         retry_count: u32,
         verified: Option<&Verified>,
-    ) {
+    ) -> bool {
         let Some(database) = &self.database else {
             debug!(
                 "Database not available - skipping download record for {}",
                 filename
             );
-            return;
+            return true;
         };
         let id = match database
             .downloads()
@@ -2305,8 +2310,13 @@ impl DownloadManager {
         {
             Ok(id) => id,
             Err(e) => {
-                warn!("Database error (non-fatal): Failed to record download completion for {}: {}. Download succeeded.", filename, e);
-                return;
+                warn!(
+                    file_id = file.file_id.log(),
+                    name = %filename,
+                    error = %e,
+                    "Downloaded, but the database could not record it; the remote copy is kept and the next sync records it"
+                );
+                return false;
             }
         };
         if let Some(v) = verified {
@@ -2318,6 +2328,7 @@ impl DownloadManager {
                 warn!("Failed to record how {} was verified: {}", filename, e);
             }
         }
+        true
     }
 
     /// Keep a download that failed verification for History and the doctor
