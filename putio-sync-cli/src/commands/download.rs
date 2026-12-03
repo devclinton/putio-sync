@@ -342,8 +342,9 @@ async fn run_single_download(
                     total_bytes += result.bytes_downloaded;
                     files_downloaded += 1;
 
-                    // Delete from the provider if requested
-                    if delete_after_download {
+                    // Delete from the provider if requested, unless the download kept it
+                    // (a same-size local file whose checksum could not be checked)
+                    if delete_after_download && !result.keep_remote {
                         match client.delete_files(vec![file.id.clone()]).await {
                             Ok(_) => info!("Deleted from the provider: {}", file.name),
                             Err(e) => {

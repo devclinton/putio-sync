@@ -469,6 +469,10 @@ pub struct DownloadOperationResult {
     pub file_path: Option<PathBuf>,
     /// A failure that may pass: a later sync queues the file again
     pub transient: bool,
+    /// The local copy is not known to be the same file as the remote one, so the
+    /// remote copy must stay even with delete after download on: a same-size local
+    /// file was skipped with no checksum to compare
+    pub keep_remote: bool,
 }
 
 /// Active download information (combines file info with progress)
@@ -1591,6 +1595,7 @@ impl DownloadManager {
                 bytes_downloaded: 0,
                 file_path: None,
                 transient: false,
+                keep_remote: false,
             });
         }
         let dir = if relative_path.is_empty() {
@@ -1664,6 +1669,16 @@ impl DownloadManager {
                 if let Some(ref callback) = progress_callback {
                     callback.on_file_complete(file_id.clone(), &filename, true);
                 }
+                // Only a matching checksum shows the local file is this one; a
+                // same-size file with nothing to compare may be another file
+                let keep_remote = crc_match != Some(true);
+                if keep_remote {
+                    info!(
+                        file_id = file_id.log(),
+                        name = %filename,
+                        "Kept on Put.io: a local file of the same size exists, with no checksum to compare"
+                    );
+                }
                 return Ok(DownloadOperationResult {
                     file_id,
                     success: true,
@@ -1671,6 +1686,7 @@ impl DownloadManager {
                     bytes_downloaded: 0,
                     file_path: Some(target_path),
                     transient: false,
+                    keep_remote,
                 });
             }
             ExistingAction::Refuse => {
@@ -1691,6 +1707,7 @@ impl DownloadManager {
                     bytes_downloaded: 0,
                     file_path: None,
                     transient: false,
+                    keep_remote: false,
                 });
             }
             ExistingAction::Resume { from } => {
@@ -1970,6 +1987,7 @@ impl DownloadManager {
                     bytes_downloaded: file.file_size,
                     file_path: Some(target_path),
                     transient: false,
+                    keep_remote: false,
                 })
             }
             Err(DownloadError::Stopped) => {
@@ -2011,6 +2029,7 @@ impl DownloadManager {
                     bytes_downloaded: resumed_from.unwrap_or(0),
                     file_path: None,
                     transient: e.is_transient(),
+                    keep_remote: false,
                 })
             }
         }
@@ -3841,10 +3860,11 @@ impl DownloadManager {
                         );
 
                         // Delete from Put.io if configured
-                        if config
-                            .effective(&queue_item.relative_path)
-                            .delete_after_download
-                            .value
+                        if !result.keep_remote
+                            && config
+                                .effective(&queue_item.relative_path)
+                                .delete_after_download
+                                .value
                         {
                             let gate = read_locked(&self.delete_gate).clone();
                             let deferred = match gate {
@@ -5302,6 +5322,7 @@ mod tests {
             bytes_downloaded: 1024,
             file_path: Some(PathBuf::from("/tmp/test.txt")),
             transient: false,
+            keep_remote: false,
         };
 
         assert_eq!(result.file_id, 123);

@@ -352,6 +352,11 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   imported. The sync now leaves files to the *arr while one of its items waits on them. If
   an item's file is already gone, the item uses the existing download and finishes, or
   fails once with "files gone from Put.io" (no blocklist) when nothing was downloaded.
+- **Delete from Put.io after download** no longer deletes a file that was skipped because
+  a local file of the same name and size was already there, unless Put.io's checksum
+  matched it. When Put.io has no checksum for the file, the local file may be a different
+  one, so the Put.io copy now stays and the log says why. Files that are downloaded, or
+  whose checksum matches, are deleted as before.
 - `files list` and the other tables no longer crash on a long name with accented, CJK or
   emoji characters (the name was cut in the middle of a character), and their columns line
   up when names hold wide or combining characters.
