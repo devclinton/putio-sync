@@ -179,6 +179,46 @@ pub fn ensure_directory_exists<P: AsRef<Path>>(path: P) -> CoreResult<PathBuf> {
     Ok(expanded)
 }
 
+/// Create `dir` and the folders between it and `root`, but never `root` itself or
+/// anything above it (feature 073). `root` must already be a folder: a download folder
+/// on a share that is not mounted is missing, and creating it would put downloads on
+/// the wrong disk. `dir` must be `root` or a folder under it, without `..`.
+pub fn create_below(root: &Path, dir: &Path) -> CoreResult<()> {
+    if !root.is_dir() {
+        return Err(CoreError::IoError(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("download folder {} is not available", root.display()),
+        )));
+    }
+    let rest = dir.strip_prefix(root).map_err(|_| {
+        CoreError::InvalidInput(format!(
+            "{} is not inside {}",
+            dir.display(),
+            root.display()
+        ))
+    })?;
+    let mut at = root.to_path_buf();
+    for part in rest.components() {
+        match part {
+            std::path::Component::Normal(name) => at.push(name),
+            std::path::Component::CurDir => continue,
+            _ => {
+                return Err(CoreError::InvalidInput(format!(
+                    "{} is not inside {}",
+                    dir.display(),
+                    root.display()
+                )))
+            }
+        }
+        match std::fs::create_dir(&at) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && at.is_dir() => {}
+            Err(e) => return Err(CoreError::IoError(e)),
+        }
+    }
+    Ok(())
+}
+
 /// Convert a path to a canonical form for display/comparison
 pub fn normalize_path<P: AsRef<Path>>(path: P) -> CoreResult<PathBuf> {
     let expanded = expand_path(path)?;
@@ -206,6 +246,46 @@ pub(crate) fn test_abs(path: &str) -> String {
 mod tests {
     use super::*;
     use std::env;
+
+    #[test]
+    fn create_below_never_creates_the_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("share").join("downloads");
+        let err = create_below(&root, &root.join("Movies")).unwrap_err();
+        assert!(
+            matches!(err, CoreError::IoError(ref e) if e.kind() == std::io::ErrorKind::NotFound)
+        );
+        assert!(!tmp.path().join("share").exists());
+    }
+
+    #[test]
+    fn create_below_refuses_a_root_that_is_a_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("downloads");
+        std::fs::write(&root, b"").unwrap();
+        assert!(create_below(&root, &root.join("Movies")).is_err());
+    }
+
+    #[test]
+    fn create_below_makes_the_folders_inside_the_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        create_below(root, &root.join("TV").join("The Show")).unwrap();
+        assert!(root.join("TV").join("The Show").is_dir());
+        // Again: what exists is fine
+        create_below(root, &root.join("TV").join("The Show")).unwrap();
+        create_below(root, root).unwrap();
+    }
+
+    #[test]
+    fn create_below_refuses_a_folder_outside_the_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("downloads");
+        std::fs::create_dir(&root).unwrap();
+        assert!(create_below(&root, &tmp.path().join("elsewhere")).is_err());
+        assert!(create_below(&root, &root.join("..").join("elsewhere")).is_err());
+        assert!(!tmp.path().join("elsewhere").exists());
+    }
 
     #[test]
     fn test_absolute_path() {

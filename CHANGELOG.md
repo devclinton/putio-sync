@@ -256,6 +256,13 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   stayed on disk but counted as not downloaded, and with the Put.io copy gone nothing could
   put that right: Radarr and Sonarr could show it as downloading for good. The Put.io copy
   now stays, the log says why, and the next sync records the file and then deletes it.
+- A download folder that is missing, such as a NAS share that is not mounted, is no longer
+  created on the disk underneath it, where downloads would be hidden once the share came
+  back (073). Downloads wait instead, and Put.io copies are not deleted while the folder
+  is missing, either after a download or when a held-back delete comes due; folders
+  inside the download folder are still created. Free space is no longer read from the
+  disk above a missing folder. `putio-sync download` stops with an error when the
+  configured folder is missing; a folder passed with `--download-dir` is still created.
 - `files list` and the other tables no longer crash on a long name with accented, CJK or
   emoji characters (the name was cut in the middle of a character), and their columns line
   up when names hold wide or combining characters.
