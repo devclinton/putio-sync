@@ -91,6 +91,8 @@ pub struct Telemetry {
     // Feature 032
     pub(crate) bandwidth_limit: Gauge,
     pub(crate) bandwidth_override: IntGauge,
+    // Feature 073
+    pub(crate) download_folder_held: IntGaugeVec,
     pub(crate) downloads_completed: IntCounter,
     pub(crate) downloads_failed: IntCounterVec,
     pub(crate) download_retries: IntCounterVec,
@@ -452,6 +454,14 @@ impl Telemetry {
                 "download_bandwidth_override",
                 "1 while a timed bandwidth pause or slow-down is in force.",
             ))
+            .unwrap(),
+            download_folder_held: IntGaugeVec::new(
+                opts(
+                    "download_folder_held",
+                    "1 for the reason every download is held because of the download folder.",
+                ),
+                &["reason"],
+            )
             .unwrap(),
             downloads_completed: IntCounter::with_opts(opts(
                 "downloads_completed_total",
@@ -1033,6 +1043,7 @@ impl Telemetry {
             Box::new(self.download_workers.clone()),
             Box::new(self.bandwidth_limit.clone()),
             Box::new(self.bandwidth_override.clone()),
+            Box::new(self.download_folder_held.clone()),
             Box::new(self.downloads_completed.clone()),
             Box::new(self.downloads_failed.clone()),
             Box::new(self.download_retries.clone()),
@@ -1169,6 +1180,9 @@ impl Telemetry {
         }
         for s in QueueState::ALL {
             self.queue_items.with_label_values(&[s.as_str()]);
+        }
+        for r in FolderHeldReason::ALL {
+            self.download_folder_held.with_label_values(&[r.as_str()]);
         }
         for r in FailReason::ALL {
             self.downloads_failed.with_label_values(&[r.as_str()]);

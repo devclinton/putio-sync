@@ -307,6 +307,31 @@ pub fn check_folder(path: &Path, putio_used: Option<u64>, create: bool) -> Folde
     check
 }
 
+/// What the marker file says. Plain text for whoever finds it; putio-sync only checks
+/// that the file is there.
+const MARKER_TEXT: &str = "This folder is putio-sync's download folder.\n\
+putio-sync only downloads (and deletes the Put.io copies) while this file is here, so a\n\
+share that is not mounted is never mistaken for it. Do not delete this file.\n";
+
+/// Mark `dir` as the download folder by writing [`MARKER_FILE`] into it (feature 073).
+/// Refuses a folder that does not exist: the marker never creates the folder. A marker
+/// already there is left as it is.
+///
+/// [`MARKER_FILE`]: crate::download_folder::MARKER_FILE
+pub fn write_folder_marker(dir: &Path) -> std::io::Result<()> {
+    if !dir.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("{} is not an existing folder", dir.display()),
+        ));
+    }
+    let marker = dir.join(crate::download_folder::MARKER_FILE);
+    if marker.is_file() {
+        return Ok(());
+    }
+    fs::write(marker, MARKER_TEXT)
+}
+
 fn io_reason(e: &std::io::Error) -> String {
     match e.kind() {
         std::io::ErrorKind::PermissionDenied => "permission denied".to_string(),
@@ -750,6 +775,24 @@ mod tests {
             .any(|w| matches!(w, FolderWarning::LessThanPutioUsed { .. })));
         // No probe file is left behind
         assert_eq!(fs::read_dir(&missing).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn the_marker_is_written_only_into_an_existing_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let missing = tmp.path().join("share/downloads");
+        assert!(write_folder_marker(&missing).is_err());
+        assert!(!tmp.path().join("share").exists(), "nothing is created");
+
+        let marker = tmp.path().join(crate::download_folder::MARKER_FILE);
+        write_folder_marker(tmp.path()).unwrap();
+        assert!(fs::read_to_string(&marker)
+            .unwrap()
+            .contains("Do not delete"));
+        // A marker someone edited is kept
+        fs::write(&marker, "mine").unwrap();
+        write_folder_marker(tmp.path()).unwrap();
+        assert_eq!(fs::read_to_string(&marker).unwrap(), "mine");
     }
 
     #[test]

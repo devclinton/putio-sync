@@ -419,6 +419,16 @@ impl ArrMethod {
 }
 
 label_enum!(
+    /// Why every download is held because of the download folder (feature 073)
+    FolderHeldReason {
+        Missing => "missing",
+        Marker => "marker",
+        Unwritable => "unwritable",
+        Timeout => "timeout",
+    }
+);
+
+label_enum!(
     /// How much the metrics output contains.
     Detail {
         Basic => "basic",

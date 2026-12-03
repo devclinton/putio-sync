@@ -28,6 +28,9 @@ background task (one per manager) probes the folder every second on
 running when the next tick comes, the probe counts as `TimedOut` and no second thread
 starts.
 
+Before the first probe nothing is held; `process_queue` awaits one probe before its first
+claim instead (data-model.md), and the after-download and deferred deletes probe at once.
+
 **Rationale**: `Gates::check` runs under the limiter's lock. A `stat` on a dead NFS or SMB
 mount can block for minutes. The spec requires that a check which does not answer counts as
 unavailable (edge case, FR-005).
@@ -119,8 +122,8 @@ exists and writable rules have no switch (FR-011).
 ## R9. Events, metrics, logs
 
 **Decision**:
-- `EventType::DownloadFolderUnavailable` and `EventType::DownloadFolderBack`, with payload
-  `{ path, reason, held_secs? }`. They are emitted with `events::emit` from the probe task
+- `EventType::DownloadFolderUnavailable` (`download_folder.unavailable`, `{ path, reason }`)
+  and `EventType::DownloadFolderBack` (`download_folder.back`, `{ path, held_secs }`). They are emitted with `events::emit` from the probe task
   on the hold's start and end only. They are modelled on `LocalDiskLow` /
   `LocalDiskRecovered` and added to `core/src/events/schema.json`.
 - A gauge, `putio_sync_download_folder_held{reason="missing|marker|unwritable|timeout"}`,

@@ -781,6 +781,16 @@ pub async fn finish(State(state): State<SetupState>) -> Result<Response, ApiErro
                 check.error.unwrap_or_else(|| "not writable".into())
             )));
         }
+        // The folder chosen here is the real one; mark it so a share that is not
+        // mounted later is not taken for it (feature 073)
+        if what == "download" {
+            putio_sync_core::setup::write_folder_marker(dir).map_err(|e| {
+                ApiError::BadRequest(format!(
+                    "Could not mark {} as the download folder: {e}",
+                    dir.display()
+                ))
+            })?;
+        }
     }
     config
         .save_setup(&state.inner.config_path, created.is_some())

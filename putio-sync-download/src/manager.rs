@@ -70,6 +70,10 @@ pub struct DownloadConfig {
     pub pause_free_space_bytes: u64,
     /// A `pause_free_space_bytes` pause ends once this much is free
     pub resume_free_space_bytes: u64,
+    /// Only download while the download folder holds `.putio-sync-folder` (feature 073).
+    /// Off in [`Default`], which tests and library users build on; on by default in the
+    /// config file, which the daemon reads.
+    pub require_folder_marker: bool,
     /// Number of concurrent download workers
     pub workers: usize,
     /// Delete files from Put.io after successful download
@@ -122,6 +126,7 @@ impl DownloadConfig {
             pause_bytes: self.pause_free_space_bytes,
             resume_bytes: self.resume_free_space_bytes,
             dir: self.target_directory.clone(),
+            require_marker: self.require_folder_marker,
         }
     }
 
@@ -165,6 +170,7 @@ impl Default for DownloadConfig {
             windows: Vec::new(),
             pause_free_space_bytes: 0,
             resume_free_space_bytes: 0,
+            require_folder_marker: false,
             workers: 1,
             delete_after_download: false,
             stream_mp4: true,
@@ -195,6 +201,7 @@ impl From<&putio_sync_core::config::DownloadConfig> for DownloadConfig {
             windows: settings.windows.clone(),
             pause_free_space_bytes: settings.pause_free_space_bytes(),
             resume_free_space_bytes: settings.resume_free_space_bytes(),
+            require_folder_marker: settings.require_folder_marker,
             workers: settings.workers,
             delete_after_download: settings.delete_after_download,
             stream_mp4: settings.stream_mp4,
@@ -837,6 +844,9 @@ pub struct DownloadManager {
     pub(crate) bandwidth: RateLimiter,
     /// The download windows and the free-space pause, asked by `bandwidth` (feature 064)
     gates: Arc<crate::gates::Gates>,
+    /// Probes the download folder and holds every download while it is not the real
+    /// one (feature 073)
+    folder: Arc<crate::folder_guard::FolderGuard>,
     /// The "verify everything" run (feature 034)
     pub(crate) verifier: crate::verify::VerifyRunner,
     /// Moves a file's folder while the processing pipeline stages it (feature 038)
@@ -932,12 +942,15 @@ impl DownloadManager {
     pub fn new(client: Arc<dyn Provider>, database: Arc<Database>, config: DownloadConfig) -> Self {
         let overall_progress = Arc::new(RwLock::new(OverallProgress::new(0, 0)));
         let (bandwidth, gates) = gated_limiter(&config);
+        let folder = crate::folder_guard::FolderGuard::new(gates.clone(), Some(database.clone()));
+        folder.spawn();
 
         Self {
             client,
             database: Some(database),
             bandwidth,
             gates,
+            folder,
             config: Arc::new(RwLock::new(config)),
             progress_trackers: Arc::new(RwLock::new(HashMap::new())),
             progress_event_ms: Arc::new(std::sync::atomic::AtomicU64::new(PROGRESS_EVENT_MS)),
@@ -983,12 +996,15 @@ impl DownloadManager {
 
         warn!("Download manager initialized without database - download tracking disabled");
         let (bandwidth, gates) = gated_limiter(&config);
+        let folder = crate::folder_guard::FolderGuard::new(gates.clone(), None);
+        folder.spawn();
 
         Self {
             client,
             database: None,
             bandwidth,
             gates,
+            folder,
             config: Arc::new(RwLock::new(config)),
             progress_trackers: Arc::new(RwLock::new(HashMap::new())),
             progress_event_ms: Arc::new(std::sync::atomic::AtomicU64::new(PROGRESS_EVENT_MS)),
@@ -1057,6 +1073,8 @@ impl DownloadManager {
 
         self.bandwidth.set_policy(new_config.bandwidth_policy());
         self.gates.set_rules(new_config.gate_rules());
+        // A new folder or marker rule is probed now, not at the next tick
+        self.folder.probe_now().await;
 
         // Update configuration
         {
@@ -1462,18 +1480,29 @@ impl DownloadManager {
     /// Whether the download folder is there to hold the local copies a Put.io delete
     /// relies on. Logs `what` with the reason when it is not.
     async fn download_folder_available(&self, what: &str) -> bool {
-        let dir = self.config.read().await.target_directory.clone();
-        match crate::folder_guard::probe_with_timeout(&dir, false, false).await {
-            Ok(()) => true,
-            Err(reason) => {
+        match self.folder.probe_now().await {
+            None => true,
+            Some(reason) => {
                 warn!(
-                    dir = %dir.display(),
+                    dir = %self.gates.rules().dir.display(),
                     reason = reason.as_str(),
                     "{what}: the download folder is not available"
                 );
                 false
             }
         }
+    }
+
+    /// The download folder guard's last answer (feature 073)
+    pub fn download_folder(&self) -> crate::gates::FolderState {
+        self.gates.folder()
+    }
+
+    /// Probe the download folder now; `None` when it is available (feature 073)
+    pub async fn check_download_folder(
+        &self,
+    ) -> Option<putio_sync_core::download_folder::FolderReason> {
+        self.folder.probe_now().await
     }
 
     /// Delete files from Put.io that the pipeline held back and now released. Each id is
@@ -3488,6 +3517,11 @@ impl DownloadManager {
         if self.bandwidth.is_paused() {
             return Ok(false);
         }
+        // The download folder is missing or not the real one: claim nothing. Before
+        // the first probe has answered, wait for it (feature 073)
+        if self.folder.ensure_probed().await.is_some() {
+            return Ok(false);
+        }
         // The Pause local downloads switch: claim nothing (feature 039, R11)
         if self.nas_paused().await {
             return Ok(false);
@@ -3743,7 +3777,10 @@ impl DownloadManager {
         self.bandwidth.is_paused();
         crate::waiting::QueueState {
             bandwidth: crate::waiting::bandwidth_hold(&self.bandwidth.status()),
-            rule: self.gates.hold().map(crate::waiting::rule_hold),
+            rule: self
+                .gates
+                .hold()
+                .map(|hold| crate::waiting::rule_hold(hold, &target)),
             nas_paused: self.nas_paused().await,
             min_free_bytes,
             free_bytes: (min_free_bytes > 0)

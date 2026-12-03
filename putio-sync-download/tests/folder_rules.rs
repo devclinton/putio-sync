@@ -366,6 +366,8 @@ async fn download_extras(
     ));
     let mut cfg = DownloadConfig::from(&DownloadSettings {
         target_directory: dir.path().to_path_buf(),
+        // A fresh temp folder has no marker (feature 073)
+        require_folder_marker: false,
         delete_after_download,
         rules,
         ..DownloadSettings::default()
@@ -473,6 +475,8 @@ async fn account_wide_patterns_refuse_files() {
     ));
     let settings = DownloadSettings {
         target_directory: dir.path().to_path_buf(),
+        // A fresh temp folder has no marker (feature 073)
+        require_folder_marker: false,
         whitelist_patterns: Some("*.mkv,*.flac,*.txt".to_string()),
         blacklist_patterns: Some("Extras/*".to_string()),
         rules: vec![FolderRule {

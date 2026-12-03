@@ -33,7 +33,9 @@ Beyond downloads and transfers there are events for (feature 057):
 - **Trouble and its end.** `putio.unreachable` / `putio.recovered` (once per outage, after
   60 seconds of failed calls), `auth.expired` (Put.io refused the token),
   `storage.recovered`, `local_disk.low` / `local_disk.recovered` for the download folder's
-  disk, and `arr.unreachable` / `arr.recovered` per Radarr or Sonarr server.
+  disk, `download_folder.unavailable` / `download_folder.back` when downloads are held
+  because the download folder is missing or not the real one, and `arr.unreachable` /
+  `arr.recovered` per Radarr or Sonarr server.
 - **Each part of the work.** `sync.started`, `download.started`, `subtitles.found` /
   `subtitles.missing`, `translation.finished` / `translation.failed` and `cleanup.deleted`.
   `download.progress` is sent at most once per file per 10 seconds and only to a hook or

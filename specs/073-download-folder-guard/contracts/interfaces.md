@@ -47,8 +47,10 @@ Same sign-in and CSRF rules as other settings writes.
 
 | Event | Payload |
 |-------|---------|
-| `download_folder_unavailable` | `{ "path": "...", "reason": "missing" }` |
-| `download_folder_back` | `{ "path": "...", "held_secs": 312 }` |
+| `download_folder.unavailable` | `{ "path": "...", "reason": "missing" }` |
+| `download_folder.back` | `{ "path": "...", "held_secs": 312 }` |
+
+Dot names, like every other event type (`local_disk.low`).
 
 Both are added to `putio-sync-core/src/events/schema.json`. Each is sent once per hold
 (FR-009).
