@@ -1497,6 +1497,7 @@
  "Server URL": "सर्व्हर URL",
  "Server test failed: {0}": "सर्व्हर टेस्ट अयशस्वी: {0}",
  "Service URL": "सर्व्हिस URL",
+ "Set by PUTIO_SYNC_USAGE_STATS": "Set by PUTIO_SYNC_USAGE_STATS",
  "Set by environment (PUTIO_SYNC_APP_ID), so it can't be changed here.": "एन्व्हायर्नमेंटद्वारे सेट (PUTIO_SYNC_APP_ID), त्यामुळे येथे बदलता येत नाही.",
  "Set by environment (PUTIO_SYNC_ARR_PASSWORD)": "एन्व्हायर्नमेंटद्वारे सेट (PUTIO_SYNC_ARR_PASSWORD)",
  "Set by environment (PUTIO_SYNC_{0}_API_KEY)": "एन्व्हायर्नमेंटद्वारे सेट (PUTIO_SYNC_{0}_API_KEY)",

@@ -44,6 +44,8 @@ pub fn test_config(dir: &tempfile::TempDir, api_token: Option<&str>) -> Config {
         ..Default::default()
     };
     config.download.target_directory = dir.path().to_path_buf();
+    // A configured install: the setup wizard marked the download folder (feature 073)
+    putio_sync_core::setup::write_folder_marker(dir.path()).unwrap();
     config.api.auth_token = api_token.map(str::to_string);
     config
 }

@@ -25,6 +25,8 @@ export const EVENTS = [
   ["storage.recovered", "Put.io storage recovered"],
   ["local_disk.low", "Download disk low"],
   ["local_disk.recovered", "Download disk recovered"],
+  ["download_folder.unavailable", "Download folder unavailable"],
+  ["download_folder.back", "Download folder back"],
   ["arr.unreachable", "Radarr / Sonarr unreachable"],
   ["arr.recovered", "Radarr / Sonarr reachable again"],
   ["sync.started", "Sync run started"],

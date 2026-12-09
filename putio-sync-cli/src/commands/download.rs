@@ -130,6 +130,9 @@ pub async fn execute_download(
         windows: old_config.windows.clone(),
         pause_free_space_bytes: old_config.pause_free_space_bytes(),
         resume_free_space_bytes: old_config.resume_free_space_bytes(),
+        // A folder named on the command line was just made or chosen; the marker is
+        // for the configured one (feature 073)
+        require_folder_marker: old_config.require_folder_marker && !explicit_dir,
     };
     let delete_empty_folders_flag = delete_empty_folders.unwrap_or(old_config.delete_empty_folders);
     let sort_order = if let Some(s) = sort {

@@ -137,19 +137,19 @@ timed out), and resume within the check interval with no restart.
 **Independent test**: `cargo test -p putio-sync-download gates` and the PR 2 cases in
 `tests/folder_guard.rs`.
 
-- [ ] T019 Create branch `feat/073-download-folder-guard-2` stacked on PR 1.
-- [ ] T020 [P] [US1] In `putio-sync-core/src/config.rs`, add `DownloadConfig`
+- [X] T019 Create branch `feat/073-download-folder-guard-2` stacked on PR 1.
+- [X] T020 [P] [US1] In `putio-sync-core/src/config.rs`, add `DownloadConfig`
   `require_folder_marker: bool` with `#[serde(default = "default_true")]` (default
   `true`, data-model.md), to `Default` (line ~1325) and the test fixture (line ~3453).
   Add it to `config.example.toml` under `[download]` with the comment from data-model.md.
   Test: an old TOML without the key loads as `true`.
-- [ ] T021 [US1] Test first, in `putio-sync-download/src/gates.rs` tests:
+- [X] T021 [US1] Test first, in `putio-sync-download/src/gates.rs` tests:
   - `set_folder(Some(Marker))` makes `check` return `Hold::Folder { reason: Marker }`,
     even inside a closed window or a space pause ("Priority: `Folder` > `Window` >
     `Space`").
   - `set_folder(None)` clears it.
   - A change of reason keeps `since`.
-- [ ] T022 [US1] In `putio-sync-download/src/gates.rs`:
+- [X] T022 [US1] In `putio-sync-download/src/gates.rs`:
   - Add `Hold::Folder { reason: FolderReason }`.
   - Add `Rules.require_marker` (filled from `require_folder_marker` in `gate_rules`,
     `manager.rs:119`).
@@ -159,7 +159,10 @@ timed out), and resume within the check interval with no restart.
   - Add `folder() -> (Option<FolderReason>, Option<DateTime<Utc>>)`.
   - `check` puts the folder first.
   - The initial state is `held(missing)` until the first probe (data-model.md).
-- [ ] T023 [US1] In `putio-sync-download/src/folder_guard.rs`, add
+  - Built differently: `FolderState { reason, since, probed }`; nothing is held before the
+    first probe, and `process_queue` awaits one before its first claim. The write-test
+    time and the busy flag live in `FolderGuard` (data-model.md, updated).
+- [X] T023 [US1] In `putio-sync-download/src/folder_guard.rs`, add
   `spawn_probe_task(gates, rules_rx/config handle) -> JoinHandle`. Every 1 s it runs
   `probe_with_timeout`:
   - If the last probe is still running, the tick is `Timeout` and no new probe starts.
@@ -168,10 +171,12 @@ timed out), and resume within the check interval with no restart.
   - It calls `gates.set_folder` and acts on the `Transition` (T026).
   - It probes at once when `set_rules` changes `dir` or `require_marker` (hot reload),
     through a `tokio::sync::Notify`.
-- [ ] T024 [US1] In `putio-sync-download/src/manager.rs`, start the probe task in the
+  - Built as `FolderGuard` (`probe_now`, `ensure_probed`, `spawn` with a `Weak` so the
+    task ends with the manager); `update_config` probes at once.
+- [X] T024 [US1] In `putio-sync-download/src/manager.rs`, start the probe task in the
   manager constructor next to `gated_limiter` (line ~327). Stop it on drop or shutdown the
   way other manager tasks stop. Skip it in stream mode.
-- [ ] T025 [US1] Test first, then implement marker adoption (R6) in
+- [X] T025 [US1] Test first, then implement marker adoption (R6) in
   `putio-sync-download/src/folder_guard.rs`, `adopt_marker(db, dir)`. Run it once before
   the first probe when `require_marker` is on, the folder exists and has no marker. It
   reads at most 20 newest completed `downloads` rows with `local_path` under `dir` and
@@ -181,38 +186,43 @@ timed out), and resume within the check interval with no restart.
   - A folder with a recorded file is adopted and downloads.
   - An empty folder is held with `Marker`.
   - A folder whose recorded files are all gone is held.
-- [ ] T026 [US1] Events: add `EventType::DownloadFolderUnavailable` and
+- [X] T026 [US1] Events: add `EventType::DownloadFolderUnavailable` and
   `EventType::DownloadFolderBack`, with payloads `{ path, reason }` and
   `{ path, held_secs }`, in `putio-sync-core/src/events.rs`, modelled on
   `LocalDiskLow` / `LocalDiskRecovered`. Update `putio-sync-core/src/events/schema.json`
   and `EVENTS.md`. The probe task emits them on `Began` and `Ended` only, with a `warn` /
   `info` log line. `Changed` only logs (FR-009). Test: three failed probes in a row emit
   exactly one event.
-- [ ] T027 [P] [US1] Metric: add the gauge `putio_sync_download_folder_held{reason}` in
+- [X] T027 [P] [US1] Metric: add the gauge `putio_sync_download_folder_held{reason}` in
   `putio-sync-telemetry/src/download.rs`, with labels exactly
   `missing|marker|unwritable|timeout`, 1 for the reason in force and 0 for the others. The
   probe task sets it on each transition. Test that the label set is closed.
-- [ ] T028 [P] [US1] Waiting reason: in `putio-sync-download/src/waiting.rs`, add
+- [X] T028 [P] [US1] Waiting reason: in `putio-sync-download/src/waiting.rs`, add
   `code::FOLDER_HOLD = "folder_hold"` and fields `reason`, `path`, and `setting =
   "download.require_folder_marker"` for `marker` only. `rule_hold` takes the path (change
   its call at `manager.rs:3699`). Add the case to `putio-sync-api/ui/waiting.js` and a case
   to `putio-sync-api/tests/ui/waiting.test.mjs`.
-- [ ] T029 [US1] Integration tests in `putio-sync-download/tests/folder_guard.rs`:
+- [X] T029 [US1] Integration tests in `putio-sync-download/tests/folder_guard.rs`:
   - An empty folder with no marker holds: 0 claims and 0 deletes.
   - With `require_folder_marker = false` it downloads.
   - A hot reload of `require_folder_marker` from true to false resumes without a restart.
-- [ ] T030 [US3] Integration test in `putio-sync-download/tests/folder_guard.rs`: start
+- [X] T030 [US3] Integration test in `putio-sync-download/tests/folder_guard.rs`: start
   held (missing), create the folder plus the marker, and the queued file downloads within
   5 s, using `tokio::time` with a real clock and a 5 s timeout (SC-002).
-- [ ] T031 [US1] Integration test in `putio-sync-download/tests/folder_guard.rs`: remove
+- [X] T031 [US1] Integration test in `putio-sync-download/tests/folder_guard.rs`: remove
   the folder while a slow mock download runs. The row ends up pending or retryable, not
   failed, and there are 0 deletes (FR-006).
-- [ ] T032 [US1] CHANGELOG.md, under Unreleased `### Added`: "Downloads wait when the
+- [X] T032 [US1] CHANGELOG.md, under Unreleased `### Added`: "Downloads wait when the
   download folder is missing, has no `.putio-sync-folder` marker, or can't be written to,
   and start again on their own when it is back."
-- [ ] T033 [US1] Run fmt, clippy `-D warnings` and `make ci`, commit PR 2, and run
+- [X] T033 [US1] Run fmt, clippy `-D warnings` and `make ci`, commit PR 2, and run
   `cargo clean`. Then do the NAS check from quickstart.md "On the NAS" steps 1–4, with the
   rollback ready, before proposing the PRs.
+  *NAS, 2026-12-02*: the download folder there is empty (Sonarr and Radarr move every
+  file away), so adoption found nothing and the upgrade held for Marker, as R6 allows;
+  creating the marker ended the hold at once. An empty stand-in folder held with nothing
+  written. No queued file was tried (nothing new on Put.io). A stand-in owned by root
+  stopped in setup mode ("not writable") before the guard ran.
 
 **Checkpoint**: full protection; the queue page explains the hold.
 
@@ -266,13 +276,14 @@ prints the line.
 
 ## Phase 7: User Story 4: confirm a folder, turn the marker off (P3), PR 3
 
-- [ ] T042 [US4] Test first, in `putio-sync-core/src/setup.rs` tests:
+- [X] T042 [US4] (Moved into PR 2, so a fresh install's empty folder is marked by the
+  wizard and not held with no way to confirm it until PR 3.) Test first, in `putio-sync-core/src/setup.rs` tests:
   `write_folder_marker(dir)`.
   - It writes `.putio-sync-folder` with the short text from data-model.md ("no secrets, ids
     or timestamps").
   - It refuses a missing `dir` and creates nothing.
   - It is idempotent.
-- [ ] T043 [US4] Implement `write_folder_marker` in `putio-sync-core/src/setup.rs` and call
+- [X] T043 [US4] Implement `write_folder_marker` in `putio-sync-core/src/setup.rs` and call
   it where the wizard saves the folder: `check_folder` with `create` (line ~231),
   `putio-sync-cli/src/commands/setup.rs`, and `putio-sync-api/src/routes/setup.rs`. Use
   the same function in T025's adoption (replace any local writer).

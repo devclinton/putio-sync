@@ -281,6 +281,19 @@ impl<'a> DownloadRepository<'a> {
         Ok(())
     }
 
+    /// The local paths of the `limit` newest completed downloads, newest first. The
+    /// download folder guard looks for one of them on disk before it marks a folder
+    /// as the real one (feature 073).
+    pub async fn recent_completed_paths(&self, limit: i64) -> DbResult<Vec<String>> {
+        sqlx::query_scalar::<_, String>(
+            "SELECT local_path FROM downloads WHERE status = 'completed' ORDER BY id DESC LIMIT ?",
+        )
+        .bind(limit)
+        .fetch_all(self.pool)
+        .await
+        .map_err(tracked(DbOp::History, "Failed to list recent downloads"))
+    }
+
     /// Every completed download, oldest first, for a verify run (feature 034)
     pub async fn completed_rows(&self) -> DbResult<Vec<Download>> {
         sqlx::query_as::<_, Download>(

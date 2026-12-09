@@ -378,6 +378,10 @@ pub async fn run_setup(
             check.error.unwrap_or_else(|| "not writable".to_string())
         );
     }
+    // The folder chosen here is the real one; mark it so a share that is not mounted
+    // later is not taken for it (feature 073)
+    putio_sync_core::setup::write_folder_marker(&dir)
+        .with_context(|| format!("could not mark {} as the download folder", dir.display()))?;
     config
         .save_setup(path, created.is_some())
         .with_context(|| format!("could not write {}", path.display()))?;
@@ -631,6 +635,10 @@ mod tests {
         let config = Config::load(&path).unwrap();
         assert_eq!(config.download.target_directory, downloads);
         assert!(downloads.is_dir());
+        // Feature 073: the folder chosen here is marked as the real one
+        assert!(downloads
+            .join(putio_sync_core::download_folder::MARKER_FILE)
+            .is_file());
         assert!(!config.watch.enabled);
         let api_token = config.api.auth_token.clone().unwrap();
         assert_eq!(api_token.len(), 64);

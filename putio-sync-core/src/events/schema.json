@@ -32,6 +32,8 @@
         "storage.recovered",
         "local_disk.low",
         "local_disk.recovered",
+        "download_folder.unavailable",
+        "download_folder.back",
         "arr.unreachable",
         "arr.recovered",
         "sync.started",
@@ -83,6 +85,8 @@
     { "properties": { "type": { "const": "storage.recovered" }, "data": { "$ref": "#/$defs/storage_low" } } },
     { "properties": { "type": { "const": "local_disk.low" }, "data": { "$ref": "#/$defs/local_disk" } } },
     { "properties": { "type": { "const": "local_disk.recovered" }, "data": { "$ref": "#/$defs/local_disk" } } },
+    { "properties": { "type": { "const": "download_folder.unavailable" }, "data": { "$ref": "#/$defs/download_folder_unavailable" } } },
+    { "properties": { "type": { "const": "download_folder.back" }, "data": { "$ref": "#/$defs/download_folder_back" } } },
     { "properties": { "type": { "const": "arr.unreachable" }, "data": { "$ref": "#/$defs/arr_unreachable" } } },
     { "properties": { "type": { "const": "arr.recovered" }, "data": { "$ref": "#/$defs/arr_recovered" } } },
     { "properties": { "type": { "const": "sync.started" }, "data": { "$ref": "#/$defs/sync_started" } } },
@@ -303,6 +307,22 @@
         "free_bytes": { "type": "integer" },
         "free_percent": { "type": "number" },
         "summary": { "type": "string" }
+      }
+    },
+    "download_folder_unavailable": {
+      "type": "object",
+      "required": ["path", "reason"],
+      "properties": {
+        "path": { "type": "string" },
+        "reason": { "enum": ["missing", "marker", "unwritable", "timeout"] }
+      }
+    },
+    "download_folder_back": {
+      "type": "object",
+      "required": ["path", "held_secs"],
+      "properties": {
+        "path": { "type": "string" },
+        "held_secs": { "type": "integer" }
       }
     },
     "arr_unreachable": {

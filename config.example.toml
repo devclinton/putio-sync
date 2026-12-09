@@ -111,6 +111,13 @@ workers = 2
 # Default: "./putio-downloads"
 target_directory = "~/Downloads/putio"
 
+# Only download while the folder holds a file named .putio-sync-folder (feature 073).
+# The setup wizard writes it. A share that is not mounted leaves an empty folder in its
+# place, and this keeps putio-sync from filling it (and deleting the Put.io copies).
+# Off: the folder only has to exist and be writable.
+# Default: true
+require_folder_marker = true
+
 # Buffer size in MB for streaming downloads
 # Larger buffer = fewer disk writes but more memory usage
 # Recommended: 8-32 MB

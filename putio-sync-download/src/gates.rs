@@ -1,12 +1,16 @@
-//! The rules that stop every download at once (feature 064): download windows and the
-//! free-space pause.
+//! The rules that stop every download at once: the download folder guard (feature 073),
+//! download windows and the free-space pause (feature 064).
 //!
 //! The shared [`RateLimiter`](crate::RateLimiter) asks [`Gates::check`] about once a
 //! second and treats a hold as a pause, so no worker claims a row and running downloads
 //! wait in place, the way they do for a paused bandwidth schedule. The last answer is
 //! kept for the reason line on the queue and Active pages.
+//!
+//! The folder's state is set from outside, by the probe task in
+//! [`folder_guard`](crate::folder_guard), since a probe may block; `check` only reads it.
 
-use chrono::NaiveDateTime;
+use chrono::{DateTime, NaiveDateTime, Utc};
+use putio_sync_core::download_folder::FolderReason;
 use putio_sync_core::download_window::{space_paused, State, Windows};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -15,6 +19,9 @@ use tracing::{info, warn};
 /// Why every download is stopped
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hold {
+    /// The download folder is not the real one, or not there (feature 073). The folder is
+    /// [`Rules::dir`].
+    Folder { reason: FolderReason },
     /// Outside every download window
     Window {
         /// When the next window starts, on the daemon's wall clock
@@ -37,8 +44,34 @@ pub struct Rules {
     pub pause_bytes: u64,
     /// The free space that ends the pause, in bytes
     pub resume_bytes: u64,
-    /// The download folder, whose volume is measured
+    /// The download folder, whose volume is measured and which the folder guard probes
     pub dir: PathBuf,
+    /// `download.require_folder_marker` (feature 073)
+    pub require_marker: bool,
+}
+
+/// What a [`Gates::set_folder`] changed
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Transition {
+    /// Nothing
+    None,
+    /// The folder was available (or not yet probed) and is now held
+    Began(FolderReason),
+    /// Still held, for another reason
+    Changed(FolderReason),
+    /// Available again after a hold of this many seconds
+    Ended(u64),
+}
+
+/// The folder guard's state
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FolderState {
+    /// Why the folder is held; `None` when it is available or not yet probed
+    pub reason: Option<FolderReason>,
+    /// When the hold began
+    pub since: Option<DateTime<Utc>>,
+    /// A probe has answered since start
+    pub probed: bool,
 }
 
 /// Reads the free bytes of a folder's volume; `None` when it can't be read
@@ -49,6 +82,7 @@ struct Inner {
     space_paused: bool,
     last_free: u64,
     hold: Option<Hold>,
+    folder: FolderState,
 }
 
 /// The windows and the free-space pause, with the pause's memory
@@ -72,6 +106,7 @@ impl Gates {
                 space_paused: false,
                 last_free: 0,
                 hold: None,
+                folder: FolderState::default(),
             }),
             free,
         }
@@ -87,8 +122,44 @@ impl Gates {
         self.lock().rules = rules;
     }
 
-    /// What stops every download at wall-clock time `local`, if anything. A window
-    /// comes before the free-space pause. Logs when a hold begins and ends.
+    /// The settings in force
+    pub fn rules(&self) -> Rules {
+        self.lock().rules.clone()
+    }
+
+    /// Record a probe's answer: `None` is available. The caller logs and emits the
+    /// event for the returned change; a new reason during a hold keeps its start.
+    pub fn set_folder(&self, reason: Option<FolderReason>) -> Transition {
+        let mut inner = self.lock();
+        let was = inner.folder;
+        inner.folder.probed = true;
+        inner.folder.reason = reason;
+        match (was.reason, reason) {
+            (None, Some(r)) => {
+                inner.folder.since = Some(Utc::now());
+                Transition::Began(r)
+            }
+            (Some(a), Some(b)) if a != b => Transition::Changed(b),
+            (Some(_), None) => {
+                inner.folder.since = None;
+                let held = was
+                    .since
+                    .map(|t| (Utc::now() - t).num_seconds().max(0) as u64)
+                    .unwrap_or(0);
+                Transition::Ended(held)
+            }
+            _ => Transition::None,
+        }
+    }
+
+    /// The folder guard's state
+    pub fn folder(&self) -> FolderState {
+        self.lock().folder
+    }
+
+    /// What stops every download at wall-clock time `local`, if anything. The download
+    /// folder comes first, then a window, then the free-space pause. Logs when a window
+    /// or pause begins and ends (the folder guard logs its own).
     pub fn check(&self, local: NaiveDateTime) -> Option<Hold> {
         let mut inner = self.lock();
         let window = match inner.rules.windows.state(local) {
@@ -133,7 +204,8 @@ impl Gates {
             (true, None) => info!("Inside a download window: downloads run"),
             _ => {}
         }
-        inner.hold = window.or(space);
+        let folder = inner.folder.reason.map(|reason| Hold::Folder { reason });
+        inner.hold = folder.or(window).or(space);
         inner.hold
     }
 
@@ -252,6 +324,54 @@ mod tests {
         // The pause is off; the window now holds
         assert!(matches!(g.check(at(12, 1)), Some(Hold::Window { .. })));
         assert_eq!(g.check(at(2, 0)), None);
+    }
+
+    #[test]
+    fn the_folder_comes_before_a_window_and_the_space_pause() {
+        let (g, free) = gates(Rules {
+            windows: nights(),
+            pause_bytes: 10 * GB,
+            resume_bytes: 15 * GB,
+            ..Rules::default()
+        });
+        free.store(GB, Ordering::SeqCst);
+        assert_eq!(
+            g.set_folder(Some(FolderReason::Marker)),
+            Transition::Began(FolderReason::Marker)
+        );
+        let folder = Some(Hold::Folder {
+            reason: FolderReason::Marker,
+        });
+        assert_eq!(g.check(at(12, 0)), folder);
+        assert_eq!(g.check(at(2, 0)), folder);
+        assert_eq!(g.set_folder(None), Transition::Ended(0));
+        assert!(matches!(g.check(at(2, 0)), Some(Hold::Space { .. })));
+    }
+
+    #[test]
+    fn a_new_reason_keeps_when_the_hold_began() {
+        let (g, _) = gates(Rules::default());
+        assert!(!g.folder().probed);
+        assert_eq!(g.check(at(12, 0)), None, "not held before the first probe");
+        assert_eq!(g.set_folder(None), Transition::None);
+        assert!(g.folder().probed);
+        g.set_folder(Some(FolderReason::Missing));
+        let since = g.folder().since.unwrap();
+        assert_eq!(
+            g.set_folder(Some(FolderReason::Missing)),
+            Transition::None,
+            "the same reason again is no change"
+        );
+        assert_eq!(
+            g.set_folder(Some(FolderReason::Timeout)),
+            Transition::Changed(FolderReason::Timeout)
+        );
+        let now = g.folder();
+        assert_eq!(now.reason, Some(FolderReason::Timeout));
+        assert_eq!(now.since, Some(since));
+        assert!(matches!(g.set_folder(None), Transition::Ended(_)));
+        assert_eq!(g.folder().since, None);
+        assert_eq!(g.check(at(12, 0)), None);
     }
 
     #[test]
