@@ -2086,3 +2086,50 @@ async fn file_gone_from_putio_and_not_downloaded_fails_the_item() {
     assert_eq!(blocklist, BlocklistState::None);
     gone.expect(1).assert_async().await;
 }
+
+#[tokio::test]
+async fn bare_magnet_is_named_by_hash_until_putio_knows_the_name() {
+    let mut h = Harness::new().await;
+    let _category = h.category_created().await;
+    // Put.io names a transfer it has no metadata for by the magnet link itself
+    let bare = format!("magnet:?xt=urn:btih:{}&dn=", HASH.to_uppercase());
+    let pending =
+        transfer("IN_QUEUE", 0, None, None).replace("\"Show.S01E01\"", &format!("{bare:?}"));
+    let _add = h
+        .putio
+        .mock("POST", "/transfers/add")
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(format!(r#"{{"transfer":{pending},"status":"OK"}}"#))
+        .create_async()
+        .await;
+    let service = h.service(vec![]);
+    let dir = format!("{}/sonarr/", h.target().display());
+
+    let AddOutcome::Added(item) = service
+        .add(AddSource::Magnet(bare), Some(&dir))
+        .await
+        .unwrap()
+    else {
+        panic!("expected a new item");
+    };
+    assert_eq!(item.name, HASH);
+
+    // Still fetching metadata: the link is no name either
+    let list = h.transfers(&[pending]).await;
+    service.refresh().await;
+    assert_eq!(
+        h.db.arr().get_by_hash(HASH).await.unwrap().unwrap().name,
+        HASH
+    );
+    list.remove_async().await;
+
+    // Put.io has the torrent's name now
+    h.transfers(&[transfer("DOWNLOADING", 10, None, None)])
+        .await;
+    service.refresh().await;
+    assert_eq!(
+        h.db.arr().get_by_hash(HASH).await.unwrap().unwrap().name,
+        "Show.S01E01"
+    );
+}
