@@ -120,6 +120,10 @@ export async function request(method, path, body, signal = undefined) {
 export const get = (path, signal) => request("GET", path, undefined, signal);
 export const post = (path, body) => request("POST", path, body);
 export const put = (path, body) => request("PUT", path, body);
+/** Feature 073: probe the download folder now (**Check now**) */
+export const checkDownloadFolder = () => post("/download-folder/check");
+/** Feature 073: mark the configured folder, or `path`, as the real download folder */
+export const confirmDownloadFolder = (path) => post("/download-folder/confirm", path ? { path } : undefined);
 
 // Configuration assistant (feature 015)
 export const settingsAssistant = () => get("/settings/assistant");

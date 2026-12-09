@@ -1,7 +1,7 @@
 // Doctor page: the latest health report grouped by area, Run now, and fixes. A fix that
 // deletes previews first and asks; the others apply to what the preview lists.
 
-import { get, post } from "../api.js";
+import { checkDownloadFolder, get, post } from "../api.js";
 import { confirm, docs, h, poll, refill, toast, toastError } from "../app.js";
 import { dateTime, relative } from "../format.js";
 import { linkParts } from "../settings/sections.js";
@@ -82,6 +82,18 @@ async function runNow() {
   } finally {
     setBusy(false);
   }
+}
+
+// Feature 073: probe the download folder at once, so a held queue goes on, then check again
+async function checkFolder() {
+  if (busy) return;
+  try {
+    await checkDownloadFolder();
+  } catch (e) {
+    toastError(e);
+    return;
+  }
+  await runNow();
 }
 
 function showError(e) {
@@ -176,6 +188,9 @@ function check(k) {
           )
         : null,
       k.id === "library" ? h("p", {}, h("a", { class: "btn btn-small", href: "#/library" }, "Open Library check")) : null,
+      k.id === "download_dir" && k.status !== "ok"
+        ? h("p", {}, h("button", { type: "button", class: "btn btn-small", disabled: busy, onclick: checkFolder }, "Check now"))
+        : null,
       k.fixes.length
         ? h(
             "div",

@@ -128,11 +128,19 @@ async fn download_settings_round_trip() {
             "verify_max_redownloads",
             "verify_read_limit_mb_per_sec",
             "verify_follow_bandwidth_pause",
+            "require_folder_marker",
         ],
     );
+    assert_eq!(body["require_folder_marker"], json!(true));
 
     put_changed(&app, path, body.clone(), "workers", json!(5)).await;
     assert_eq!(saved(&app).download.workers, 5);
+
+    // Feature 073: the marker switch saves, and a body without it leaves it alone
+    let mut current = body.clone();
+    current["workers"] = json!(5);
+    put_changed(&app, path, current, "require_folder_marker", json!(false)).await;
+    assert!(!saved(&app).download.require_folder_marker);
 
     put_invalid(&app, path, body.clone(), "workers", json!(0)).await;
     put_invalid(&app, path, body.clone(), "buffer_size_mb", json!(0)).await;

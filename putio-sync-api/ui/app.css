@@ -397,6 +397,7 @@ main { max-width: 1160px; margin: 0 auto; padding: 40px 40px 80px; outline: none
 .btn-icon { min-width: 36px; min-height: 36px; padding: 0; border-radius: 10px; font-size: 1.05rem; line-height: 1; }
 
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+.toolbar.inline { display: inline-flex; vertical-align: middle; margin-top: 4px; }
 .row-actions { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
 .sync-line { display: flex; align-items: center; flex-wrap: wrap; }
 

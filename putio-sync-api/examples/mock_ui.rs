@@ -37,6 +37,8 @@
 //! (its NAS download is held while Put.io keeps going), the folder `Documentaries/Planet`
 //! has a paused file, and Recently finished holds one done and one failed item.
 //! `MOCK_NAS_PAUSED=1` starts with the Pause local downloads switch on.
+//! Feature 073: `MOCK_FOLDER_HELD=1` starts with the download folder unmarked, so downloads
+//! are held and Status shows why, with Check now and Use this folder.
 //! Feature 042: the Stats page's "Rejected releases" and "Magnet lookups" tiles count a
 //! week of seeded release checks: fakes rejected before and on Put.io, magnets found in
 //! itorrents.net or sent to Put.io, and one older reject that only 30d and longer show.
@@ -984,6 +986,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     };
     config.download.target_directory = root.clone();
+    // Feature 073: `MOCK_FOLDER_HELD=1` leaves the folder unmarked, so the queue holds
+    // for Marker and Status shows the headline with Check now and Use this folder
+    if !std::env::var("MOCK_FOLDER_HELD").is_ok_and(|v| v == "1") {
+        putio_sync_core::setup::write_folder_marker(&root)?;
+    }
     config.download.blocked_extensions = vec!["exe".to_string()];
     config.api.auth_token = Some(API_TOKEN.to_string());
     config.arr = ArrConfig {

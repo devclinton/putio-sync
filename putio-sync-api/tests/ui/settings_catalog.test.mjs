@@ -43,3 +43,10 @@ test("a card that no section lists goes in the section that edits its key", () =
   assert.equal(e.detail, "Downloads › Streaming");
   assert.equal(e.href, "#/settings/downloads?field=set-download-stream_mode");
 });
+
+test("the folder marker switch (073) is found where the waiting reason links to", () => {
+  const groups = [{ id: "download", key: "download", title: "Downloads", fields: [["require_folder_marker", "Require folder marker", "Hold downloads until the folder has its .putio-sync-folder file", "b"]] }];
+  const e = buildCatalog(groups).find((x) => x.label === "Require folder marker");
+  assert.equal(e.section, "downloads");
+  assert.equal(e.href, "#/settings/downloads?field=set-download-require_folder_marker");
+});

@@ -485,6 +485,10 @@ pub struct DownloadSettings {
     pub verify_read_limit_mb_per_sec: Option<u64>,
     #[serde(default)]
     pub verify_follow_bandwidth_pause: Option<bool>,
+    /// Hold downloads until the folder has its `.putio-sync-folder` file (feature 073).
+    /// Missing in a PUT body leaves it unchanged.
+    #[serde(default)]
+    pub require_folder_marker: Option<bool>,
 }
 
 /// File watcher configuration
@@ -956,6 +960,7 @@ const DOWNLOAD_LIVE: &[&str] = &[
     "verify_max_redownloads",
     "verify_read_limit_mb_per_sec",
     "verify_follow_bandwidth_pause",
+    "require_folder_marker",
 ];
 
 /// Watcher fields the daemon's watcher and watch loop pick up at the next scan
@@ -1005,6 +1010,7 @@ fn download_view(config: &Config) -> DownloadSettings {
         verify_max_redownloads: Some(config.download.verify_max_redownloads),
         verify_read_limit_mb_per_sec: Some(config.download.verify_read_limit_mb_per_sec),
         verify_follow_bandwidth_pause: Some(config.download.verify_follow_bandwidth_pause),
+        require_folder_marker: Some(config.download.require_folder_marker),
     }
 }
 
@@ -1260,6 +1266,9 @@ fn apply_download(settings: DownloadSettings, config: &mut Config) -> Result<(),
     }
     if let Some(follow) = settings.verify_follow_bandwidth_pause {
         config.download.verify_follow_bandwidth_pause = follow;
+    }
+    if let Some(marker) = settings.require_folder_marker {
+        config.download.require_folder_marker = marker;
     }
     Ok(())
 }

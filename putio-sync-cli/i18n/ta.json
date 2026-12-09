@@ -81,7 +81,6 @@
  "Could not read {0}: {1}": "{0}-ஐப் படிக்க முடியவில்லை: {1}",
  "Crash reports are written next to the config file when putio-sync panics, and when it stopped without a chance to write one. Nothing is sent anywhere: `open` prints a prefilled GitHub issue link (and opens it in your browser) for you to review and submit.": "putio-sync பேனிக் ஆகும்போதும், அறிக்கை எழுத வாய்ப்பின்றி நின்றுவிடும்போதும், செயலிழப்பு அறிக்கைகள் கட்டமைப்புக் கோப்புக்கு அருகில் எழுதப்படும். எதுவும் எங்கும் அனுப்பப்படாது: `open` முன்நிரப்பிய GitHub சிக்கல் இணைப்பை அச்சிடும் (அதை உங்கள் உலாவியிலும் திறக்கும்); நீங்கள் பார்த்துச் சமர்ப்பிக்கலாம்.",
  "Crashes": "செயலிழப்புகள்",
- "Create the folder or fix `download.target_directory` in the config.": "கோப்புறையை உருவாக்கவும் அல்லது கட்டமைப்பில் `download.target_directory`-ஐச் சரிசெய்யவும்.",
  "Daemon check interval in seconds": "டீமன் சரிபார்ப்பு இடைவெளி வினாடிகளில்",
  "Database": "தரவுத்தளம்",
  "Date Range:": "தேதி வரம்பு:",

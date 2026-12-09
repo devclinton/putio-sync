@@ -1498,6 +1498,17 @@ impl DownloadManager {
         self.gates.folder()
     }
 
+    /// The folder the guard probes: `download.target_directory` in force
+    pub fn download_folder_path(&self) -> PathBuf {
+        self.gates.rules().dir
+    }
+
+    /// Probe the download folder now and answer the new state (feature 073, Check now)
+    pub async fn recheck_folder(&self) -> crate::gates::FolderState {
+        self.folder.probe_now().await;
+        self.gates.folder()
+    }
+
     /// Probe the download folder now; `None` when it is available (feature 073)
     pub async fn check_download_folder(
         &self,

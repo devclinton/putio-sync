@@ -8,6 +8,7 @@ pub mod auth;
 pub mod bandwidth;
 pub mod crash;
 pub mod doctor;
+pub mod download_folder;
 pub mod history;
 pub mod hooks;
 pub mod library;
