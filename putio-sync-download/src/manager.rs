@@ -317,9 +317,6 @@ impl Drop for SpaceGuard {
     }
 }
 
-/// Free bytes on the volume that holds (or will hold) `dir`. A directory that doesn't
-/// exist yet is measured through its nearest existing parent, since the download creates
-/// it. `None` when it can't be read; that is logged at most every [`SPACE_WARN_EVERY`].
 /// A limiter following `config`'s bandwidth settings, held by its download windows and
 /// free-space pause (feature 064)
 fn gated_limiter(config: &DownloadConfig) -> (RateLimiter, Arc<crate::gates::Gates>) {
@@ -334,34 +331,25 @@ fn gated_limiter(config: &DownloadConfig) -> (RateLimiter, Arc<crate::gates::Gat
     (limiter, gates)
 }
 
+/// Free bytes on the volume that holds `dir`. `None` when it can't be read, missing
+/// included: a download folder that is not there is a share that is not mounted, and its
+/// parent's disk is the wrong one to measure (feature 073). Logged at most every
+/// [`SPACE_WARN_EVERY`].
 fn free_bytes_of(dir: &Path, warned: &Mutex<Option<Instant>>) -> Option<u64> {
-    let mut probe = dir;
-    loop {
-        match putio_sync_telemetry::gauges::disk_usage(probe) {
-            Ok((free, _)) => return Some(free),
-            Err(e) => {
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    if let Some(parent) = probe.parent() {
-                        probe = if parent.as_os_str().is_empty() {
-                            Path::new(".")
-                        } else {
-                            parent
-                        };
-                        continue;
-                    }
-                }
-                let mut last = locked(warned);
-                if last.is_none_or(|t| t.elapsed() >= SPACE_WARN_EVERY) {
-                    *last = Some(Instant::now());
-                    warn!(
-                        dir = %dir.display(),
-                        error = %e,
-                        "Can't read free space of the download folder; new downloads are \
-                         on hold until it can be read (or set min_free_space_mb = 0)"
-                    );
-                }
-                return None;
+    match putio_sync_telemetry::gauges::disk_usage(dir) {
+        Ok((free, _)) => Some(free),
+        Err(e) => {
+            let mut last = locked(warned);
+            if last.is_none_or(|t| t.elapsed() >= SPACE_WARN_EVERY) {
+                *last = Some(Instant::now());
+                warn!(
+                    dir = %dir.display(),
+                    error = %e,
+                    "Can't read free space of the download folder; new downloads are \
+                     on hold until it can be read (or set min_free_space_mb = 0)"
+                );
             }
+            None
         }
     }
 }
@@ -1471,6 +1459,23 @@ impl DownloadManager {
         *write_locked(&self.arrived_steps) = steps;
     }
 
+    /// Whether the download folder is there to hold the local copies a Put.io delete
+    /// relies on. Logs `what` with the reason when it is not.
+    async fn download_folder_available(&self, what: &str) -> bool {
+        let dir = self.config.read().await.target_directory.clone();
+        match crate::folder_guard::probe_with_timeout(&dir, false, false).await {
+            Ok(()) => true,
+            Err(reason) => {
+                warn!(
+                    dir = %dir.display(),
+                    reason = reason.as_str(),
+                    "{what}: the download folder is not available"
+                );
+                false
+            }
+        }
+    }
+
     /// Delete files from Put.io that the pipeline held back and now released. Each id is
     /// checked against its `downloads` row first: a file whose download is not completed
     /// and on disk is never deleted.
@@ -1479,6 +1484,11 @@ impl DownloadManager {
         let Some(db) = self.database.as_ref() else {
             return result;
         };
+        // With the download folder gone (a share not mounted), nothing is known to be on
+        // disk: every delete waits for the next tick (feature 073)
+        if !self.download_folder_available("Put.io deletes wait").await {
+            return result;
+        }
         let mut ok = Vec::new();
         for id in file_ids {
             match db.downloads().find_by_file_id(id.clone()).await {
@@ -1604,8 +1614,15 @@ impl DownloadManager {
         } else {
             config.target_directory.join(&relative_path)
         };
-        if !dir.exists() {
-            std::fs::create_dir_all(&dir).map_err(DownloadError::IoError)?;
+        // Only folders inside the download folder are made; a missing download folder is
+        // a share that is not mounted, and the file waits for it (feature 073)
+        if !dir.is_dir() {
+            putio_sync_core::path_utils::create_below(&config.target_directory, &dir).map_err(
+                |e| match e {
+                    putio_sync_core::error::CoreError::IoError(io) => DownloadError::IoError(io),
+                    other => DownloadError::InvalidInput(other.to_string()),
+                },
+            )?;
         }
 
         let choice = if file.overwrite {
@@ -3870,12 +3887,14 @@ impl DownloadManager {
                             "Downloaded"
                         );
 
-                        // Delete from Put.io if configured
+                        // Delete from Put.io if configured, and only while the download
+                        // folder is still there (feature 073)
                         if !result.keep_remote
                             && config
                                 .effective(&queue_item.relative_path)
                                 .delete_after_download
                                 .value
+                            && self.download_folder_available("Kept on Put.io").await
                         {
                             let gate = read_locked(&self.delete_gate).clone();
                             let deferred = match gate {
@@ -5298,11 +5317,12 @@ mod tests {
     }
 
     #[test]
-    fn free_bytes_walks_up_to_an_existing_parent() {
+    fn free_bytes_of_a_missing_folder_is_unknown_not_its_parents() {
         let dir = tempfile::tempdir().unwrap();
         let warned = Mutex::new(None);
-        assert!(free_bytes_of(&dir.path().join("not/yet/made"), &warned).is_some());
-        assert!(warned.lock().unwrap().is_none(), "no warning for that");
+        assert!(free_bytes_of(dir.path(), &warned).is_some());
+        assert!(free_bytes_of(&dir.path().join("not/mounted"), &warned).is_none());
+        assert!(warned.lock().unwrap().is_some(), "logged once");
     }
 
     #[test]

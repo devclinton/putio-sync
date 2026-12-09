@@ -12,7 +12,7 @@ use putio_sync_core::filter::{parse_size, sort_files, FileFilter, SortField};
 use putio_sync_core::t;
 use putio_sync_db::Database;
 use putio_sync_download::{DownloadConfig, DownloadFile, DownloadManager};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 use tracing::{debug, error, info, warn};
@@ -64,6 +64,7 @@ pub async fn execute_download(
 
     // Build new DownloadConfig with fields that map directly
     let mut target_directory = old_config.target_directory.clone();
+    let explicit_dir = dir.is_some();
     if let Some(d) = dir {
         info!("CLI override - original dir argument: {:?}", d);
         target_directory = putio_sync_core::path_utils::expand_path(d)
@@ -73,6 +74,8 @@ pub async fn execute_download(
             target_directory.display()
         );
     }
+
+    prepare_download_folder(&target_directory, explicit_dir)?;
 
     let mut buffer_size_mb = old_config.buffer_size_mb;
     if let Some(bs) = buffer_size {
@@ -196,6 +199,45 @@ pub async fn execute_download(
     result
 }
 
+/// Make sure the download folder is there before anything downloads (feature 073). A
+/// folder named with `--download-dir` is created when missing, since the user asked for
+/// it just now. The configured one is not: it may be a share that is not mounted, and
+/// creating it would put downloads on the wrong disk.
+fn prepare_download_folder(dir: &Path, explicit: bool) -> Result<()> {
+    if dir.is_dir() {
+        return Ok(());
+    }
+    if dir.exists() {
+        return Err(anyhow!("Download folder {} is not a folder", dir.display()));
+    }
+    if !explicit {
+        return Err(anyhow!(
+            "Download folder {} does not exist; it is not created automatically. \
+             Create it, mount the share it lives on, or pass --download-dir",
+            dir.display()
+        ));
+    }
+    info!("Creating download folder: {}", dir.display());
+    std::fs::create_dir_all(dir)
+        .with_context(|| format!("Failed to create download folder: {}", dir.display()))
+}
+
+/// Whether the download folder is still there, so a Put.io copy may be deleted. Logs why
+/// not when it is gone.
+async fn download_folder_present(dir: &Path) -> bool {
+    match putio_sync_download::folder_guard::probe_with_timeout(dir, false, false).await {
+        Ok(()) => true,
+        Err(reason) => {
+            warn!(
+                dir = %dir.display(),
+                reason = reason.as_str(),
+                "Kept on Put.io: the download folder is not available"
+            );
+            false
+        }
+    }
+}
+
 /// Run a single download operation
 #[allow(clippy::too_many_arguments)]
 async fn run_single_download(
@@ -214,20 +256,6 @@ async fn run_single_download(
     _progress_style: ProgressStyle,
 ) -> Result<()> {
     let start_time = Instant::now();
-
-    // Create target directory if it doesn't exist
-    if !download_config.target_directory.exists() {
-        info!(
-            "Creating target directory: {}",
-            download_config.target_directory.display()
-        );
-        std::fs::create_dir_all(&download_config.target_directory).with_context(|| {
-            format!(
-                "Failed to create target directory: {}",
-                download_config.target_directory.display()
-            )
-        })?;
-    }
 
     // Initialize database - use fallback if it fails
     let database = match Database::new(&db_path).await {
@@ -343,8 +371,12 @@ async fn run_single_download(
                     files_downloaded += 1;
 
                     // Delete from the provider if requested, unless the download kept it
-                    // (a same-size local file whose checksum could not be checked)
-                    if delete_after_download && !result.keep_remote {
+                    // (a same-size local file whose checksum could not be checked) or the
+                    // download folder is gone (073)
+                    if delete_after_download
+                        && !result.keep_remote
+                        && download_folder_present(&download_config.target_directory).await
+                    {
                         match client.delete_files(vec![file.id.clone()]).await {
                             Ok(_) => info!("Deleted from the provider: {}", file.name),
                             Err(e) => {
@@ -626,6 +658,35 @@ fn format_size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_configured_download_folder_that_is_missing_is_not_created() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("share").join("downloads");
+        let err = prepare_download_folder(&dir, false).unwrap_err();
+        assert!(
+            err.to_string().contains("not created automatically"),
+            "{err}"
+        );
+        assert!(!tmp.path().join("share").exists());
+    }
+
+    #[test]
+    fn a_download_folder_given_on_the_command_line_is_created() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("new").join("downloads");
+        prepare_download_folder(&dir, true).unwrap();
+        assert!(dir.is_dir());
+        // There already: fine either way
+        prepare_download_folder(&dir, false).unwrap();
+    }
+
+    #[tokio::test]
+    async fn no_put_io_delete_while_the_download_folder_is_gone() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(download_folder_present(tmp.path()).await);
+        assert!(!download_folder_present(&tmp.path().join("gone")).await);
+    }
 
     #[test]
     fn test_parse_sort_order() {
