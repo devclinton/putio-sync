@@ -21,7 +21,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 use thiserror::Error;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 /// Why a cleanup run did not happen or did not finish
 #[derive(Debug, Error)]
@@ -161,13 +161,22 @@ impl EmptyFolderCleanup {
             nested: settings.config.nested,
             keep: settings.keep,
         };
-        info!(
-            trigger = trigger.as_str(),
-            dry_run,
-            min_age_hours = settings.config.min_age_hours,
-            nested = settings.config.nested,
-            "Empty-folder cleanup started"
-        );
+        // A dry run (a preview, or the hourly doctor check) changes nothing: debug only
+        if dry_run {
+            debug!(
+                trigger = trigger.as_str(),
+                min_age_hours = settings.config.min_age_hours,
+                nested = settings.config.nested,
+                "Empty-folder cleanup preview started"
+            );
+        } else {
+            info!(
+                trigger = trigger.as_str(),
+                min_age_hours = settings.config.min_age_hours,
+                nested = settings.config.nested,
+                "Empty-folder cleanup started"
+            );
+        }
 
         let report = match putio.remove_empty_folders(&options).await {
             Ok(report) => report,
@@ -180,23 +189,29 @@ impl EmptyFolderCleanup {
             }
         };
 
+        if dry_run {
+            debug!(
+                trigger = trigger.as_str(),
+                scanned = report.scanned,
+                would_remove = report.removed.len(),
+                kept_protected = report.kept_protected,
+                kept_too_new = report.kept_too_new,
+                kept_by_user = report.kept_by_user,
+                failures = report.failures.len(),
+                "Empty-folder cleanup preview finished"
+            );
+            return Ok(report);
+        }
         for folder in &report.removed {
             info!(
                 folder_id = folder.id,
                 path = %folder.path,
                 age_hours = folder.age_hours,
-                dry_run,
-                "{}",
-                if dry_run {
-                    "Would remove empty Put.io folder"
-                } else {
-                    "Removed empty Put.io folder"
-                }
+                "Removed empty Put.io folder"
             );
         }
         info!(
             trigger = trigger.as_str(),
-            dry_run,
             scanned = report.scanned,
             removed = report.removed.len(),
             kept_protected = report.kept_protected,
@@ -206,22 +221,20 @@ impl EmptyFolderCleanup {
             "Empty-folder cleanup finished"
         );
 
-        if !dry_run {
-            metrics::deleted(report.removed.len());
-            for _ in report
-                .failures
-                .iter()
-                .filter(|f| f.step == FailedStep::Delete)
-            {
-                metrics::delete_failed();
-            }
-            let result = if report.failures.is_empty() {
-                SyncResult::Success
-            } else {
-                SyncResult::Failure
-            };
-            metrics::record_run(trigger, result);
+        metrics::deleted(report.removed.len());
+        for _ in report
+            .failures
+            .iter()
+            .filter(|f| f.step == FailedStep::Delete)
+        {
+            metrics::delete_failed();
         }
+        let result = if report.failures.is_empty() {
+            SyncResult::Success
+        } else {
+            SyncResult::Failure
+        };
+        metrics::record_run(trigger, result);
         Ok(report)
     }
 }

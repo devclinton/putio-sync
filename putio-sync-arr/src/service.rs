@@ -603,7 +603,7 @@ impl ArrService {
         let transfer = self.send_to_putio(&hash, &category, payload).await?;
 
         let name = name
-            .or_else(|| Some(transfer.name.clone()).filter(|n| !n.trim().is_empty()))
+            .or_else(|| real_name(&transfer.name).map(str::to_string))
             .unwrap_or_else(|| hash.clone());
         repo.insert(&NewArrItem {
             hash: &hash,
@@ -1386,6 +1386,14 @@ impl ArrService {
             }
             return Ok(());
         };
+
+        // Added as a bare magnet: named by its hash until Put.io has the torrent's name
+        if !has_real_name(item) {
+            if let Some(name) = real_name(&transfer.name) {
+                info!(hash = %item.hash, name, "arr item named from Put.io");
+                repo.set_name(&item.hash, name).await?;
+            }
+        }
 
         if item.state == ArrState::Failed {
             if transfer.status == "ERROR" {
@@ -2235,6 +2243,18 @@ fn delete_allowed(target: &Path, path: &Path, mut protected: Vec<PathBuf>) -> bo
 /// A category name as `[arr.categories.<name>]` and a release are compared
 fn category_key(category: &str) -> String {
     category.trim().trim_matches('/').to_lowercase()
+}
+
+/// A transfer name worth showing: Put.io names a magnet it has no metadata for by the
+/// link itself
+fn real_name(name: &str) -> Option<&str> {
+    let name = name.trim();
+    (!name.is_empty() && !name.starts_with("magnet:")).then_some(name)
+}
+
+/// Whether an item has more than its hash (or a magnet link) for a name
+fn has_real_name(item: &ArrItem) -> bool {
+    item.name != item.hash && real_name(&item.name).is_some()
 }
 
 #[cfg(test)]
