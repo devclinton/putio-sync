@@ -171,6 +171,9 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Changed
 
+- A quieter log at the default level. The "Starting download sync" line every sync interval
+  and the empty-folder cleanup previews (the hourly doctor check runs one) are debug only.
+  Real cleanups still log at info.
 - Usage stats now tell "not asked yet" apart from "no"; `PUTIO_SYNC_USAGE_STATS=0|1` answers for
   headless installs.
 - A download link that the download server says is gone (`410` or `404`) is asked for
@@ -362,7 +365,8 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   that receives and tallies it.
 
 ### Fixed
-
+- A Radarr/Sonarr item added as a magnet link with no name is named by its hash until
+  Put.io knows the torrent's name, then by that name. It used to show the whole magnet link.
 - A Radarr/Sonarr item no longer gets stuck when its transfer finishes on Put.io almost at
   once. The folder sync could download and delete the file before the *arr saw it finish,
   and the item then asked Put.io for the missing file every 20 seconds and was never

@@ -2537,7 +2537,8 @@ impl DownloadManager {
     }
 
     async fn sync_downloads_inner(&self) -> DownloadResult<SyncStats> {
-        info!("Starting download sync...");
+        // Every sync interval: debug, so a quiet day does not fill the log
+        debug!("Starting download sync...");
         self.requeue_transient().await;
         Ok(self.enqueue_tree_inner(0, false, true, None).await?.stats)
     }

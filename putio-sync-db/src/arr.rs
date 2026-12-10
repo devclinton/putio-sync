@@ -487,6 +487,17 @@ impl<'a> ArrRepository<'a> {
     }
 
     /// Store the outcome of a blocklist call
+    /// Give an item its real name, once Put.io knows it
+    pub async fn set_name(&self, hash: &str, name: &str) -> DbResult<()> {
+        sqlx::query("UPDATE arr_items SET name = ? WHERE hash = ?")
+            .bind(name)
+            .bind(hash)
+            .execute(self.pool)
+            .await
+            .map_err(tracked(DbOp::Other, "Failed to rename arr item"))?;
+        Ok(())
+    }
+
     pub async fn set_blocklist(
         &self,
         hash: &str,
