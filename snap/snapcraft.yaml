@@ -14,7 +14,7 @@ description: |
 
   Features:
 
-  * Background daemon with a web UI (port 15432) in 35 languages that works on
+  * Background daemon with a web UI (port 15432) in 40 languages that works on
     desktop and phone, in light or dark mode, with a setup wizard
   * Status, download queue, Put.io file browser, transfers, history, stats and
     logs pages

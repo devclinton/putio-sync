@@ -89,6 +89,10 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 - The daily usage summary (schema 2) adds which pages, settings and features were used in
   the last 7 days and UI error signatures, as rough buckets. Never messages, addresses or
   paths.
+- Five more languages in the web UI and the CLI: Amharic (`am`), Gujarati (`gu`), Kannada
+  (`kn`), Persian (`fa`, shown right to left) and Punjabi (`pa`, in Gurmukhi). That makes 39
+  languages besides English. These five catalogs are written by hand, not by the
+  translation service.
 - Release search (068): a search box that finds releases through your own Prowlarr or
   Jackett (the Torznab API) and adds a result in one click. Set the feed address and API
   key under **Settings › Integrations › Release search** or `[search]` in the config

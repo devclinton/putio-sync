@@ -48,25 +48,30 @@ pub const EN: Lang = lang("en", "English");
 /// English first, then the web UI's languages in its order
 pub const LANGS: &[Lang] = &[
     EN,
+    lang("am", "አማርኛ"),
     rtl("ar", "العربية"),
     lang("bn", "বাংলা"),
     lang("da", "Dansk"),
     lang("de", "Deutsch"),
     lang("es", "Español"),
+    rtl("fa", "فارسی"),
     lang("fi", "Suomi"),
     lang("fil", "Filipino"),
     lang("fr", "Français"),
+    lang("gu", "ગુજરાતી"),
     lang("ha", "Hausa"),
     rtl("he", "עברית"),
     lang("hi", "हिन्दी"),
     lang("id", "Bahasa Indonesia"),
     lang("it", "Italiano"),
     lang("ja", "日本語"),
+    lang("kn", "ಕನ್ನಡ"),
     lang("ko", "한국어"),
     lang("mr", "मराठी"),
     lang("ms", "Bahasa Melayu"),
     lang("nb", "Norsk bokmål"),
     lang("nl", "Nederlands"),
+    lang("pa", "ਪੰਜਾਬੀ"),
     lang("pl", "Polski"),
     lang("pt", "Português"),
     lang("pt-PT", "Português (Portugal)"),
@@ -600,7 +605,7 @@ mod tests {
         let ours: Vec<&str> = LANGS.iter().map(|l| l.code).collect();
         assert_eq!(ours, web);
         let rtl: Vec<&str> = LANGS.iter().filter(|l| l.rtl).map(|l| l.code).collect();
-        assert_eq!(rtl, ["ar", "he", "ur"]);
+        assert_eq!(rtl, ["ar", "fa", "he", "ur"]);
     }
 
     #[test]

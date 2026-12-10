@@ -1,7 +1,7 @@
 ## Language
 
 The CLI's help, command output, prompts, table headers and doctor report come in the web
-UI's 34 languages as well as English. The language is the first of these that names one
+UI's 39 languages as well as English. The language is the first of these that names one
 putio-sync has:
 
 1. `--lang <code>`, anywhere on the command line: `putio-sync --lang de status`

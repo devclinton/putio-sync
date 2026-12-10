@@ -22,7 +22,7 @@ const SERVICE = { ar: "ar-AE" };
 // Product names, kept as they are when they are the whole string
 const NAMES = new Set(["Put.io", "putio-sync", "Radarr", "Sonarr", "Plex", "Jellyfin", "Emby", "Tailscale", "OpenSubtitles", "Whisper", "Transmission", "DLNA", "NAS"]);
 // Languages not written in Latin script: any English word left in them is untranslated
-const NON_LATIN = new Set(["ar", "bn", "he", "hi", "ja", "ko", "mr", "ru", "ta", "te", "th", "uk", "ur", "zh", "zh-TW"]);
+const NON_LATIN = new Set(["am", "ar", "bn", "fa", "gu", "he", "hi", "ja", "kn", "ko", "mr", "pa", "ru", "ta", "te", "th", "uk", "ur", "zh", "zh-TW"]);
 // English left as it was: the service sent the source back (several words, or any word in a
 // language not written in Latin script)
 const untranslated = (lang, en, out) => out === en && (NON_LATIN.has(lang) ? /[a-z]{3}/ : /[a-z]{2,} [a-z]{2,}/).test(en);
