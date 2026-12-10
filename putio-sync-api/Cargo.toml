@@ -63,7 +63,7 @@ reqwest = { workspace = true }
 chrono = "0.4"
 
 # Base64 encoding/decoding
-base64 = "0.22"
+base64 = "0.23"
 
 # UUID generation
 uuid = { version = "1.6", features = ["v4"] }
@@ -76,6 +76,8 @@ sha2 = "0.10"
 getrandom = "0.2"
 
 [dev-dependencies]
+# The stand-in provider for tests (069); never a normal dependency feature
+putio-sync-client = { path = "../putio-sync-client", features = ["testing"] }
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = "3.8"
 reqwest = { workspace = true }

@@ -2,7 +2,9 @@
 //! Unix only: the fakes are shell scripts. No real ffmpeg or Whisper server is used.
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
+mod scripts;
+
+use scripts::script;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -10,13 +12,6 @@ use mockito::Matcher;
 use putio_sync_core::subtitles::TranscriptionConfig;
 use putio_sync_subtitles::engine::{self, EngineError, Outcome, VideoRequest};
 use putio_sync_subtitles::modes::ModePlan;
-
-fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
-    let p = dir.join(name);
-    std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-    p
-}
 
 /// A fake ffmpeg and ffprobe (1500 s of video) in their own folder
 fn tools(dir: &Path) -> PathBuf {

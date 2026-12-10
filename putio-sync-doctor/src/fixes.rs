@@ -108,12 +108,12 @@ async fn per_item(ctx: &Ctx, fix: FixId, keys: &[String]) -> Applied {
         };
         let result = match fix {
             FixId::TransfersRetry => ctx
-                .client
+                .putio()
                 .retry_transfer(id)
                 .await
                 .map_err(|e| e.to_string()),
             FixId::TransfersReadd => ctx
-                .client
+                .putio()
                 .readd_transfer(id)
                 .await
                 .map(|_| ())

@@ -15,14 +15,20 @@
 use crate::config::Config;
 use crate::error::{CoreError, CoreResult};
 use crate::net_guard::{self, GuardedResolver, Reach};
+use crate::ui_events::{
+    error_count_bucket, usage_bucket, ERROR_KINDS, ERROR_NAMES, FEATURES, PAGES, ROUTE_GROUPS,
+    SECTIONS,
+};
 use chrono::{DateTime, Duration as Span, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The payload's version; a receiver rejects any other
-pub const SCHEMA: u32 = 1;
+pub const SCHEMA: u32 = 2;
 /// Hours between two sends
 pub const INTERVAL_HOURS: i64 = 24;
 /// Longest random delay before a send, in seconds
@@ -40,33 +46,48 @@ pub const BUNDLED_PLUGINS: &[&str] = &[
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 static FILE_LOCK: Mutex<()> = Mutex::new(());
 
+/// The project's receiver; empty until the receiver is deployed, so nothing is sent yet
+pub const PROJECT_ENDPOINT: &str = "";
+/// Set to `1` or `0` to answer for a headless install; it wins over the config file
+pub const ENV_ANSWER: &str = "PUTIO_SYNC_USAGE_STATS";
+
+/// Whether the user has been asked, and what they said
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Answer {
+    /// No answer yet: nothing is recorded or sent
+    Unanswered,
+    /// Yes
+    Yes,
+    /// No
+    No,
+}
+
 /// `[usage_stats]`
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, Default)]
 #[serde(default)]
 pub struct UsageStatsConfig {
-    /// Send the payload once a day (also needs an `endpoint`)
-    pub enabled: bool,
-    /// Where to POST it: an http(s) URL; empty means no receiver
-    pub endpoint: String,
+    /// The answer: absent means not asked yet, `false` means asked and declined
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// Where to POST: an http(s) URL; absent means the project's receiver, empty means no receiver
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
 }
 
 impl UsageStatsConfig {
-    /// Both keys at their defaults
+    /// Both keys absent (an answered `false` is not the default, so it is written)
     pub fn is_default(&self) -> bool {
         *self == Self::default()
     }
 
-    /// Whether anything can be sent: on, with an endpoint
-    pub fn active(&self) -> bool {
-        self.enabled && !self.endpoint.trim().is_empty()
-    }
-
-    /// Check `endpoint`: empty, or an http(s) URL with a host and no embedded credentials
+    /// Check `endpoint`: absent or empty, or an http(s) URL with a host and no embedded
+    /// credentials
     pub fn validate(&self) -> CoreResult<()> {
-        let endpoint = self.endpoint.trim();
-        if endpoint.is_empty() {
-            return Ok(());
-        }
+        let endpoint = match self.endpoint.as_deref().map(str::trim) {
+            None | Some("") => return Ok(()),
+            Some(endpoint) => endpoint,
+        };
         let bad = |why: &str| {
             Err(CoreError::ConfigError(format!(
                 "invalid usage_stats.endpoint: {why}"
@@ -89,6 +110,61 @@ impl UsageStatsConfig {
     }
 }
 
+/// The answer: `PUTIO_SYNC_USAGE_STATS` (`1`/`0`) wins; an empty or unknown value counts as unset
+/// (an unknown one logs a warning once)
+pub fn answer(config: &UsageStatsConfig) -> Answer {
+    answer_with(config, std::env::var(ENV_ANSWER).ok().as_deref())
+}
+
+/// [`answer`] with the variable's value passed in
+pub fn answer_with(config: &UsageStatsConfig, env: Option<&str>) -> Answer {
+    static WARNED: AtomicBool = AtomicBool::new(false);
+    match env.map(str::trim) {
+        Some("1") => return Answer::Yes,
+        Some("0") => return Answer::No,
+        None | Some("") => {}
+        Some(_) => {
+            if !WARNED.swap(true, Ordering::Relaxed) {
+                tracing::warn!("{ENV_ANSWER} must be 1 or 0; ignoring it");
+            }
+        }
+    }
+    match config.enabled {
+        Some(true) => Answer::Yes,
+        Some(false) => Answer::No,
+        None => Answer::Unanswered,
+    }
+}
+
+/// Whether `PUTIO_SYNC_USAGE_STATS` (`1` or `0`) is deciding the answer, so the saved one is ignored
+pub fn env_override() -> bool {
+    env_override_with(std::env::var(ENV_ANSWER).ok().as_deref())
+}
+
+/// [`env_override`] with the variable's value passed in
+pub fn env_override_with(env: Option<&str>) -> bool {
+    matches!(env.map(str::trim), Some("1" | "0"))
+}
+
+/// Whether the answer is yes: usage is recorded
+pub fn recording(config: &UsageStatsConfig) -> bool {
+    answer(config) == Answer::Yes
+}
+
+/// Where reports go: the configured endpoint, else [`PROJECT_ENDPOINT`]; empty means nowhere
+pub fn endpoint(config: &UsageStatsConfig) -> &str {
+    config
+        .endpoint
+        .as_deref()
+        .unwrap_or(PROJECT_ENDPOINT)
+        .trim()
+}
+
+/// Whether anything can be sent: recording, with an endpoint
+pub fn sending(config: &UsageStatsConfig) -> bool {
+    recording(config) && !endpoint(config).is_empty()
+}
+
 /// What the payload needs besides the config
 #[derive(Debug, Clone, Default)]
 pub struct Inputs {
@@ -100,6 +176,182 @@ pub struct Inputs {
     pub library_bytes: u64,
     /// Whether any crash report is kept
     pub crash_reports: bool,
+    /// Web UI usage and error counts for the last 7 days
+    pub ui: UiCounts,
+}
+
+/// The signature of a UI error, as counted. No message, ever.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ErrorKey {
+    /// One of the error kinds
+    pub kind: String,
+    /// An error name, or for `api` errors a route group
+    pub name: String,
+    /// A shipped script (`pages/status.js`), or `other`
+    pub file: String,
+    /// Line number; for `api` errors the HTTP status
+    pub line: u32,
+}
+
+/// Raw web UI counts for the running version, over the last 7 days. Independent of the
+/// database types; the API layer maps rows into it.
+#[derive(Debug, Clone, Default)]
+pub struct UiCounts {
+    /// `(kind, name, count)` with kind `page`, `section` or `feature`
+    pub usage: Vec<(String, String, u64)>,
+    /// Error signatures and their counts
+    pub errors: Vec<(ErrorKey, u64)>,
+}
+
+/// One stored web UI row with its summed count, as the database holds it
+#[derive(Debug, Clone)]
+pub struct UiRow {
+    /// `page`, `section`, `feature` or an error kind
+    pub kind: String,
+    /// Page, section, feature, error name or route group
+    pub name: String,
+    /// Script an error came from; empty for usage
+    pub file: String,
+    /// Line (HTTP status for `api` errors); 0 for usage
+    pub line: u32,
+    /// The putio-sync version that recorded the row
+    pub version: String,
+    /// Summed count
+    pub count: u64,
+}
+
+/// First day of the 7-day window (today and the six days before), UTC, as `YYYY-MM-DD`
+pub fn ui_window_start(now: DateTime<Utc>) -> String {
+    (now - Span::days(6)).format("%Y-%m-%d").to_string()
+}
+
+fn shipped_file(file: &str) -> bool {
+    let ok = |s: &str| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    };
+    let mut parts = file.split('/');
+    let (first, second, third) = (parts.next(), parts.next(), parts.next());
+    if third.is_some() {
+        return false;
+    }
+    let leaf = second.or(first).unwrap_or("");
+    let dir_ok = second.is_none() || first.is_some_and(ok);
+    dir_ok && leaf.strip_suffix(".js").is_some_and(ok)
+}
+
+impl UiCounts {
+    /// Counts for `version` only, from stored rows. Free text cannot pass: an error name
+    /// outside the fixed lists becomes `other`, a file that is not a shipped script name
+    /// becomes `other`, and a row of any other kind is dropped.
+    pub fn from_rows(rows: impl IntoIterator<Item = UiRow>, version: &str) -> UiCounts {
+        let mut out = UiCounts::default();
+        for r in rows.into_iter().filter(|r| r.version == version) {
+            match r.kind.as_str() {
+                "page" | "section" | "feature" => out.usage.push((r.kind, r.name, r.count)),
+                k if ERROR_KINDS.contains(&k) => {
+                    let names = if k == "api" {
+                        ROUTE_GROUPS
+                    } else {
+                        ERROR_NAMES
+                    };
+                    let name = if names.contains(&r.name.as_str()) {
+                        r.name
+                    } else {
+                        "other".into()
+                    };
+                    let file = if r.file == "other" || shipped_file(&r.file) {
+                        r.file
+                    } else {
+                        "other".into()
+                    };
+                    out.errors.push((
+                        ErrorKey {
+                            kind: r.kind,
+                            name,
+                            file,
+                            line: r.line.min(1_000_000),
+                        },
+                        r.count,
+                    ));
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+}
+
+/// Most error signatures in one payload
+pub const MAX_UI_ERRORS: usize = 20;
+
+/// The web UI part of the payload: buckets only
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct UiSummary {
+    /// Every page, with its usage bucket
+    pub pages: BTreeMap<String, String>,
+    /// Every settings section, with its usage bucket
+    pub sections: BTreeMap<String, String>,
+    /// Every feature, with its usage bucket
+    pub features: BTreeMap<String, String>,
+    /// Up to [`MAX_UI_ERRORS`] error signatures, most counted first
+    pub errors: Vec<UiErrorOut>,
+}
+
+/// One error signature with a bucketed count
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct UiErrorOut {
+    /// Error kind
+    pub kind: String,
+    /// Error name or route group
+    pub name: String,
+    /// Shipped script or `other`
+    pub file: String,
+    /// Line, or HTTP status for `api` errors
+    pub line: u32,
+    /// `1`, `2-10` or `11+`
+    pub count: String,
+}
+
+fn summarize(counts: &UiCounts) -> UiSummary {
+    let map = |kind: &str, list: &[&str]| -> BTreeMap<String, String> {
+        list.iter()
+            .map(|name| {
+                let n: u64 = counts
+                    .usage
+                    .iter()
+                    .filter(|(k, nm, _)| k == kind && nm == name)
+                    .map(|(_, _, c)| *c)
+                    .sum();
+                (name.to_string(), usage_bucket(n).to_string())
+            })
+            .collect()
+    };
+    let mut errors: Vec<&(ErrorKey, u64)> = counts.errors.iter().filter(|(_, n)| *n > 0).collect();
+    errors.sort_by(|(a, an), (b, bn)| {
+        bn.cmp(an)
+            .then_with(|| a.kind.cmp(&b.kind))
+            .then_with(|| a.file.cmp(&b.file))
+            .then_with(|| a.line.cmp(&b.line))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    UiSummary {
+        pages: map("page", PAGES),
+        sections: map("section", SECTIONS),
+        features: map("feature", FEATURES),
+        errors: errors
+            .into_iter()
+            .take(MAX_UI_ERRORS)
+            .map(|(k, n)| UiErrorOut {
+                kind: k.kind.clone(),
+                name: k.name.clone(),
+                file: k.file.clone(),
+                line: k.line,
+                count: error_count_bucket(*n).to_string(),
+            })
+            .collect(),
+    }
 }
 
 /// The JSON that is sent
@@ -121,6 +373,8 @@ pub struct Payload {
     pub features: Features,
     /// Size buckets
     pub sizes: Sizes,
+    /// Web UI usage and error buckets for the last 7 days
+    pub ui: UiSummary,
 }
 
 /// Which features are on
@@ -251,6 +505,7 @@ pub fn payload(config: &Config, inputs: &Inputs, install_id: &str) -> Payload {
             files_per_day: files_per_day_bucket(inputs.downloads_7d).to_string(),
             library: library_bucket(inputs.library_bytes).to_string(),
         },
+        ui: summarize(&inputs.ui),
     }
 }
 
@@ -385,7 +640,7 @@ impl Schedule {
         last_attempt: Option<DateTime<Utc>>,
         now: DateTime<Utc>,
     ) -> bool {
-        if !config.active() {
+        if !sending(config) {
             self.armed = None;
             return false;
         }
@@ -466,14 +721,14 @@ pub async fn send_now(
     now: DateTime<Utc>,
     reach: Reach,
 ) -> Result<(), SendError> {
-    if !config.usage_stats.active() {
+    if !sending(&config.usage_stats) {
         return Err(SendError::NotActive);
     }
     let stamp = now.to_rfc3339();
     let state = update(state_file, |s| s.last_attempt = Some(stamp.clone()))
         .map_err(|e| SendError::NotSaved(e.to_string()))?;
     let body = payload(config, inputs, &state.install_id);
-    match post(config.usage_stats.endpoint.trim(), &body, reach).await {
+    match post(endpoint(&config.usage_stats), &body, reach).await {
         Ok(()) => {
             let _ = update(state_file, |s| s.last_sent = Some(stamp.clone()));
             Ok(())
@@ -488,6 +743,13 @@ pub async fn send_now(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn env_override_is_only_one_or_zero() {
+        assert!(env_override_with(Some("1")) && env_override_with(Some(" 0 ")));
+        assert!(!env_override_with(None) && !env_override_with(Some("")));
+        assert!(!env_override_with(Some("maybe")));
+    }
 
     #[test]
     fn files_per_day_edges() {
@@ -519,8 +781,8 @@ mod tests {
     fn endpoint_validation() {
         let ok = |e: &str| {
             UsageStatsConfig {
-                enabled: false,
-                endpoint: e.into(),
+                enabled: Some(false),
+                endpoint: Some(e.into()),
             }
             .validate()
             .is_ok()
@@ -550,8 +812,8 @@ mod tests {
 
     fn on() -> UsageStatsConfig {
         UsageStatsConfig {
-            enabled: true,
-            endpoint: "https://stats.example/".into(),
+            enabled: Some(true),
+            endpoint: Some("https://stats.example/".into()),
         }
     }
 
@@ -581,8 +843,8 @@ mod tests {
         let mut s = Schedule::new(Duration::ZERO);
         let off = UsageStatsConfig::default();
         let no_endpoint = UsageStatsConfig {
-            enabled: true,
-            endpoint: "  ".into(),
+            enabled: Some(true),
+            endpoint: Some("  ".into()),
         };
         assert!(!s.due(&off, None, at(100)));
         assert!(!s.due(&no_endpoint, None, at(100)));
@@ -597,5 +859,20 @@ mod tests {
     fn a_last_attempt_in_the_future_does_not_stall() {
         let mut s = Schedule::new(Duration::ZERO);
         assert!(s.due(&on(), Some(at(500)), at(0)));
+    }
+
+    #[test]
+    fn env_answer_wins() {
+        let yes = UsageStatsConfig {
+            enabled: Some(true),
+            endpoint: None,
+        };
+        let none = UsageStatsConfig::default();
+        assert_eq!(answer_with(&yes, Some("0")), Answer::No);
+        assert_eq!(answer_with(&none, Some("1")), Answer::Yes);
+        assert_eq!(answer_with(&yes, Some("maybe")), Answer::Yes);
+        assert_eq!(answer_with(&none, Some("maybe")), Answer::Unanswered);
+        assert_eq!(answer_with(&yes, Some("")), Answer::Yes);
+        assert_eq!(answer_with(&none, None), Answer::Unanswered);
     }
 }

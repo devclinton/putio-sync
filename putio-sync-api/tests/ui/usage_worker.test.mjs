@@ -13,6 +13,21 @@ const kv = () => {
 const post = (body, headers = {}) => new Request("https://x/", { method: "POST", headers: { "content-type": "application/json", "content-length": String(new TextEncoder().encode(body).length), ...headers }, body });
 const streamOf = (bytes) => new ReadableStream({ start(c) { c.enqueue(bytes); c.close(); } });
 
+const good2 = () => {
+  const p = good();
+  const m = (list) => Object.fromEntries(list.map((n) => [n, "0"]));
+  p.schema = 2;
+  p.ui = {
+    pages: m(["status", "active", "queue", "putio", "files", "transfers", "search", "history", "stats", "doctor", "library", "logs", "settings", "update", "news"]),
+    sections: m(["general", "notifications", "putio", "downloads", "rules", "integrations", "plugins", "media-server", "network", "sign-in", "advanced"]),
+    features: m(["palette_open", "tour_start", "tour_finish", "help_open", "guide_open", "pick_files", "release_search", "organise_run", "workbench_open", "provider_switch", "manual_sync", "clear_completed", "update_check", "crash_report_view"]),
+    errors: [],
+  };
+  p.ui.pages.settings = "1-5";
+  p.ui.errors = [{ kind: "uncaught", name: "TypeError", file: "pages/status.js", line: 42, count: "2-10" }];
+  return p;
+};
+
 const good = () => ({
   schema: 1,
   install_id: "11111111-2222-4333-8444-555555555555",
@@ -49,7 +64,8 @@ test("anything off the allow-list is refused", () => {
   const cases = {
     "extra top key": (p) => (p.ip = "1.2.3.4"),
     "missing key": (p) => delete p.sizes,
-    "other schema": (p) => (p.schema = 2),
+    "other schema": (p) => (p.schema = 3),
+    "ui on schema 1": (p) => (p.ui = good2().ui),
     "bad id": (p) => (p.install_id = "bobs-nas"),
     "id not v4": (p) => (p.install_id = "11111111-2222-1333-8444-555555555555"),
     "bad version": (p) => (p.version = "1.2.3; drop"),
@@ -126,4 +142,73 @@ test("/summary is 404 unless PUBLIC_SUMMARY=1", async () => {
   assert.equal((await worker.fetch(get(), { STATS: kv() })).status, 404);
   assert.equal((await worker.fetch(get(), { STATS: kv(), PUBLIC_SUMMARY: "0" })).status, 404);
   assert.equal((await worker.fetch(get(), { STATS: kv(), PUBLIC_SUMMARY: "1" })).status, 200);
+});
+
+test("schema 2: a valid payload counts pages and errors", () => {
+  const r = validate(good2());
+  assert.equal(r.ok, true);
+  const keys = r.counts.map(([f, v]) => `${f}:${v}`);
+  assert.ok(keys.includes("page:settings:1-5"));
+  assert.ok(keys.includes("error:uncaught:TypeError:pages/status.js:42"));
+  assert.ok(!keys.some((k) => k.startsWith("page:status")));
+});
+
+test("schema 1 still passes and has no ui counts", () => {
+  const r = validate(good());
+  assert.equal(r.ok, true);
+  assert.ok(!r.counts.some(([f]) => f === "page"));
+});
+
+test("schema 2 without ui, or with a bad ui, is refused", () => {
+  const noUi = good2();
+  delete noUi.ui;
+  assert.equal(validate(noUi).ok, false);
+  const file = (f) => {
+    const p = good2();
+    p.ui.errors[0].file = f;
+    return validate(p);
+  };
+  assert.deepEqual(file("../x"), { ok: false, error: "ui" });
+  assert.equal(file("pages/status.js").ok, true);
+  assert.equal(file("settings/form.js").ok, true);
+  assert.equal(file("other").ok, true);
+  assert.equal(file("a/b/c.js").ok, false);
+  assert.equal(file("/pages/status.js").ok, false);
+  assert.equal(file("Status.js").ok, false);
+  const mut = {
+    "missing page": (p) => delete p.ui.pages.news,
+    "unknown page": (p) => (p.ui.pages.evil = "0"),
+    "bad bucket": (p) => (p.ui.pages.status = "7"),
+    "bad kind": (p) => (p.ui.errors[0].kind = "x"),
+    "bad name": (p) => (p.ui.errors[0].name = "Secret"),
+    "api needs a route group": (p) => ((p.ui.errors[0].kind = "api"), (p.ui.errors[0].name = "TypeError")),
+    "negative line": (p) => (p.ui.errors[0].line = -1),
+    "huge line": (p) => (p.ui.errors[0].line = 1000001),
+    "float line": (p) => (p.ui.errors[0].line = 1.5),
+    "bad count": (p) => (p.ui.errors[0].count = "5"),
+    "message key": (p) => (p.ui.errors[0].message = "x"),
+    "21 errors": (p) => (p.ui.errors = Array.from({ length: 21 }, () => p.ui.errors[0])),
+  };
+  for (const [name, f] of Object.entries(mut)) {
+    const p = good2();
+    f(p);
+    assert.deepEqual(validate(p), { ok: false, error: "ui" }, name);
+  }
+});
+
+test("schema 2 api errors take a route group", () => {
+  const p = good2();
+  p.ui.errors = [{ kind: "api", name: "settings", file: "api.js", line: 500, count: "1" }];
+  assert.equal(validate(p).ok, true);
+});
+
+test("the largest valid schema 2 payload fits in the body limit", () => {
+  const p = good2();
+  for (const sec of ["pages", "sections", "features"]) for (const k of Object.keys(p.ui[sec])) p.ui[sec][k] = "1-5";
+  p.ui.errors = Array.from({ length: 20 }, () => ({ kind: "rejection", name: "ReferenceError", file: "settings/form.js", line: 1000000, count: "2-10" }));
+  p.build = "container";
+  p.features.plugins = ["discord", "emby", "jellyfin", "ntfy", "plex", "pushover", "telegram"];
+  p.version = "123.123.123-rc.1234567890";
+  assert.equal(validate(p).ok, true);
+  assert.ok(new TextEncoder().encode(JSON.stringify(p)).length <= MAX_BODY);
 });

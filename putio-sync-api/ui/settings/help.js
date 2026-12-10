@@ -29,6 +29,7 @@ function decorate(card) {
     if (on === Boolean(open)) return;
     if (open) open.remove();
     open = on ? panel(panelId, help) : null;
+    if (on) globalThis.putioReport?.({ type: "feature", name: "help_open" });
     if (open) heading.after(open);
     button.setAttribute("aria-expanded", String(on));
   };

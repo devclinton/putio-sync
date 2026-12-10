@@ -9,6 +9,7 @@
   <link rel="icon" href="data:,">
   <!-- Applies the saved appearance before first paint -->
   <script src="/assets/theme.js"></script>
+  <script src="/assets/errors.js"></script>
   <link rel="stylesheet" href="/assets/app.css">
   <script type="module" src="/assets/app.js"></script>
 </head>
@@ -24,6 +25,7 @@
       <a href="#/putio" data-page="putio">Put.io</a>
       <a href="#/files" data-page="files" data-more>Local files</a>
       <a href="#/transfers" data-page="transfers" data-more>Transfers</a>
+      <a href="#/search" data-page="search" data-more hidden>Release search</a>
       <a href="#/history" data-page="history" data-more>History</a>
       <a href="#/stats" data-page="stats" data-more>Stats</a>
       <a href="#/doctor" data-page="doctor" data-more>Doctor</a>
@@ -45,6 +47,7 @@
   </div>
 
   <div id="crash" class="crash-slot"></div>
+  <div id="consent" class="crash-slot"></div>
 
   <main id="view" tabindex="-1">
     <noscript>

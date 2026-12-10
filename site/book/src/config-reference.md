@@ -36,6 +36,28 @@ Put.io app settings (`[putio]`, feature 013)
 |-----|------|---------|-------------|---------|-------------|
 | `app_id` | string | unset | `PUTIO_SYNC_APP_ID` | live | Public app ID for the device link (put.io/link). `PUTIO_SYNC_APP_ID` overrides it; it overrides the built-in one. |
 
+## `[provider]`
+
+Which cloud provider this install uses (`[provider]`, feature 069)
+
+| Key | Type | Default | Environment | Applies | Description |
+|-----|------|---------|-------------|---------|-------------|
+| `name` | string | `"putio"` |  | restart | The provider to use: `putio` (the default) or `real-debrid`. |
+
+### `[providers.<name>]`
+
+More providers to use beside the default one, each with its own token (`[providers.<name>]`, feature 071)
+
+| Key | Type | Default | Environment | Applies | Description |
+|-----|------|---------|-------------|---------|-------------|
+| `enabled` | true or false | `true` |  | restart | Whether this provider is used. `false` keeps the token and leaves the provider out. |
+| `token` | string | unset |  | live | The provider's API token. |
+| `client_id` | string | unset |  | live | Written by Real-Debrid's device sign-in: the client id made for this install. |
+| `client_secret` | string | unset |  | live | Written by the device sign-in: the client's secret. |
+| `refresh_token` | string | unset |  | live | Written by the device sign-in: what a new token is asked for with. |
+| `token_expires_at` | whole number | unset |  | live | Written by the device sign-in: when the token runs out, in seconds since 1970. The token is renewed before then and the new one saved here. |
+| `existing` | `"ignore"` or `"download"` | unset |  | restart | Real-Debrid: what to do with the torrents the account holds that putio-sync did not add, `ignore` or `download`. Unset: `ignore` beside another provider, `download` when Real-Debrid is the only one. |
+
 ## `[sync]`
 
 Sync configuration
@@ -78,6 +100,7 @@ Download configuration
 | `min_free_space_mb` | whole number | `5120` |  | live | Hold new downloads while the download folder has less than this much free space, in MB (1 MB = 1 048 576 bytes); a file that would take the free space below it waits too. 0 turns the check off (default 5120, 5 GB) |
 | `pause_free_space_mb` | whole number | `0` |  | live | Pause every download while the download folder has less than this much free space, in MB; 0 turns it off (feature 064) |
 | `resume_free_space_mb` | whole number | `0` |  | live | Downloads paused by `pause_free_space_mb` start again once this much is free, in MB; 0 means `pause_free_space_mb` plus 1024 |
+| `require_folder_marker` | true or false | `true` |  | live | Only download while the download folder holds `.putio-sync-folder` (feature 073), so an empty stand-in for a share that is not mounted is never used. Off: the folder need only exist and be writable. |
 | `max_retries` | whole number | `3` |  | live | Maximum number of retry attempts for failed downloads (default: 3) |
 | `retry_initial_delay_secs` | whole number | `1` |  | live | Initial retry delay in seconds (doubles with each retry) |
 | `delete_empty_folders` | true or false | `true` |  | live | Delete empty folders after downloading all files from them (default: true) |
@@ -154,6 +177,7 @@ Watch configuration
 | `parent_folder_id` | whole number | `0` |  | live | Parent folder ID for uploaded torrents (None or 0 for root) |
 | `archive_directory` | path | unset |  | live | Archive directory for processed torrents (moves files here after upload) |
 | `delete_after_upload` | true or false | `false` |  | live | Delete torrent files after successful upload |
+| `provider` | string | unset |  | restart | The provider files dropped in the watch folders are added to, when several are in use. Unset is the default provider. |
 
 ## `[notifications]`
 
@@ -329,6 +353,18 @@ Subtitles: wanted languages and optional transcription (feature 025)
 | `timeout_secs` | whole number | `3600` |  | live | How long to wait for the callback, 60..=86400 seconds |
 | `headers` | table of strings | `{}` |  | live | Extra request headers; values are secrets |
 
+## `[search]`
+
+Release search through the user's own Prowlarr or Jackett (feature 068)
+
+| Key | Type | Default | Environment | Applies | Description |
+|-----|------|---------|-------------|---------|-------------|
+| `kind` | one of `"prowlarr"`, `"jackett"` | `"prowlarr"` |  | live | The program that serves the feed: `prowlarr` or `jackett`. |
+| `url` | string | `""` |  | live | The Torznab feed address, for example `http://prowlarr.lan:9696/1/api` (Prowlarr, one indexer) or `http://jackett.lan:9117/api/v2.0/indexers/all/results/torznab` (Jackett, all indexers). Empty turns release search off. |
+| `api_key` | string | `""` | `PUTIO_SYNC_SEARCH_API_KEY` | live | The server's API key. Sent to that server only. |
+| `timeout_secs` | whole number | `15` |  | live | Seconds to wait for the server, from 1 to 120. |
+| `limit` | whole number | `50` |  | live | Most results a search shows, from 1 to 100. |
+
 ## `[arr]`
 
 Radarr/Sonarr download client (Transmission RPC)
@@ -350,6 +386,14 @@ Radarr/Sonarr download client (Transmission RPC)
 | `url` | string | required |  | live | Base URL, e.g. `http://192.168.1.50:8989` |
 | `api_key` | string | unset | `PUTIO_SYNC_RADARR_API_KEY` (the first Radarr server), `PUTIO_SYNC_SONARR_API_KEY` (the first Sonarr server) | live | API key. `PUTIO_SYNC_RADARR_API_KEY` / `PUTIO_SYNC_SONARR_API_KEY` override it for the first server of that kind. |
 | `category` | string | unset |  | live | Legacy (feature 011): the category typed for this server. The category is now read from the *arr; this one is only a fallback for blocklisting. |
+
+### `[arr.categories.<name>]`
+
+Settings for one category (`[arr.categories.<name>]`, feature 071)
+
+| Key | Type | Default | Environment | Applies | Description |
+|-----|------|---------|-------------|---------|-------------|
+| `provider` | string | unset |  | restart | The provider this category's releases are added to, when several are in use. Unset is the default provider. |
 
 ## `[doctor]`
 
@@ -565,8 +609,8 @@ Anonymous usage stats, off by default (feature 058)
 
 | Key | Type | Default | Environment | Applies | Description |
 |-----|------|---------|-------------|---------|-------------|
-| `enabled` | true or false | `false` |  | live | Send the payload once a day (also needs an `endpoint`) |
-| `endpoint` | string | `""` |  | live | Where to POST it: an http(s) URL; empty means no receiver |
+| `enabled` | true or false | unset | `PUTIO_SYNC_USAGE_STATS` (`1` or `0`; wins over the file) | live | The answer: absent means not asked yet, `false` means asked and declined |
+| `endpoint` | string | unset |  | live | Where to POST: an http(s) URL; absent means the project's receiver, empty means no receiver |
 
 ## `[profile]`
 

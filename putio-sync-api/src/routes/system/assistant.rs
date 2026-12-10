@@ -159,6 +159,10 @@ const AFFECTS: &[(&str, &[(&str, &str)])] = &[
                 "Checks each download against Put.io's CRC32 or size before it is finished",
             ),
             (
+                "require_folder_marker",
+                "Holds downloads until the download folder has its .putio-sync-folder file, so an unmounted share is never filled",
+            ),
+            (
                 "verify_max_redownloads",
                 "How often a file that does not match is downloaded again before it fails",
             ),
@@ -333,6 +337,28 @@ const AFFECTS: &[(&str, &[(&str, &str)])] = &[
                 "opensubtitles",
                 "OpenSubtitles API key and optional login; empty key turns OpenSubtitles off",
             ),
+        ],
+    ),
+    (
+        "search",
+        &[
+            (
+                "kind",
+                "Which program serves the feed, Prowlarr or Jackett; it only picks the name shown and the address hint",
+            ),
+            (
+                "url",
+                "The Torznab feed that release search asks; empty turns release search off",
+            ),
+            (
+                "api_key",
+                "The search server's API key, sent to that server only",
+            ),
+            (
+                "timeout_secs",
+                "How long a search or a .torrent fetch waits for the search server",
+            ),
+            ("limit", "How many results one search shows"),
         ],
     ),
     (

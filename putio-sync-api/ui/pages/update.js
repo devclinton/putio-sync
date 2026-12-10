@@ -142,7 +142,10 @@ export function updateCard(u, reload) {
     }
   };
   const checkNow = h("button", { type: "button", class: "btn" }, "Check now");
-  checkNow.onclick = busy(checkNow, () => post("/update/check"));
+  checkNow.onclick = busy(checkNow, () => {
+    globalThis.putioReport?.({ type: "feature", name: "update_check" });
+    return post("/update/check");
+  });
   const actions = [checkNow];
   const problem = h("div");
   let sizeLine = null;

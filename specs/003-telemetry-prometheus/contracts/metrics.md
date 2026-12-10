@@ -81,6 +81,17 @@ buckets (s): 1, 5, 15, 60, 300, 900, 1800, 3600, 7200. Sync buckets (s): 1, 5, 1
 | `putio_sync_start_time_seconds` | gauge | — | Process start, Unix seconds |
 | `putio_sync_build_info` | gauge (=1) | `version`, `commit` | Build identity |
 
+### Web UI usage and errors (feature 072)
+
+Counted only when the user answered yes to usage stats. `page`, `section` and `feature` come from fixed lists and start at 0. `file` is the name of a shipped UI script or `other`; the errors family has no series until an error is counted. Turning usage stats off or clearing the data sets all four back to 0.
+
+| Name | Type | Labels | Meaning |
+|---|---|---|---|
+| `putio_sync_ui_page_views_total` | counter | `page` | Web UI pages opened |
+| `putio_sync_ui_settings_saved_total` | counter | `section` | Settings sections saved |
+| `putio_sync_ui_features_used_total` | counter | `feature` | Web UI features used |
+| `putio_sync_ui_errors_total` | counter | `kind` (`load`, `uncaught`, `rejection`, `api`), `file` | Web UI errors |
+
 ### DLNA media server (feature 022)
 
 | Name | Type | Labels | Meaning |

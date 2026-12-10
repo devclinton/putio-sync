@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use putio_sync_client::{error_chain, require_putio, NewTransfer, Provider};
+use putio_sync_client::{error_chain, putio_for, Feature, NewTransfer, Provider};
 use putio_sync_core::config::{normalize_arr_category, ArrServer, ArrSettings, PrecheckConfig};
 use putio_sync_core::pipeline_gate::PipelineGate;
 use putio_sync_core::rules::RuleSet;
@@ -225,6 +225,9 @@ pub struct ArrService {
     outage_threshold: Duration,
     /// Put.io folder ids by category, to skip the folder listing on each add
     category_folders: std::sync::Mutex<HashMap<String, (i64, Instant)>>,
+    /// The provider a category's releases go to, where `[arr.categories.<name>]` names
+    /// one (feature 071); the others go to the default provider
+    category_providers: HashMap<String, String>,
     /// What each saved application has for putio-sync, by [`url_key`] (feature 018, R4)
     clients: std::sync::RwLock<HashMap<String, ClientInfo>>,
     /// When each pending item was first missing from the *arr's queue; a restart starts
@@ -264,6 +267,7 @@ impl ArrService {
             blocklist_lock: Mutex::new(()),
             discovery: Mutex::new(()),
             category_folders: std::sync::Mutex::new(HashMap::new()),
+            category_providers: HashMap::new(),
             clients: std::sync::RwLock::new(HashMap::new()),
             not_found_since: Mutex::new(HashMap::new()),
             not_found_window: NOT_FOUND_WINDOW,
@@ -430,6 +434,17 @@ impl ArrService {
     /// Held while a discovery runs (feature 018)
     pub fn discovery_lock(&self) -> &Mutex<()> {
         &self.discovery
+    }
+
+    /// The provider each category's releases are added to (feature 071): category name
+    /// to provider name. A category left out goes to the default provider. Names are
+    /// matched without regard to case, spaces or slashes around them.
+    pub fn with_category_providers(mut self, providers: HashMap<String, String>) -> Self {
+        self.category_providers = providers
+            .into_iter()
+            .map(|(category, provider)| (category_key(&category), provider))
+            .collect();
+        self
     }
 
     /// Check releases before they reach Put.io (042), with `[precheck]` and the 009 rules
@@ -633,25 +648,32 @@ impl ArrService {
         Ok(AddOutcome::Added(item))
     }
 
-    /// Create the Put.io transfer in the category's folder
+    /// Create the transfer: in the category's folder at the provider, or, where the
+    /// provider keeps no folders (feature 071), as it is. The category then only decides
+    /// the folder on disk (`move_to_local`).
     async fn send_to_putio(
         &self,
         hash: &str,
         category: &str,
         payload: Payload,
     ) -> Result<putio_sync_client::Transfer, ArrError> {
-        let parent = self.cached_category_folder(category).await?;
-        let parent = Some(parent.into());
+        // A new transfer goes to the provider named for its category, else to the
+        // default one (feature 071)
+        let to = match self.category_providers.get(&category_key(category)) {
+            Some(name) => putio_sync_client::named(&self.client, name)
+                .map_err(|e| ArrError::Refused(e.to_string()))?,
+            None => putio_sync_client::default_of(&self.client),
+        };
+        let parent = if to.capabilities().save_into_folder {
+            Some(self.cached_category_folder(category).await?.into())
+        } else {
+            None
+        };
         let added = match payload {
-            Payload::Magnet(magnet) => {
-                self.client
-                    .add_transfer(NewTransfer::link(&magnet, parent))
-                    .await
-            }
+            Payload::Magnet(magnet) => to.add_transfer(NewTransfer::link(&magnet, parent)).await,
             Payload::Torrent(bytes) => {
                 let filename = format!("{}.torrent", hash);
-                self.client
-                    .add_transfer(NewTransfer::torrent(&filename, bytes, parent))
+                to.add_transfer(NewTransfer::torrent(&filename, bytes, parent))
                     .await
             }
         };
@@ -1228,7 +1250,7 @@ impl ArrService {
                         parent, "Creating Put.io folder for arr category"
                     );
                     // Making a folder is Put.io's own
-                    require_putio(&self.client)
+                    putio_for(&self.client, Feature::Folders)
                         .map_err(refused)?
                         .create_folder(segment, parent)
                         .await
@@ -1335,7 +1357,27 @@ impl ArrService {
         check: Option<&PendingCheck>,
     ) -> Result<(), ArrError> {
         let repo = self.db.arr();
-        let Some(transfer) = item.transfer_id.clone().and_then(|id| transfers.get(&id)) else {
+        let asked;
+        let transfer = match item.transfer_id.clone() {
+            Some(id) => match transfers.get(&id) {
+                Some(transfer) => Some(transfer),
+                // Missing from the list: asked for on its own before it counts as gone,
+                // since a provider that did not answer is left out of the list (071)
+                None => match self.client.transfer(id).await {
+                    Ok(found) => {
+                        asked = found;
+                        Some(&asked)
+                    }
+                    Err(e) if e.is_not_found() => None,
+                    Err(e) => {
+                        debug!(hash = %item.hash, error = %e, "Transfer not listed and not reachable; checked again next poll");
+                        return Ok(());
+                    }
+                },
+            },
+            None => None,
+        };
+        let Some(transfer) = transfer else {
             if let Some(check) = check {
                 self.check_gone(item, check).await;
             }
@@ -1509,11 +1551,20 @@ impl ArrService {
         file_id: impl Into<RemoteId>,
     ) -> Result<(), ArrError> {
         let file_id: RemoteId = file_id.into();
-        let report = match self
-            .downloads
-            .enqueue_tree_report(file_id.clone(), true)
-            .await
-        {
+        // A category folder at the provider already puts the files under the category on
+        // disk. Without one, the category is given as the folder to download into.
+        let in_category_folder = putio_sync_client::owner(&self.client, &file_id)
+            .is_ok_and(|holder| holder.capabilities().save_into_folder);
+        let queued = if in_category_folder {
+            self.downloads
+                .enqueue_tree_report(file_id.clone(), true)
+                .await
+        } else {
+            self.downloads
+                .enqueue_tree_under(file_id.clone(), &item.category)
+                .await
+        };
+        let report = match queued {
             Ok(report) => report,
             Err(DownloadError::ClientError(e)) if e.is_not_found() => {
                 return self.settle_gone(item, file_id).await;
@@ -1946,12 +1997,20 @@ impl ArrService {
         }
 
         if let Some(transfer_id) = &item.transfer_id {
-            if let Err(e) = self
+            match self
                 .client
                 .cancel_transfers(vec![transfer_id.clone()])
                 .await
             {
-                warn!(hash = %item.hash, error = %error_chain(&e), "Failed to cancel Put.io transfer");
+                Ok(()) => {}
+                // Where a finished transfer is its files (Real-Debrid), there is nothing
+                // to cancel: the files are deleted below, or kept
+                Err(putio_sync_client::ClientError::Refused(_)) if item.file_id.is_some() => {
+                    debug!(hash = %item.hash, "Transfer is finished; not cancelled")
+                }
+                Err(e) => {
+                    warn!(hash = %item.hash, error = %error_chain(&e), "Failed to cancel Put.io transfer")
+                }
             }
         }
         if let Some(file_id) = &item.file_id {
@@ -2173,9 +2232,20 @@ fn delete_allowed(target: &Path, path: &Path, mut protected: Vec<PathBuf>) -> bo
     !protected.iter().any(|p| p.starts_with(path))
 }
 
+/// A category name as `[arr.categories.<name>]` and a release are compared
+fn category_key(category: &str) -> String {
+    category.trim().trim_matches('/').to_lowercase()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn category_names_match_without_case_spaces_or_slashes() {
+        assert_eq!(category_key(" Sonarr/ "), "sonarr");
+        assert_eq!(category_key("/tv-sonarr"), "tv-sonarr");
+    }
 
     #[test]
     fn delete_refuses_shared_folders() {

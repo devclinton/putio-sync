@@ -42,6 +42,7 @@ pub mod maintenance;
 pub mod models;
 pub mod organise_moves;
 pub mod pipeline;
+pub mod provider_torrents;
 pub mod queue;
 pub mod releases;
 pub mod schema;
@@ -50,6 +51,7 @@ pub mod stats;
 pub mod storage;
 pub mod stream_files;
 pub mod torrents;
+pub mod ui_usage;
 pub mod updates;
 pub mod verify;
 pub mod whats_new;
@@ -65,6 +67,7 @@ pub use organise_moves::{MoveStatus, NewMove, OrganiseMove, OrganiseMovesReposit
 pub use pipeline::{
     DeferredDelete, DeferredDeletesRepository, FinishedRepository, FlagsRepository, HoldsRepository,
 };
+pub use provider_torrents::DbLedger;
 pub use queue::{QueueRepository, QueueStats};
 pub use releases::{
     CheckState, FlagUndo, HeldSettle, NewCheck, NewReport, PendingCheck, ReleaseStats,
@@ -75,6 +78,7 @@ pub use stats::{ExtensionStats, StatsRepository};
 pub use storage::{NewRunFile, StorageRepository, StorageRun, StorageRunFile, UsageSample};
 pub use stream_files::{StreamFile, StreamFilesRepository};
 pub use torrents::ProcessedTorrentsRepository;
+pub use ui_usage::{UiUsageRepository, UsageKey};
 pub use updates::{UpdateState, UpdatesRepository};
 pub use verify::{NewProblem, RunCounts, VerifyProblem, VerifyRepository, VerifyRun};
 pub use whats_new::WhatsNewRepository;
@@ -275,6 +279,12 @@ impl Database {
         HeldRepository::new(&self.pool)
     }
 
+    /// What a provider keeps across restarts, for [`putio_sync_client::Provider::set_ledger`]
+    /// (feature 071)
+    pub fn ledger(&self) -> std::sync::Arc<DbLedger> {
+        std::sync::Arc::new(DbLedger::new(self.pool.clone()))
+    }
+
     /// Get the transfer file choices repository (feature 070)
     pub fn choices(&self) -> ChoicesRepository<'_> {
         ChoicesRepository::new(&self.pool)
@@ -318,6 +328,11 @@ impl Database {
     /// Get the What's new seen-entries repository (feature 017)
     pub fn whats_new(&self) -> WhatsNewRepository<'_> {
         WhatsNewRepository::new(&self.pool)
+    }
+
+    /// Get the daily UI usage and error counts repository (feature 072)
+    pub fn ui_usage(&self) -> UiUsageRepository<'_> {
+        UiUsageRepository::new(&self.pool)
     }
 
     /// Get the verify runs and problems repository (feature 034)
@@ -626,6 +641,20 @@ impl Database {
             (
                 schema::CREATE_UPDATE_STATE_TABLE,
                 "Failed to create update_state table",
+            ),
+            // A provider's own torrents and done files (feature 071)
+            (
+                schema::CREATE_PROVIDER_TORRENTS_TABLE,
+                "Failed to create provider_torrents table",
+            ),
+            (
+                schema::CREATE_PROVIDER_FILE_MARKS_TABLE,
+                "Failed to create provider_file_marks table",
+            ),
+            // UI usage and error counts (feature 072)
+            (
+                schema::CREATE_UI_USAGE_TABLE,
+                "Failed to create ui_usage table",
             ),
         ] {
             sqlx::query(sql)

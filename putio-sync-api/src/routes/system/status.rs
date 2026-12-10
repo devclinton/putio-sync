@@ -34,6 +34,8 @@ pub struct StatusResponse {
     pub nas_paused: bool,
     /// New downloads are held back for lack of free space (`[download] min_free_space_mb`)
     pub low_disk: Option<LowDisk>,
+    /// The download folder guard (feature 073): `held` while downloads wait for it
+    pub download_folder: super::download_folder::DownloadFolderView,
     pub workers: WorkersSection,
     /// The download limit in force (feature 032), the `GET /bandwidth` body
     pub bandwidth: putio_sync_core::bandwidth::Status,
@@ -42,7 +44,47 @@ pub struct StatusResponse {
     pub reachability: Reachability,
     pub auth: AuthSection,
     pub install_channel: Option<&'static str>,
+    /// The cloud provider in use and what it can do (feature 069); the UI hides or
+    /// switches off what it cannot
+    pub provider: ProviderSection,
+    /// Every provider in use, the default first (feature 071); one entry on an install
+    /// with one provider
+    pub providers: Vec<ProviderSection>,
     pub unavailable: Vec<Unavailable>,
+}
+
+/// The provider in use: `[provider] name`, the name people know it by, and one flag
+/// per optional feature
+#[derive(Debug, Serialize)]
+pub struct ProviderSection {
+    pub name: &'static str,
+    pub label: &'static str,
+    pub capabilities: putio_sync_client::Capabilities,
+}
+
+impl ProviderSection {
+    /// What `state`'s provider says about itself; the label is the registry's, or the
+    /// name for a provider that is not in it
+    pub fn of(state: &AppState) -> Self {
+        Self::about(putio_sync_client::default_of(&state.client))
+    }
+
+    /// Every provider `state` uses, the default first
+    pub fn all(state: &AppState) -> Vec<Self> {
+        putio_sync_client::each(&state.client)
+            .into_iter()
+            .map(Self::about)
+            .collect()
+    }
+
+    fn about(provider: &dyn putio_sync_client::Provider) -> Self {
+        let name = provider.name();
+        Self {
+            name,
+            label: putio_sync_client::provider_info(name).map_or(name, |info| info.label),
+            capabilities: provider.capabilities(),
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -320,6 +362,7 @@ pub async fn get_status(State(state): State<AppState>) -> Json<StatusResponse> {
             min_free_bytes: l.min_free_bytes,
             file_too_big: l.file_too_big,
         }),
+        download_folder: super::download_folder::DownloadFolderView::of(&state),
         workers,
         bandwidth: state.download_manager.bandwidth().status(),
         watcher,
@@ -330,6 +373,8 @@ pub async fn get_status(State(state): State<AppState>) -> Json<StatusResponse> {
             api_token: true,
         },
         install_channel: install_channel(&state),
+        provider: ProviderSection::of(&state),
+        providers: ProviderSection::all(&state),
         unavailable,
     })
 }

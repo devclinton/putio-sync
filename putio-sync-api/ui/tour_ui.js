@@ -49,6 +49,7 @@ export async function start(page, { force = false } = {}) {
   await ready(steps[0].target, mine);
   if (mine !== seq || blocked()) return false;
   markSeen(store(), [page]);
+  globalThis.putioReport?.({ type: "feature", name: "tour_start" });
 
   let index = 0;
   const count = h("p", { class: "muted small tour-count" });
@@ -92,7 +93,10 @@ export async function start(page, { force = false } = {}) {
   };
   function go(by) {
     const to = move(index, steps.length, by);
-    if (to == null) return stop();
+    if (to == null) {
+      globalThis.putioReport?.({ type: "feature", name: "tour_finish" });
+      return stop();
+    }
     index = to;
     render();
   }

@@ -1,8 +1,8 @@
 //! Queue command implementation
 
 use anyhow::{Context, Result};
-use putio_sync_client::{PutioApiClient, RemoteId};
-use putio_sync_core::config::{AuthMethod, Config};
+use putio_sync_client::RemoteId;
+use putio_sync_core::config::Config;
 use putio_sync_core::filter::FileFilter;
 use putio_sync_core::t;
 use putio_sync_db::models::{QueueItem, QueueStatus};
@@ -80,16 +80,17 @@ pub async fn execute_list(
 
 /// Execute queue add subcommand
 pub async fn execute_add(
-    file_ids: Vec<i64>,
+    file_ids: Vec<RemoteId>,
     priority: i64,
     all: bool,
     filter: Option<String>,
+    provider: Option<String>,
     config_path: Option<PathBuf>,
 ) -> Result<()> {
     info!("Starting queue add command");
 
-    let config = load_config(config_path.clone())?;
-    let client = create_api_client(&config)?;
+    let (config, path) = super::config_and_path(config_path.clone())?;
+    let client = super::provider_for(&config, Some(&path), provider.as_deref(), &[]).await?;
     let db = open_database(&config, config_path.as_deref()).await?;
     let queue_repo = db.queue();
 
@@ -97,9 +98,9 @@ pub async fn execute_add(
     let files_to_add = if all || filter.is_some() {
         // List all files and filter
         let response = client
-            .list_files(0)
+            .list_files(RemoteId::from(0))
             .await
-            .context("Failed to list files from Put.io")?;
+            .context("Failed to list files")?;
 
         // Apply name filter if specified
         if let Some(name_pattern) = filter {
@@ -113,11 +114,11 @@ pub async fn execute_add(
         // Get specific files
         let mut files = Vec::new();
         for file_id in file_ids {
-            let response = client
-                .get_file_details(file_id)
+            let file = client
+                .file(file_id.clone())
                 .await
                 .with_context(|| format!("Failed to get file {}", file_id))?;
-            files.push(response.file);
+            files.push(file);
         }
         files
     } else {
@@ -133,12 +134,15 @@ pub async fn execute_add(
     let mut added = 0;
     for file in files_to_add {
         // Skip folders
-        if file.file_type == "FOLDER" {
+        if file.is_folder || file.file_type == "FOLDER" {
             debug!("Skipping folder: {}", file.name);
             continue;
         }
 
-        let download_url = client.get_download_url(file.id.putio()?);
+        // A link that expires (Real-Debrid's) is asked for when the download starts
+        let download_url = putio_sync_client::link_to_keep(&*client, file.id.clone())
+            .await
+            .with_context(|| format!("Failed to get a download link for {}", file.id))?;
 
         queue_repo
             .add(
@@ -418,33 +422,6 @@ fn load_config(config_path: Option<PathBuf>) -> Result<Config> {
     Config::load(&path)
         .or_else(|_| Ok::<Config, anyhow::Error>(Config::default()))
         .context("Failed to load configuration")
-}
-
-/// Create API client from configuration
-fn create_api_client(config: &Config) -> Result<PutioApiClient> {
-    let auth_config = config.auth.clone().ok_or_else(|| {
-        anyhow::anyhow!("No authentication configured. Run 'putio-sync login' first.")
-    })?;
-
-    let client = match auth_config.auth_method {
-        AuthMethod::Token => {
-            let token = auth_config
-                .token
-                .ok_or_else(crate::commands::missing_token)?;
-            PutioApiClient::new(token)
-        }
-        AuthMethod::AppPassword => {
-            let username = auth_config
-                .username
-                .ok_or_else(crate::commands::missing_username)?;
-            let password = auth_config
-                .password
-                .ok_or_else(crate::commands::missing_password)?;
-            PutioApiClient::with_credentials(username, password)
-        }
-    };
-
-    Ok(client)
 }
 
 /// Open database connection

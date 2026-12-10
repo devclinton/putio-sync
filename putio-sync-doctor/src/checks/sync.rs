@@ -83,7 +83,7 @@ pub(crate) async fn dead_queue_rows(ctx: &Ctx) -> Finding {
     let mut items = Vec::new();
     let mut unsure = 0;
     for row in rows.iter().filter(|r| !seen.contains(&r.file_id)) {
-        match file_gone(&ctx.client, &row.file_id).await {
+        match file_gone(ctx.putio(), &row.file_id).await {
             Some(true) => items.push(
                 Item::new(row.file_id.clone(), row_label(row))
                     .detail(format!("{} in the queue", row.status))

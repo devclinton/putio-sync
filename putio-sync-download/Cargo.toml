@@ -47,12 +47,16 @@ crc32fast = "1.4"
 libc = "0.2"
 
 [dev-dependencies]
+# The stand-in provider for tests (069); never a normal dependency feature
+putio-sync-client = { path = "../putio-sync-client", features = ["testing"] }
 # The tests check crc32fast against this table-driven implementation
 crc = "3.4"
 mockito = "1.2"
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = "3.8"
 tracing-subscriber = { workspace = true }
+# A test trigger that makes the database refuse a write
+sqlx = { workspace = true }
 
 [package.metadata.docs.rs]
 all-features = true

@@ -67,6 +67,7 @@ const ENV: &[(&str, &str, &str)] = &[
         "PUTIO_SYNC_TRANSCRIPTION_API_KEY",
         "",
     ),
+    ("search.api_key", "PUTIO_SYNC_SEARCH_API_KEY", ""),
     ("tailscale.socket", "PUTIO_SYNC_TAILSCALE_SOCKET", ""),
     (
         "translation.chat.api_key",
@@ -74,6 +75,11 @@ const ENV: &[(&str, &str, &str)] = &[
         "",
     ),
     ("ui.language", "PUTIO_SYNC_LANG", "for one process"),
+    (
+        "usage_stats.enabled",
+        "PUTIO_SYNC_USAGE_STATS",
+        "`1` or `0`; wins over the file",
+    ),
 ];
 
 /// Variables that are read but set no key of `config.toml`: `(variable, what it does)`
@@ -128,6 +134,7 @@ const NOT_INPUTS: &[&str] = &[
     "PUTIO_SYNC_BUILTIN_APP_ID",
     "PUTIO_SYNC_GIT_SHA",
     "PUTIO_SYNC_UPDATE_API",
+    "PUTIO_SYNC_REAL_DEBRID_URL",
     "PUTIO_SYNC_UPDATE_PUBKEY",
     "PUTIO_SYNC_TEST_FAIL_START",
     "PUTIO_SYNC_HOOK_NAME",
@@ -647,6 +654,7 @@ fn plural(ty: &str) -> String {
 /// whose variants hold data: `(type, how it is written)`
 const LEAF_TYPES: &[(&str, &str)] = &[
     ("BindList", "string or list of strings"),
+    ("Existing", "`\"ignore\"` or `\"download\"`"),
     ("Flag", "true or false, or the same as a string"),
     ("Limit", "`\"unlimited\"`, `\"paused\"` or bytes per second"),
 ];
@@ -733,6 +741,11 @@ fn defaults() -> toml::Table {
         }
     }
     put(&mut table, "putio", c::PutioConfig::default());
+    put(
+        &mut table,
+        "provider",
+        putio_sync_core::provider::CloudProviderConfig::default(),
+    );
     put(&mut table, "updates", c::UpdatesConfig::default());
     put(&mut table, "ui", c::UiConfig::default());
     put(
@@ -759,6 +772,11 @@ fn defaults() -> toml::Table {
         &mut table,
         "usage_stats",
         putio_sync_core::usage_stats::UsageStatsConfig::default(),
+    );
+    put(
+        &mut table,
+        "search",
+        putio_sync_core::search::SearchConfig::default(),
     );
     // Tables that are absent, repeated or left out while empty: their own defaults,
     // stored under the path the page uses
@@ -805,6 +823,10 @@ fn defaults() -> toml::Table {
     at(
         "profile",
         value(&|| toml::Value::try_from(putio_sync_core::profile::ProfileConfig::default())),
+    );
+    at(
+        "providers.<name>",
+        value(&|| toml::Value::try_from(putio_sync_core::provider::ProviderSection::default())),
     );
     // Settings serde leaves out while they are at their defaults
     let config = Config::default();
@@ -940,7 +962,13 @@ fn generate() -> (String, Vec<Row>, Vec<String>) {
             } else {
                 let key_in_top = row.key[top.len()..].trim_start_matches('.');
                 let first = key_in_top.split(['.', '[']).next().unwrap_or(key_in_top);
-                putio_sync_core::restart::needs_restart(top, first)
+                // A provider's sign-in is taken by the running daemon (071), though the
+                // rest of `[providers.<name>]` is read at startup
+                let signin = top == "providers"
+                    && putio_sync_core::provider::SIGNIN_KEYS
+                        .iter()
+                        .any(|k| key_in_top.rsplit('.').next() == Some(*k));
+                !signin && putio_sync_core::restart::needs_restart(top, first)
             };
             if row.doc.is_empty() {
                 undocumented.push(row.key.clone());

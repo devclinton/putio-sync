@@ -142,8 +142,14 @@ pub enum DownloadMode {
 pub struct PutioDaemon {
     /// Current configuration (thread-safe)
     config: Arc<RwLock<DaemonConfig>>,
-    /// Put.io API client
-    client: Option<Arc<PutioApiClient>>,
+    /// The provider every job talks to: Put.io unless [`Self::with_provider`] gave another
+    client: Option<Arc<dyn Provider>>,
+    /// The Put.io client, when the provider is Put.io: for the jobs that are Put.io's own
+    putio: Option<Arc<PutioApiClient>>,
+    /// A provider handed in before [`Self::initialize`] (feature 071)
+    given: Option<Arc<dyn Provider>>,
+    /// `[watch] provider`: the provider the watch folders add to; `None` is the default
+    watch_provider: Option<String>,
     /// Database connection
     database: Option<Arc<Database>>,
     /// Download mode (local or remote API)
@@ -246,6 +252,9 @@ impl PutioDaemon {
             sync_interval: Arc::new(watch::channel(config.download_interval).0),
             config: Arc::new(RwLock::new(config)),
             client: None,
+            putio: None,
+            given: None,
+            watch_provider: None,
             database: None,
             download_mode: None,
             file_watcher: None,
@@ -268,6 +277,27 @@ impl PutioDaemon {
             stall_tracker: self.stall_tracker.clone(),
             pins: Pins::default(),
         }
+    }
+
+    /// Run on `provider` and not on Put.io (feature 071). `oauth_token` is then not
+    /// used, and nothing is sent to Put.io. Call it before [`Self::initialize`].
+    pub fn with_provider(mut self, provider: Arc<dyn Provider>) -> Self {
+        self.given = Some(provider);
+        self
+    }
+
+    /// The Put.io client among the providers given with [`Self::with_provider`], for the
+    /// jobs only Put.io has ([`Self::get_putio`]). Call it before [`Self::initialize`].
+    pub fn with_putio(mut self, putio: Arc<PutioApiClient>) -> Self {
+        self.putio = Some(putio);
+        self
+    }
+
+    /// The provider the watch folders add to, by name (`[watch] provider`, feature 071).
+    /// Unset is the default provider.
+    pub fn with_watch_provider(mut self, name: Option<String>) -> Self {
+        self.watch_provider = name;
+        self
     }
 
     /// Run `cleanup` once a day while its `[cleanup] enabled` is on. The same service
@@ -323,7 +353,14 @@ impl PutioDaemon {
         info!("Initializing Put.io sync daemon...");
 
         // Initialize API client
-        let client = Arc::new(PutioApiClient::new(config.oauth_token.clone()));
+        let client: Arc<dyn Provider> = match self.given.clone() {
+            Some(provider) => provider,
+            None => {
+                let putio = Arc::new(PutioApiClient::new(config.oauth_token.clone()));
+                self.putio = Some(putio.clone());
+                putio
+            }
+        };
         self.client = Some(client.clone());
         info!("API client initialized");
 
@@ -332,6 +369,8 @@ impl PutioDaemon {
             match Database::new(db_path).await {
                 Ok(db) => {
                     let db = Arc::new(db);
+                    // Real-Debrid keeps which torrents are putio-sync's here (071)
+                    client.set_ledger(db.ledger());
                     self.database = Some(db.clone());
                     info!("Database initialized: {}", db_path.display());
                 }
@@ -436,22 +475,32 @@ impl PutioDaemon {
         }
 
         // Spawn watch task if file watcher is configured
-        let watch_task =
-            if self.file_watcher.is_some() && self.client.is_some() && self.database.is_some() {
-                // Clone Arc (cheap) - watcher remains accessible for API hot reload
-                let watcher = self.file_watcher.clone().unwrap();
-                let client = self.client.clone().unwrap();
-                let database = self.database.clone().unwrap();
-                let config = self.config.clone();
-                let wake = self.reconfigured.subscribe();
+        // The watcher adds .torrent files to one provider: the one `[watch] provider`
+        // names, else the default. On a provider that takes none the task is not started.
+        let watch_client = self.client.as_ref().and_then(|client| {
+            putio_sync_client::member(client, self.watch_provider.as_deref())
+                .map_err(|e| warn!(error = %e, "Watch folders are off"))
+                .ok()
+        });
+        let takes_torrents = watch_client
+            .as_ref()
+            .is_some_and(|client| client.capabilities().torrent_file);
+        let watch_task = if self.file_watcher.is_some() && takes_torrents && self.database.is_some()
+        {
+            // Clone Arc (cheap) - watcher remains accessible for API hot reload
+            let watcher = self.file_watcher.clone().unwrap();
+            let client = watch_client.unwrap();
+            let database = self.database.clone().unwrap();
+            let config = self.config.clone();
+            let wake = self.reconfigured.subscribe();
 
-                Some(tokio::spawn(async move {
-                    Self::run_watch_loop(watcher, client, database, config, wake).await;
-                }))
-            } else {
-                info!("File watcher not configured, skipping watch task");
-                None
-            };
+            Some(tokio::spawn(async move {
+                Self::run_watch_loop(watcher, client, database, config, wake).await;
+            }))
+        } else {
+            info!("File watcher not configured, skipping watch task");
+            None
+        };
 
         // Spawn download tasks if in local mode (not API mode)
         let (sync_task, download_task, pipeline_task) = match &self.download_mode {
@@ -700,7 +749,7 @@ impl PutioDaemon {
     /// download manager the list comes from its shared snapshot (at most
     /// [`PIPELINE_MAX_AGE`] old), so this adds no Put.io call of its own.
     async fn run_stall_loop(
-        client: Arc<PutioApiClient>,
+        client: Arc<dyn Provider>,
         download_manager: Option<Arc<DownloadManager>>,
         tracker: Arc<StallTracker>,
         config: Arc<RwLock<DaemonConfig>>,
@@ -731,7 +780,7 @@ impl PutioDaemon {
                         continue;
                     }
                 },
-                None => check_stalls(&client, &tracker, SystemTime::now()).await,
+                None => check_stalls(&*client, &tracker, SystemTime::now()).await,
             };
             if let Err(e) = result {
                 warn!(error = %e, "Stall check failed; keeping previous verdicts");
@@ -746,7 +795,7 @@ impl PutioDaemon {
     /// Start/Stop endpoints all reach it without a restart.
     async fn run_watch_loop(
         watcher: Arc<TorrentWatcher>,
-        client: Arc<PutioApiClient>,
+        client: Arc<dyn Provider>,
         database: Arc<Database>,
         config: Arc<RwLock<DaemonConfig>>,
         wake: watch::Receiver<u64>,
@@ -755,7 +804,7 @@ impl PutioDaemon {
             let (watcher, client, database) = (watcher.clone(), client.clone(), database.clone());
             async move {
                 match watcher
-                    .scan_once(&client, delete_after_upload, Some(&database))
+                    .scan_once(&*client, delete_after_upload, Some(&database))
                     .await
                 {
                     Ok(stats) => {
@@ -866,9 +915,15 @@ impl PutioDaemon {
         self.config.read().await.clone()
     }
 
-    /// Get the API client (for use by API server)
-    pub fn get_client(&self) -> Option<Arc<PutioApiClient>> {
+    /// The provider in use (for the API server and the services built on it)
+    pub fn get_client(&self) -> Option<Arc<dyn Provider>> {
         self.client.clone()
+    }
+
+    /// The Put.io client, when the provider is Put.io: for what only Put.io has (MP4
+    /// conversion, its subtitle lookup, the media server's cloud folder, uploads)
+    pub fn get_putio(&self) -> Option<Arc<PutioApiClient>> {
+        self.putio.clone()
     }
 
     /// Get the database (for use by API server)
@@ -2080,8 +2135,8 @@ mod tests {
         let mut daemon = PutioDaemon::new(DaemonConfig::default());
         daemon.initialize().await.unwrap();
         let watcher = daemon.get_file_watcher().expect("a watcher");
-        let client = daemon.get_client().unwrap();
-        let stats = watcher.scan_once(&client, false, None).await.unwrap();
+        let client = daemon.get_putio().unwrap();
+        let stats = watcher.scan_once(&*client, false, None).await.unwrap();
         assert_eq!(stats.files_found, 0);
         assert_eq!(stats.files_failed, 0);
 
@@ -2112,6 +2167,7 @@ mod tests {
             windows: Vec::new(),
             pause_free_space_bytes: 0,
             resume_free_space_bytes: 0,
+            require_folder_marker: true,
             workers: 3,
             delete_after_download: true,
             stream_mp4: true,

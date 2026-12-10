@@ -307,6 +307,31 @@ pub fn check_folder(path: &Path, putio_used: Option<u64>, create: bool) -> Folde
     check
 }
 
+/// What the marker file says. Plain text for whoever finds it; putio-sync only checks
+/// that the file is there.
+const MARKER_TEXT: &str = "This folder is putio-sync's download folder.\n\
+putio-sync only downloads (and deletes the Put.io copies) while this file is here, so a\n\
+share that is not mounted is never mistaken for it. Do not delete this file.\n";
+
+/// Mark `dir` as the download folder by writing [`MARKER_FILE`] into it (feature 073).
+/// Refuses a folder that does not exist: the marker never creates the folder. A marker
+/// already there is left as it is.
+///
+/// [`MARKER_FILE`]: crate::download_folder::MARKER_FILE
+pub fn write_folder_marker(dir: &Path) -> std::io::Result<()> {
+    if !dir.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("{} is not an existing folder", dir.display()),
+        ));
+    }
+    let marker = dir.join(crate::download_folder::MARKER_FILE);
+    if marker.is_file() {
+        return Ok(());
+    }
+    fs::write(marker, MARKER_TEXT)
+}
+
 fn io_reason(e: &std::io::Error) -> String {
     match e.kind() {
         std::io::ErrorKind::PermissionDenied => "permission denied".to_string(),
@@ -443,8 +468,10 @@ pub struct FolderChoice {
 /// What the wizard or `putio-sync setup` collected
 #[derive(Clone, Default)]
 pub struct SetupChoices {
-    /// Put.io OAuth token
+    /// The provider's token (the name is from when Put.io was the only provider)
     pub putio_token: Option<String>,
+    /// What renews that token, when it came from Real-Debrid's device sign-in
+    pub signin: Option<putio_sync_client::realdebrid::device::Signin>,
     /// Download folder
     pub download_dir: Option<PathBuf>,
     /// Account-wide preset
@@ -457,6 +484,8 @@ pub struct SetupChoices {
     pub metrics: Option<bool>,
     /// Metrics listen address
     pub metrics_bind: Option<String>,
+    /// The answer to "help improve putio-sync" (feature 072); `None` leaves it unanswered
+    pub usage_stats: Option<bool>,
     /// API token to save (when setup created one)
     pub api_token: Option<String>,
     /// `[arr]` after the Radarr/Sonarr step
@@ -474,6 +503,7 @@ impl std::fmt::Debug for SetupChoices {
             .field("watch_dir", &self.watch_dir)
             .field("metrics", &self.metrics)
             .field("metrics_bind", &self.metrics_bind)
+            .field("usage_stats", &self.usage_stats)
             .field("api_token", &set(self.api_token.is_some()))
             .field("arr", &set(self.arr.is_some()))
             .finish()
@@ -499,6 +529,19 @@ impl SetupChoices {
     pub fn apply(&self, config: &mut Config) -> CoreResult<()> {
         if let Some(token) = &self.putio_token {
             config.auth = Some(AuthConfig::with_token(token.clone()));
+            let name = config.provider.name.clone();
+            match &self.signin {
+                Some(signin) => config.set_provider_signin(&name, signin),
+                // A pasted token: nothing renews it
+                None => {
+                    if let Some(section) = config.providers.get_mut(&name) {
+                        section.client_id = None;
+                        section.client_secret = None;
+                        section.refresh_token = None;
+                        section.token_expires_at = None;
+                    }
+                }
+            }
         }
         if let Some(dir) = &self.download_dir {
             config.download.target_directory = dir.clone();
@@ -559,6 +602,9 @@ impl SetupChoices {
         }
         if let Some(bind) = &self.metrics_bind {
             config.metrics.bind = crate::listen::BindList::from_env(bind);
+        }
+        if let Some(answer) = self.usage_stats {
+            config.usage_stats.enabled = Some(answer);
         }
         if let Some(token) = &self.api_token {
             config.api.auth_token = Some(token.clone());
@@ -747,6 +793,24 @@ mod tests {
     }
 
     #[test]
+    fn the_marker_is_written_only_into_an_existing_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let missing = tmp.path().join("share/downloads");
+        assert!(write_folder_marker(&missing).is_err());
+        assert!(!tmp.path().join("share").exists(), "nothing is created");
+
+        let marker = tmp.path().join(crate::download_folder::MARKER_FILE);
+        write_folder_marker(tmp.path()).unwrap();
+        assert!(fs::read_to_string(&marker)
+            .unwrap()
+            .contains("Do not delete"));
+        // A marker someone edited is kept
+        fs::write(&marker, "mine").unwrap();
+        write_folder_marker(tmp.path()).unwrap();
+        assert_eq!(fs::read_to_string(&marker).unwrap(), "mine");
+    }
+
+    #[test]
     fn folder_check_refuses_files_and_relative_paths() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("f");
@@ -849,6 +913,8 @@ mod tests {
             metrics_bind: Some("127.0.0.1:19090".to_string()),
             api_token: Some("api".to_string()),
             arr: None,
+            signin: None,
+            usage_stats: None,
         };
         assert!(choices.missing().is_empty());
         choices.apply(&mut config).unwrap();

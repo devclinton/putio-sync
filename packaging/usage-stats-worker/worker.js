@@ -1,6 +1,6 @@
 // Anonymous usage stats receiver for putio-sync (feature 058). A Cloudflare Worker.
 //
-//   POST /        one payload (schema 1), checked against an allow-list in validate.js
+//   POST /        one payload (schema 1 or 2), checked against an allow-list in validate.js
 //   GET  /summary daily aggregate counts: ?days=14 (1 to 90). Off unless PUBLIC_SUMMARY=1.
 //
 // Privacy: the request's IP address and headers are never read, logged or stored. Only the

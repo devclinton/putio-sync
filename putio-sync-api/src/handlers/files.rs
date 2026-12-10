@@ -4,7 +4,7 @@ use crate::error::ApiResult;
 use crate::models::files::{DeleteFilesRequest, FileResponse, ListFilesRequest};
 use crate::models::{ListResponse, SuccessResponse};
 use putio_sync_client::RemoteId;
-use putio_sync_client::{require_putio, Provider};
+use putio_sync_client::{putio_for, Feature, Provider};
 
 /// List files from Put.io
 ///
@@ -24,7 +24,10 @@ pub async fn list_files(
     let parent_id = if let Some(path) = &request.path {
         // Resolve path to ID
         // Looking a path up is Put.io's own
-        require_putio(client)?.resolve_path(path).await?.into()
+        putio_for(client, Feature::Folders)?
+            .resolve_path(path)
+            .await?
+            .into()
     } else {
         request.parent_id
     };
@@ -33,10 +36,21 @@ pub async fn list_files(
     let files_response = client.list_files(parent_id).await?;
 
     // Convert to response models
+    // With several providers each row says whose it is (071)
+    let several = client.members().is_some();
     let file_responses: Vec<FileResponse> = files_response
         .files
         .into_iter()
-        .map(FileResponse::from)
+        .map(|entry| {
+            let provider = several
+                .then(|| putio_sync_client::owner(client, &entry.id).ok())
+                .flatten()
+                .map(|owner| owner.name().to_string());
+            FileResponse {
+                provider,
+                ..FileResponse::from(entry)
+            }
+        })
         .collect();
 
     Ok(ListResponse::new(file_responses))

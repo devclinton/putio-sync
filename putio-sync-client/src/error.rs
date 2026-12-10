@@ -30,6 +30,20 @@ pub enum ClientError {
     /// Generic error for other cases
     #[error("Internal error: {0}")]
     InternalError(String),
+
+    /// The provider in use lacks this feature. Nothing was sent to the provider.
+    #[error("{feature} is not available with this provider ({provider})")]
+    NotAvailable {
+        /// The provider's name, as in `[provider] name`
+        provider: &'static str,
+        /// The feature in a few plain words
+        feature: &'static str,
+    },
+
+    /// The provider refused, for a reason that trying again does not change (the file
+    /// is unavailable, this address is not allowed, only a whole torrent can be deleted)
+    #[error("{0}")]
+    Refused(String),
 }
 
 /// Convenience type alias for Results that return `ClientError`
@@ -50,6 +64,11 @@ impl ClientError {
     /// Put.io answered 401: the token is invalid, expired or revoked
     pub fn is_unauthorized(&self) -> bool {
         matches!(self, ClientError::ApiError(msg) if msg == UNAUTHORIZED_MESSAGE)
+    }
+
+    /// The provider in use lacks the feature that was asked for
+    pub fn is_not_available(&self) -> bool {
+        matches!(self, ClientError::NotAvailable { .. })
     }
 
     /// Create an AuthError with a helpful suggestion

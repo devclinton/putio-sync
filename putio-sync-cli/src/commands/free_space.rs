@@ -1,7 +1,7 @@
 //! `files free-space`: delete the oldest Put.io files that are already downloaded until
 //! `[storage] target_free_percent` is free (feature 033)
 
-use super::clean_empty::{build_client, load_config};
+use super::clean_empty::{load_config, resolve_path};
 use crate::output::format_bytes;
 use crate::services::Services;
 use anyhow::{Context, Result};
@@ -20,27 +20,50 @@ use std::sync::Arc;
 pub async fn execute_free_space(
     dry_run: bool,
     yes: bool,
+    provider: Option<String>,
     config_path: Option<PathBuf>,
 ) -> Result<()> {
-    let config = load_config(config_path.clone())?;
+    let resolved = resolve_path(config_path.clone())?;
+    let config = load_config(&resolved)?;
+    // A provider without a storage quota (Real-Debrid) has nothing to free: say so and
+    // what it limits instead (feature 071)
+    let chosen = match provider.as_deref() {
+        Some(name) => name,
+        None => config.provider.info()?.name,
+    };
+    if chosen != putio_sync_client::DEFAULT_PROVIDER {
+        let client = super::provider_for(&config, Some(&resolved), Some(chosen), &[]).await?;
+        let usage = client.usage().await?;
+        if usage.quota.is_some() {
+            // A provider with storage that free-space is not written for yet
+            let name = client.name();
+            let label = putio_sync_client::provider_info(name).map_or(name, |info| info.label);
+            return Err(super::not_available(label));
+        }
+        print_no_quota(client.name(), &usage);
+        return Ok(());
+    }
+    // Written against Put.io's storage numbers and folders: Put.io's files alone
+    let client = super::putio_for(
+        &config,
+        Some(&resolved),
+        provider.as_deref(),
+        &[putio_sync_client::Feature::Folders],
+    )?;
     // Low-storage events go to the hooks and plugins
-    let resolved = config_path
-        .clone()
-        .or_else(|| Config::default_path().ok())
-        .unwrap_or_default();
     let services = Services::start(&config, &resolved);
-    let result = free_space(&config, config_path, dry_run, yes).await;
+    let result = free_space(&config, client.provider(), config_path, dry_run, yes).await;
     services.finish().await;
     result
 }
 
 async fn free_space(
     config: &Config,
+    client: Arc<dyn putio_sync_client::Provider>,
     config_path: Option<PathBuf>,
     dry_run: bool,
     yes: bool,
 ) -> Result<()> {
-    let client = Arc::new(build_client(config)?);
     // The download records decide what is safe to delete; never create the database here
     let db_path = putio_sync_core::database::prepare(config, config_path.as_deref()).await;
     anyhow::ensure!(
@@ -77,6 +100,21 @@ async fn free_space(
         Ok(())
     } else {
         anyhow::bail!("{} file(s) could not be deleted", result.failed.len())
+    }
+}
+
+/// What a provider without a storage quota has instead
+fn print_no_quota(name: &str, usage: &putio_sync_client::Usage) {
+    let label = putio_sync_client::provider_info(name).map_or(name, |info| info.label);
+    println!(
+        "{}",
+        t!("{0} has no storage quota; there is nothing to free.", label)
+    );
+    if let (Some(active), Some(limit)) = (usage.active_transfers, usage.transfer_limit) {
+        println!("  {}", t!("Active torrents: {0} of {1}", active, limit));
+    }
+    if let Some(days) = usage.premium_days {
+        println!("  {}", t!("Premium days left: {0}", days));
     }
 }
 

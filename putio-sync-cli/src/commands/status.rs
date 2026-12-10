@@ -3,6 +3,7 @@
 use anyhow::Result;
 use putio_sync_client::PutioApiClient;
 use putio_sync_core::config::{AuthMethod, Config};
+use putio_sync_core::download_folder::FolderReason;
 use putio_sync_core::t;
 use std::path::PathBuf;
 use tracing::{debug, info};
@@ -56,6 +57,10 @@ pub async fn execute_status(
         }
     } else {
         // Generate quick status summary
+        let folder = match &config {
+            Some(config) => Some(DownloadFolder::check(config).await),
+            None => None,
+        };
         let summary = collector.generate_health_summary(&download_status, &watch_status);
 
         if json {
@@ -71,7 +76,8 @@ pub async fn execute_status(
                     "directories_count": watch_status.directories_watched.len(),
                     "directories_accessible": watch_status.directories_accessible,
                     "files_processed": watch_status.files_processed_total
-                }
+                },
+                "download_folder": folder.as_ref().map(DownloadFolder::json)
             });
             println!("{}", serde_json::to_string_pretty(&quick_status)?);
         } else {
@@ -85,10 +91,86 @@ pub async fn execute_status(
             for check in health_checks {
                 println!("  {} {}: {}", check.status, check.subsystem, check.message);
             }
+            if let Some(folder) = &folder {
+                println!("  {}", folder.line());
+            }
         }
     }
 
     Ok(())
+}
+
+/// The download folder guard's answer (feature 073), probed here as the daemon would
+#[derive(Debug)]
+struct DownloadFolder {
+    path: PathBuf,
+    held: Option<FolderReason>,
+}
+
+impl DownloadFolder {
+    async fn check(config: &Config) -> Self {
+        let path = config.download.target_directory.clone();
+        let held = putio_sync_download::folder_guard::probe_with_timeout(
+            &path,
+            config.download.require_folder_marker,
+            true,
+        )
+        .await
+        .err();
+        Self { path, held }
+    }
+
+    /// The `download_folder` object of `--json`, as in `GET /status`
+    fn json(&self) -> serde_json::Value {
+        match self.held {
+            None => serde_json::json!({
+                "state": "available",
+                "path": self.path.display().to_string(),
+            }),
+            Some(reason) => serde_json::json!({
+                "state": "held",
+                "reason": reason.as_str(),
+                "path": self.path.display().to_string(),
+            }),
+        }
+    }
+
+    /// "Download folder: available", or held with the reason and the fix
+    fn line(&self) -> String {
+        match self.held {
+            None => t!("Download folder: available").to_string(),
+            Some(reason) => t!(
+                "Download folder: held: {0}. {1}",
+                reason.as_str(),
+                folder_fix(reason, &self.path)
+            )
+            .to_string(),
+        }
+    }
+}
+
+/// What to do about a held download folder
+fn folder_fix(reason: FolderReason, dir: &std::path::Path) -> String {
+    let dir = dir.display().to_string();
+    match reason {
+        FolderReason::Missing => t!(
+            "{0} does not exist. Mount the share or check the container's volume; putio-sync does not create it.",
+            dir
+        ),
+        FolderReason::Marker => t!(
+            "{0} has no .putio-sync-folder file. If this is the right folder, run `putio-sync folder confirm`; if not, mount the share.",
+            dir
+        ),
+        FolderReason::Unwritable => t!(
+            "{0} cannot be written to. Check its permissions, or whether the disk is mounted read-only.",
+            dir
+        ),
+        FolderReason::Timeout => t!(
+            "{0} did not answer in time. The share is not responding; check the NAS or the network.",
+            dir
+        ),
+    }
+    .to_string()
 }
 
 /// Load the config file if there is one: `Ok(None)` when it does not exist (not set up yet),
@@ -175,6 +257,19 @@ async fn generate_download_status(config: &Option<Config>) -> Result<DownloadSta
                     .as_secs(),
             );
 
+            // Another provider is asked through the provider interface, so its token
+            // is never sent to Put.io (069, T018)
+            if config.provider.name != putio_sync_client::DEFAULT_PROVIDER {
+                let account = match putio_sync_core::provider::connect(config) {
+                    Ok(provider) => provider.account().await.map_err(|e| e.to_string()),
+                    Err(e) => Err(e.to_string()),
+                };
+                if let Err(e) = account {
+                    debug!("API connectivity test failed: {}", e);
+                    status.api_errors_recent = 1;
+                }
+                return Ok(status);
+            }
             let client = match auth.auth_method {
                 AuthMethod::Token => {
                     if let Some(ref token) = auth.token {
@@ -408,7 +503,22 @@ pub async fn execute_debug(config_path: Option<PathBuf>) -> Result<()> {
 
     if let Some(ref path) = config_file_path {
         if let Ok(config) = Config::load(path) {
-            if let Some(auth) = config.auth {
+            // Another provider is asked through the provider interface, so its token
+            // is never sent to Put.io (069, T018)
+            if config.provider.name != putio_sync_client::DEFAULT_PROVIDER {
+                let account = match putio_sync_core::provider::connect(&config) {
+                    Ok(provider) => provider.account().await.map_err(|e| e.to_string()),
+                    Err(e) => Err(e.to_string()),
+                };
+                match account {
+                    Ok(account) => {
+                        println!("  {}", t!("✅ API connection successful"));
+                        println!("  {}", t!("Account: {0}", account.username));
+                        println!("  {}", t!("Account ID: {0}", account.user_id));
+                    }
+                    Err(e) => println!("  {}", t!("❌ API connection failed: {0}", e)),
+                }
+            } else if let Some(auth) = config.auth {
                 let client = match auth.auth_method {
                     AuthMethod::Token => match auth.token {
                         Some(token) => PutioApiClient::new(token),
@@ -482,4 +592,41 @@ pub async fn execute_debug(config_path: Option<PathBuf>) -> Result<()> {
 
     println!("\n{}", t!("✅ Debug information collection complete"));
     Ok(())
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::*;
+
+    fn config(dir: &std::path::Path) -> Config {
+        let mut config = Config::default();
+        config.download.target_directory = dir.to_path_buf();
+        config
+    }
+
+    #[tokio::test]
+    async fn the_download_folder_line_and_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = DownloadFolder::check(&config(dir.path())).await;
+        assert_eq!(folder.held, Some(FolderReason::Marker));
+        assert!(
+            folder.line().contains("putio-sync folder confirm"),
+            "{}",
+            folder.line()
+        );
+        let json = folder.json();
+        assert_eq!(json["state"], "held");
+        assert_eq!(json["reason"], "marker");
+
+        putio_sync_core::setup::write_folder_marker(dir.path()).unwrap();
+        let folder = DownloadFolder::check(&config(dir.path())).await;
+        assert_eq!(folder.line(), "Download folder: available");
+        let json = folder.json();
+        assert_eq!(json["state"], "available");
+        assert!(json.get("reason").is_none());
+
+        let missing = DownloadFolder::check(&config(&dir.path().join("gone"))).await;
+        assert_eq!(missing.held, Some(FolderReason::Missing));
+        assert!(missing.line().contains("does not create it"));
+    }
 }

@@ -111,6 +111,47 @@ restart, hold the one-off `download` command too, and pause verify runs that fol
 bandwidth pauses. Mistakes are refused with the entry and field named, such as
 `download.windows entry 1: start '25:00': expected HH:MM between 00:00 and 23:59`.
 
+### Download folder guard
+
+A download folder on a NAS share or mounted volume can be missing for a while: the share
+is not mounted yet when the daemon starts, or it drops. putio-sync then holds the queue
+instead of filling the disk underneath the mount point. While it is held nothing new
+starts, running downloads pause where they are, and nothing is deleted from Put.io. It
+checks the folder about once a second and goes on by itself within a few seconds once it
+is back.
+
+```toml
+[download]
+target_directory = "/downloads"
+require_folder_marker = true   # Hold until the folder has its .putio-sync-folder file
+```
+
+The folder is held when it:
+
+- **does not exist.** putio-sync never creates the download folder itself; mount the
+  share or check the container's volume.
+- **has no `.putio-sync-folder` file**, while `require_folder_marker` is on (the
+  default). An empty folder where a share should be is the usual sign that the share is
+  not mounted. The setup wizard writes the file into the folder you choose, and an
+  existing install writes it when the folder still holds files putio-sync downloaded.
+  If Sonarr or Radarr move every file away, confirm the folder once with **Use this
+  folder** on the Status page or `putio-sync folder confirm`.
+- **can't be written to**, or **does not answer within 3 seconds** (a share that hangs).
+
+The Status page headline, the Queue and Active pages, `putio-sync status` and Doctor say
+which it is and what to do; **Check now** on Status or Doctor looks again at once.
+Changing the download folder in Settings asks first and writes the file into the new
+folder.
+
+**Moving the download folder.** Mount or create the new folder first, then change it in
+Settings › Downloads, which asks and marks it. When editing the config file instead, run
+`putio-sync folder confirm /new/path` before the change, or downloads hold for the
+missing marker until you do. Turning `require_folder_marker` off ends a marker hold
+without a restart. The
+one-off `download --download-dir` command does not require the file.
+
+Watch folders (`.torrent` and `.magnet` files) are not checked by the guard.
+
 ### When a file already exists
 
 If a file is already at its local path and the download history does not list it as
@@ -254,6 +295,31 @@ bandwidth_limit_bytes_per_sec = 1048576 # Optional: 1 MB/s limit
 refresh_cycle = 60
 paths = []
 ```
+
+### Cloud provider
+
+```toml
+[provider]
+name = "putio"
+```
+
+`name` says which cloud provider this install signs in to from `[auth]`. A second one
+can be added beside it with a `[providers.<name>]` section (experimental): see
+[Use Put.io and Real-Debrid together](guides/two-providers.md).
+`putio` is the default, so a config file without this section works as before. The other
+name is `real-debrid`, which is experimental and has not been tested against a real
+account: see [Real-Debrid](real-debrid.md). Any other name is a config error:
+`putio-sync server` and `putio-sync daemon` say which names this version supports and do
+not start.
+
+The key is read once at startup: change it in the config file, or with **Make default**
+under **Settings › Providers**, and restart.
+
+Not every provider can do everything Put.io does (folders, uploading a `.torrent` file,
+retrying a transfer and so on). What the provider in use cannot do is switched off: the
+web UI greys the control out with the reason, the API answers `501` with a message, a
+command says it is not available, and the doctor marks the check as skipped.
+`GET /status` lists the provider and what it can do under `provider`.
 
 ### Environment Variables
 

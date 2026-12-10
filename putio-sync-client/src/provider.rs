@@ -252,10 +252,10 @@ mod sqlite {
 
 /// What a provider can do beyond the core operations
 ///
-/// `Default` is a provider that can do none of it. Nothing is switched on or off by
-/// these flags yet: with one provider there is nothing to gate. They are here so each
-/// later provider says what it lacks in one place.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// `Default` is a provider that can do none of it. A feature that needs one of these
+/// checks it first with [`require`] or [`putio_for`] and says "not available" when the
+/// provider lacks it; the API reports the whole set so the UI can hide what is off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
 pub struct Capabilities {
     /// Files live in folders that can be listed, made and deleted
     pub folders: bool,
@@ -277,6 +277,9 @@ pub struct Capabilities {
     pub transfer_callback: bool,
     /// A file can be uploaded to the account
     pub upload: bool,
+    /// A transfer can be added from a `.torrent` file, which is also what a watch
+    /// folder needs
+    pub torrent_file: bool,
     /// A download link is fetched with the account's credentials on the request
     pub authenticated_downloads: bool,
     /// A download link stays good for as long as the file does and costs no call to
@@ -298,6 +301,7 @@ impl Capabilities {
         clean_transfers: true,
         transfer_callback: true,
         upload: true,
+        torrent_file: true,
         authenticated_downloads: true,
         lasting_links: true,
     };
@@ -343,6 +347,28 @@ impl<'a> NewTransfer<'a> {
     }
 }
 
+/// How much of an account is in use (feature 071). A provider without a storage quota
+/// has no `quota` and says what it limits instead.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Usage {
+    /// The storage quota in bytes; `None` where the provider has none
+    pub quota: Option<Quota>,
+    /// Transfers running now, where the provider limits how many run at once
+    pub active_transfers: Option<u32>,
+    /// The most transfers that may run at once
+    pub transfer_limit: Option<u32>,
+    /// Whole days of the paid plan left, where the provider says
+    pub premium_days: Option<i64>,
+}
+
+/// A storage quota, in bytes
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct Quota {
+    pub size: i64,
+    pub used: i64,
+    pub free: i64,
+}
+
 /// A cloud account that fetches torrents and links and serves the files back
 pub trait Provider: Send + Sync + 'static {
     /// Short stable name, `"putio"`
@@ -353,6 +379,22 @@ pub trait Provider: Send + Sync + 'static {
 
     /// The account and its space
     fn account(&self) -> BoxFuture<'_, ClientResult<AccountInfo>>;
+
+    /// How much of the account is in use. The quota of [`Self::account`], unless the
+    /// provider has none and says so.
+    fn usage(&self) -> BoxFuture<'_, ClientResult<Usage>> {
+        Box::pin(async {
+            let disk = self.account().await?.disk;
+            Ok(Usage {
+                quota: Some(Quota {
+                    size: disk.size,
+                    used: disk.used,
+                    free: disk.avail,
+                }),
+                ..Usage::default()
+            })
+        })
+    }
 
     /// Add a transfer
     fn add_transfer<'a>(&'a self, new: NewTransfer<'a>) -> BoxFuture<'a, ClientResult<Transfer>>;
@@ -386,10 +428,349 @@ pub trait Provider: Send + Sync + 'static {
     /// Delete files and folders
     fn delete_files(&self, ids: Vec<RemoteId>) -> BoxFuture<'_, ClientResult<()>>;
 
+    /// Start a failed transfer again ([`Feature::RetryTransfer`]). The answer is the
+    /// transfer afterwards, whose id may be a new one.
+    fn retry(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<Transfer>> {
+        let _ = id;
+        Box::pin(async move {
+            Err(ClientError::NotAvailable {
+                provider: self.name(),
+                feature: Feature::RetryTransfer.label(),
+            })
+        })
+    }
+
+    /// The files and folders whose names match `query` ([`Feature::Search`]), at most
+    /// `limit` of them
+    fn search<'a>(
+        &'a self,
+        query: &'a str,
+        limit: u32,
+    ) -> BoxFuture<'a, ClientResult<Vec<FileEntry>>> {
+        let _ = (query, limit);
+        Box::pin(async move {
+            Err(ClientError::NotAvailable {
+                provider: self.name(),
+                feature: Feature::Search.label(),
+            })
+        })
+    }
+
     /// The Put.io client, when this is Put.io: the way to what only Put.io has
     fn as_putio(&self) -> Option<&PutioApiClient> {
         None
     }
+
+    /// Sign in with `token` from the next request on. `true` when it differs from the
+    /// one in use; `false` when it is the same, or this provider cannot change its
+    /// token while running.
+    fn set_token(&self, _token: String) -> bool {
+        false
+    }
+
+    /// Keep what this provider must remember across restarts in `ledger` (071,
+    /// FR-018). `true` when this provider uses one; Put.io keeps nothing of the kind.
+    fn set_ledger(&self, ledger: std::sync::Arc<dyn crate::Ledger>) -> bool {
+        let _ = ledger;
+        false
+    }
+
+    /// The text before the colon in this provider's ids (`rd` in `rd:ABC`); `None` for
+    /// Put.io, whose ids are numbers. It is how an id is matched to its provider when
+    /// several run side by side.
+    fn id_prefix(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// The providers behind this one, default first, when it is a set of several
+    /// ([`crate::Providers`]); `None` for a single provider
+    fn members(&self) -> Option<&[Arc<dyn Provider>]> {
+        None
+    }
+}
+
+/// A feature that only some providers have: one per [`Capabilities`] flag a user can
+/// run into
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Feature {
+    /// Folders: browsing, making and removing them
+    Folders,
+    /// Moving and renaming files and folders
+    MoveRename,
+    /// Saving a transfer into a chosen folder
+    SaveIntoFolder,
+    /// The provider's own subtitle lookup
+    SubtitleLookup,
+    /// The provider's MP4 conversion
+    Mp4Conversion,
+    /// Searching files by name
+    Search,
+    /// Retrying or adding again a failed transfer
+    RetryTransfer,
+    /// Clearing finished transfers from the list
+    CleanTransfers,
+    /// A call from the provider when a transfer finishes
+    TransferCallback,
+    /// Uploading a file to the account
+    Upload,
+    /// Adding a transfer from a `.torrent` file
+    TorrentFile,
+}
+
+impl Feature {
+    /// Every feature, in the order of the [`Capabilities`] fields
+    pub const ALL: [Feature; 11] = [
+        Feature::Folders,
+        Feature::MoveRename,
+        Feature::SaveIntoFolder,
+        Feature::SubtitleLookup,
+        Feature::Mp4Conversion,
+        Feature::Search,
+        Feature::RetryTransfer,
+        Feature::CleanTransfers,
+        Feature::TransferCallback,
+        Feature::Upload,
+        Feature::TorrentFile,
+    ];
+
+    /// The name of the [`Capabilities`] field, which is also the key in the API
+    pub fn key(self) -> &'static str {
+        match self {
+            Feature::Folders => "folders",
+            Feature::MoveRename => "move_rename",
+            Feature::SaveIntoFolder => "save_into_folder",
+            Feature::SubtitleLookup => "subtitle_lookup",
+            Feature::Mp4Conversion => "mp4_conversion",
+            Feature::Search => "search",
+            Feature::RetryTransfer => "retry_transfer",
+            Feature::CleanTransfers => "clean_transfers",
+            Feature::TransferCallback => "transfer_callback",
+            Feature::Upload => "upload",
+            Feature::TorrentFile => "torrent_file",
+        }
+    }
+
+    /// The feature in a few plain words, for an error message or a log line
+    pub fn label(self) -> &'static str {
+        match self {
+            Feature::Folders => "Folders",
+            Feature::MoveRename => "Moving and renaming",
+            Feature::SaveIntoFolder => "Saving into a chosen folder",
+            Feature::SubtitleLookup => "Subtitle lookup",
+            Feature::Mp4Conversion => "MP4 conversion",
+            Feature::Search => "Search",
+            Feature::RetryTransfer => "Retrying a transfer",
+            Feature::CleanTransfers => "Clearing finished transfers",
+            Feature::TransferCallback => "Transfer callbacks",
+            Feature::Upload => "Uploading a file",
+            Feature::TorrentFile => "Adding a .torrent file",
+        }
+    }
+}
+
+impl Capabilities {
+    /// What this provider or `other` can do: each ability either of them has
+    pub fn or(self, other: Self) -> Self {
+        Self {
+            folders: self.folders || other.folders,
+            move_rename: self.move_rename || other.move_rename,
+            save_into_folder: self.save_into_folder || other.save_into_folder,
+            subtitle_lookup: self.subtitle_lookup || other.subtitle_lookup,
+            mp4_conversion: self.mp4_conversion || other.mp4_conversion,
+            search: self.search || other.search,
+            retry_transfer: self.retry_transfer || other.retry_transfer,
+            clean_transfers: self.clean_transfers || other.clean_transfers,
+            transfer_callback: self.transfer_callback || other.transfer_callback,
+            upload: self.upload || other.upload,
+            torrent_file: self.torrent_file || other.torrent_file,
+            authenticated_downloads: self.authenticated_downloads || other.authenticated_downloads,
+            lasting_links: self.lasting_links || other.lasting_links,
+        }
+    }
+
+    /// Whether the provider has `feature`
+    pub fn has(&self, feature: Feature) -> bool {
+        match feature {
+            Feature::Folders => self.folders,
+            Feature::MoveRename => self.move_rename,
+            Feature::SaveIntoFolder => self.save_into_folder,
+            Feature::SubtitleLookup => self.subtitle_lookup,
+            Feature::Mp4Conversion => self.mp4_conversion,
+            Feature::Search => self.search,
+            Feature::RetryTransfer => self.retry_transfer,
+            Feature::CleanTransfers => self.clean_transfers,
+            Feature::TransferCallback => self.transfer_callback,
+            Feature::Upload => self.upload,
+            Feature::TorrentFile => self.torrent_file,
+        }
+    }
+
+    /// `Ok` when the provider called `provider` has `feature`, else
+    /// [`ClientError::NotAvailable`]
+    pub fn require(&self, provider: &'static str, feature: Feature) -> ClientResult<()> {
+        if self.has(feature) {
+            Ok(())
+        } else {
+            Err(ClientError::NotAvailable {
+                provider,
+                feature: feature.label(),
+            })
+        }
+    }
+}
+
+/// Whether `id` is one of `provider`'s: a number is Put.io's, a text id belongs to the
+/// provider with its prefix
+fn owns(provider: &dyn Provider, id: &RemoteId) -> bool {
+    match id.provider_id() {
+        Some((prefix, _)) => provider.id_prefix() == Some(prefix),
+        None => provider.id_prefix().is_none(),
+    }
+}
+
+/// The provider that holds `id`. A single provider is its own answer, as it always
+/// was; in a set of several it is the member whose ids look like `id`, and an id that
+/// belongs to none of them (its provider was switched off) is an error.
+pub fn owner<'a>(provider: &'a dyn Provider, id: &RemoteId) -> ClientResult<&'a dyn Provider> {
+    let Some(members) = provider.members() else {
+        return Ok(provider);
+    };
+    members
+        .iter()
+        .map(|member| &**member as &dyn Provider)
+        .find(|member| owns(*member, id))
+        .ok_or_else(|| {
+            ClientError::ApiError(format!(
+                "{id} belongs to a provider that is not in use in this install"
+            ))
+        })
+}
+
+/// The provider something new goes to when nothing chooses one: the provider itself,
+/// or the default member of a set
+pub fn default_of(provider: &dyn Provider) -> &dyn Provider {
+    match provider.members() {
+        Some([first, ..]) => &**first,
+        _ => provider,
+    }
+}
+
+/// Every provider in use, default first: the provider itself, or the members of a set
+pub fn each(provider: &dyn Provider) -> Vec<&dyn Provider> {
+    match provider.members() {
+        Some(members) => members.iter().map(|member| &**member as _).collect(),
+        None => vec![provider],
+    }
+}
+
+/// The provider a new transfer goes to: the one that holds the folder it is saved
+/// into, when a folder is given, else the default
+pub fn target<'a>(
+    provider: &'a dyn Provider,
+    parent: Option<&RemoteId>,
+) -> ClientResult<&'a dyn Provider> {
+    match parent {
+        Some(parent) if *parent != 0 => owner(provider, parent),
+        _ => Ok(default_of(provider)),
+    }
+}
+
+/// The provider called `name` among those in use (a single provider, or a member of a
+/// set). A name that is not in use is refused, and nothing is sent anywhere.
+pub fn named<'a>(provider: &'a dyn Provider, name: &str) -> ClientResult<&'a dyn Provider> {
+    each(provider)
+        .into_iter()
+        .find(|member| member.name() == name)
+        .ok_or_else(|| not_in_use(provider, name))
+}
+
+fn not_in_use(provider: &dyn Provider, name: &str) -> ClientError {
+    let names: Vec<_> = each(provider).iter().map(|p| p.name()).collect();
+    ClientError::Refused(format!(
+        "\"{name}\" is not a provider in use in this install (in use: {})",
+        names.join(", ")
+    ))
+}
+
+/// [`named`] as a provider of its own, to hand to something that works with one
+/// provider. `None` is the default one.
+pub fn member(provider: &Arc<dyn Provider>, name: Option<&str>) -> ClientResult<Arc<dyn Provider>> {
+    let Some(members) = provider.members() else {
+        return match name {
+            Some(name) if name != provider.name() => Err(not_in_use(&**provider, name)),
+            _ => Ok(provider.clone()),
+        };
+    };
+    match name {
+        None => Ok(members[0].clone()),
+        Some(name) => members
+            .iter()
+            .find(|member| member.name() == name)
+            .cloned()
+            .ok_or_else(|| not_in_use(&**provider, name)),
+    }
+}
+
+/// The provider a new transfer goes to when the caller may name one: the named
+/// provider, else what [`target`] says. A folder on one provider with another
+/// provider's name is refused.
+pub fn choose<'a>(
+    provider: &'a dyn Provider,
+    name: Option<&str>,
+    parent: Option<&RemoteId>,
+) -> ClientResult<&'a dyn Provider> {
+    let by_folder = target(provider, parent)?;
+    let Some(name) = name else {
+        return Ok(by_folder);
+    };
+    let chosen = named(provider, name)?;
+    if parent.is_some_and(|parent| *parent != 0) && chosen.name() != by_folder.name() {
+        return Err(ClientError::Refused(format!(
+            "that folder is on {}, not on {name}",
+            by_folder.name()
+        )));
+    }
+    Ok(chosen)
+}
+
+/// `Ok` when `provider` has `feature`, else [`ClientError::NotAvailable`]. Asked before
+/// any work is done, so a feature a provider lacks is refused at once. With several
+/// providers this asks the default one; where an id says which provider is meant, ask
+/// with [`require_for`].
+pub fn require(provider: &dyn Provider, feature: Feature) -> ClientResult<()> {
+    let provider = default_of(provider);
+    provider.capabilities().require(provider.name(), feature)
+}
+
+/// [`require`], asked of the provider that holds `id`
+pub fn require_for(provider: &dyn Provider, id: &RemoteId, feature: Feature) -> ClientResult<()> {
+    let provider = owner(provider, id)?;
+    provider.capabilities().require(provider.name(), feature)
+}
+
+/// The Put.io client for a feature that is still written against Put.io. A provider
+/// that is not Put.io gets [`ClientError::NotAvailable`], whether or not it says it has
+/// the feature, until the feature is written for it. With several providers this is
+/// the Put.io one, so what only Put.io has keeps working on the Put.io side.
+pub fn putio_for(provider: &dyn Provider, feature: Feature) -> ClientResult<&PutioApiClient> {
+    provider.as_putio().ok_or(ClientError::NotAvailable {
+        provider: default_of(provider).name(),
+        feature: feature.label(),
+    })
+}
+
+/// [`putio_for`] for something done to `id`: an id that is another provider's gets
+/// [`ClientError::NotAvailable`] in that provider's name
+pub fn putio_for_id<'a>(
+    provider: &'a dyn Provider,
+    id: &RemoteId,
+    feature: Feature,
+) -> ClientResult<&'a PutioApiClient> {
+    let owner = owner(provider, id)?;
+    owner.as_putio().ok_or(ClientError::NotAvailable {
+        provider: owner.name(),
+        feature: feature.label(),
+    })
 }
 
 /// The Put.io client behind `provider`, or an error for a feature only Put.io has
@@ -407,6 +788,7 @@ pub fn require_putio(provider: &dyn Provider) -> ClientResult<&PutioApiClient> {
 /// link that expires is asked for when the download starts, so asking at queue time
 /// would spend a call per file on a link nobody uses.
 pub async fn link_to_keep(provider: &dyn Provider, id: RemoteId) -> ClientResult<String> {
+    let provider = owner(provider, &id)?;
     if provider.capabilities().lasting_links {
         provider.download_link(id).await
     } else {
@@ -483,8 +865,28 @@ impl Provider for PutioApiClient {
         Box::pin(async move { PutioApiClient::delete_files(self, numbers(&ids)?).await })
     }
 
+    fn retry(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<Transfer>> {
+        Box::pin(async move {
+            let id = id.putio()?;
+            PutioApiClient::retry_transfer(self, id).await?;
+            Ok(self.get_transfer_info(id).await?.transfer)
+        })
+    }
+
+    fn search<'a>(
+        &'a self,
+        query: &'a str,
+        limit: u32,
+    ) -> BoxFuture<'a, ClientResult<Vec<FileEntry>>> {
+        Box::pin(self.search_files(query, limit))
+    }
+
     fn as_putio(&self) -> Option<&PutioApiClient> {
         Some(self)
+    }
+
+    fn set_token(&self, token: String) -> bool {
+        PutioApiClient::set_token(self, token)
     }
 }
 
@@ -542,8 +944,36 @@ impl<P: Provider + ?Sized> Provider for Arc<P> {
         (**self).delete_files(ids)
     }
 
+    fn retry(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<Transfer>> {
+        (**self).retry(id)
+    }
+
+    fn search<'a>(
+        &'a self,
+        query: &'a str,
+        limit: u32,
+    ) -> BoxFuture<'a, ClientResult<Vec<FileEntry>>> {
+        (**self).search(query, limit)
+    }
+
     fn as_putio(&self) -> Option<&PutioApiClient> {
         (**self).as_putio()
+    }
+
+    fn set_token(&self, token: String) -> bool {
+        (**self).set_token(token)
+    }
+
+    fn set_ledger(&self, ledger: Arc<dyn crate::Ledger>) -> bool {
+        (**self).set_ledger(ledger)
+    }
+
+    fn id_prefix(&self) -> Option<&'static str> {
+        (**self).id_prefix()
+    }
+
+    fn members(&self) -> Option<&[Arc<dyn Provider>]> {
+        (**self).members()
     }
 }
 

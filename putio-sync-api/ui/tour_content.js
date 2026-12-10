@@ -32,6 +32,9 @@ export const TOURS = {
     { target: ".page-head", title: "Put.io transfers", text: "Torrents and links that Put.io is fetching for you. When a transfer finishes, its files join the queue and are downloaded here." },
     { target: ".toolbar", title: "Add a transfer", text: "Paste a magnet link or a web address, or upload a .torrent file. Finished and failed transfers can be cleared from this page." },
   ],
+  search: [
+    { target: ".page-head", title: "Release search", text: "Finds releases through your own Prowlarr or Jackett. Each result shows its size, seeders and age, and nothing is added until you press Add." },
+  ],
   history: [
     { target: ".page-head", title: "History", text: "Everything putio-sync has downloaded or removed, and the releases it turned away with the reason for each." },
     { target: ".toolbar", title: "Find an old download", text: "Filter by name or by action to answer questions such as: did this file ever arrive, and when?" },
@@ -71,6 +74,7 @@ export const HELP = {
   notifications: { text: "Sends a plain-text email about the events you choose. You need the address and sign-in details of a mail server.", guide: "guides/index" },
   notifiers: { text: "Sends the same events to your phone or a chat app through a plugin. Each plugin's account and token are set on its tab in the Plugins section.", guide: "guides/index" },
   putio: { text: "Links putio-sync to your Put.io account. Linking shows a short code to enter on put.io, so your password is never typed here.", guide: "guides/first-sync" },
+  providers: { text: "Signs in to Put.io and Real-Debrid with a token, chooses the default one, and shows how much of each account is in use. Each file comes from the provider that holds it.", guide: "guides/first-sync" },
   storage: { text: "Warns when your Put.io account is nearly full, and can free space by deleting the oldest files there. It lists the files first and deletes nothing until you confirm.", guide: "guides/first-sync" },
   cleanup: { text: "Removes folders on Put.io that are left empty after their files were downloaded and deleted. It never removes a folder that still holds a file.", guide: "guides/first-sync" },
   watcher: { text: "Watches folders on this machine for .torrent files and sends each one to Put.io. Other programs can drop files there to start a download.", guide: "guides/watch-folders" },
@@ -89,12 +93,13 @@ export const HELP = {
   arr: { text: "Lets Radarr and Sonarr use putio-sync as their download client. They send it what to fetch, and pick up each file when it has arrived.", guide: "guides/radarr-sonarr" },
   hooks: { text: "Runs a command or calls a web address when something happens, such as a finished download. Use it to tell another program that a file is ready.", guide: "guides/index" },
   pipeline: { text: "Your own steps that a download passes through before it counts as finished. A step that fails can be retried or skipped on the Active page.", guide: "guides/index" },
+  search: { text: "A search box for releases, answered by your own Prowlarr or Jackett. putio-sync keeps only that server's address and API key, and the Release search page appears once the address is set.", guide: "guides/index" },
   plugins: { text: "Small add-ons that send notifications or tell Plex, Jellyfin or Emby to look for new files. Turn on only the ones you use.", guide: "guides/media-server" },
   "media-server": { text: "Shows your downloaded files to TVs and players on your home network, with no extra program. Choose the folders to share and the name players see.", guide: "guides/media-server" },
   network: { text: "Which addresses this page, the API and the metrics answer on. Add an address to reach putio-sync from other devices, and check it before you save.", guide: "guides/troubleshooting" },
   tailscale: { text: "With Tailscale on this machine, people on your tailnet can sign in without a token. You can also limit putio-sync to answer only on the tailnet.", guide: "guides/troubleshooting" },
   "sign-in": { text: "How people sign in to this page: with a username and password, or with a Google, GitHub or Discord account. Only the people you list are let in.", guide: "guides/troubleshooting" },
   logging: { text: "How much detail putio-sync writes to its log and how many lines the Logs page keeps. Raise the level only while you look for a problem.", guide: "guides/troubleshooting" },
-  "usage-stats": { text: "Usage stats are off until you turn them on here. The README lists every field that would be sent, under What leaves your machine.", guide: "guides/index" },
+  "usage-stats": { text: "Usage and error reports are off until you say yes here. The README lists every field that would be sent, under What leaves your machine.", guide: "guides/index" },
   backup: { text: "Saves every setting as one file, and restores settings from such a file. Make a backup before a big change or a move to another machine.", guide: "guides/index" },
 };

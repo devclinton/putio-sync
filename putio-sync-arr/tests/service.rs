@@ -47,7 +47,16 @@ impl Harness {
     async fn new() -> Self {
         // The indexers here are on loopback, which a .torrent fetch refuses unless told
         std::env::set_var("PUTIO_SYNC_ALLOW_LOCAL_FETCH", "1");
-        let putio = mockito::Server::new_async().await;
+        let mut putio = mockito::Server::new_async().await;
+        // A transfer missing from the list is asked for on its own before it counts as
+        // gone; Put.io answers 404 for one it no longer has
+        putio
+            .mock("GET", Matcher::Regex(r"^/transfers/\d+$".to_string()))
+            .with_status(404)
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"error_type":"NotFound","status":"ERROR"}"#)
+            .create_async()
+            .await;
         let dir = tempfile::tempdir().unwrap();
         let db = Arc::new(
             Database::new(dir.path().join(".putiosync.db"))

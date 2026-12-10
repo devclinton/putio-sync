@@ -3,10 +3,11 @@
 // Stream mode (feature 022) warns when the media server can't show the streamed files.
 // Download hours and the disk pause are feature 064.
 
-import { get, put } from "../api.js";
+import { confirmDownloadFolder, get, put } from "../api.js";
 import { entryFromRow, move, rowFromEntry } from "../bandwidth.js";
 import { windowEntry, windowRow } from "../download_limits.js";
-import { h, toast } from "../app.js";
+import { confirm, h, toast } from "../app.js";
+import { confirmError, needsFolderConfirm } from "../download_folder.js";
 import { fixMediaServer, gapText, mediaServerGap, streamUsed } from "../stream_mode.js";
 import { groupCard } from "./form.js";
 import { cards as subtitleCards } from "./subtitles.js";
@@ -22,6 +23,7 @@ const DOWNLOAD = {
   fields: [
     ["workers", "Workers", "Downloads that run at once", "n", 1],
     ["target_directory", "Download folder", "Where files are saved", "s"],
+    ["require_folder_marker", "Require folder marker", "Hold downloads until the folder has its .putio-sync-folder file, so an unmounted share is never filled", "b"],
     ["max_retries", "Retries", "Attempts after a failed download", "n", 0],
     ["sort_order", "Sort order", "Order new files are queued in", ["ByDate", "ByName", "ByExtension", "BySize"]],
     ["on_existing", "When a file already exists", null, [
@@ -40,7 +42,27 @@ const DOWNLOAD = {
     ["reverse_sort", "Reverse sort", "Queue in the opposite order", "b"],
   ],
   advanced: ["buffer_size_mb", "chunk_size_mb", "retry_initial_delay_secs", "progress_style", "reverse_sort"],
+  beforeSave: folderBeforeSave,
 };
+
+// Feature 073: a new download folder gets its .putio-sync-folder file before it is saved
+async function folderBeforeSave(body, data) {
+  if (!needsFolderConfirm(body, data)) return true;
+  const path = body.target_directory.trim();
+  const ok = await confirm({
+    title: `Use ${path} as the download folder?`,
+    text: "putio-sync will put a small .putio-sync-folder file there. If a share should be mounted there, mount it first.",
+    verb: "Use this folder",
+  });
+  if (!ok) return false;
+  try {
+    await confirmDownloadFolder(path);
+  } catch (e) {
+    toast(confirmError(e), "error");
+    return false;
+  }
+  return true;
+}
 const BANDWIDTH = {
   id: "bandwidth",
   key: "download",

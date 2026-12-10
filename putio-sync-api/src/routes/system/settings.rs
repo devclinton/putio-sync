@@ -29,6 +29,7 @@
 //! - GET/PUT /settings/subtitles - Wanted subtitle languages and transcription (feature 025,
 //!   in `subtitles.rs`)
 //! - GET/PUT /settings/translation - Subtitle translation (feature 026, in `translation.rs`)
+//! - GET/PUT /settings/search - Release search (feature 068, in `search.rs`)
 //! - GET/PUT /settings/network - The listen addresses (feature 037, in `network.rs`)
 //! - POST /settings/{group}/preview - What a PUT of that body would do, without saving
 //!   (feature 015; the assistant, export and import routes are in `assistant.rs`)
@@ -261,6 +262,11 @@ pub(crate) fn groups(state: &AppState, current: &Config) -> Vec<GroupInfo> {
             super::translation::live_translation(),
         ),
         group(
+            "search",
+            json(serde_json::to_value(super::search::search_view(&defaults))),
+            super::search::live_search(),
+        ),
+        group(
             "organise",
             json(serde_json::to_value(super::organise::organise_view(
                 &defaults,
@@ -479,6 +485,10 @@ pub struct DownloadSettings {
     pub verify_read_limit_mb_per_sec: Option<u64>,
     #[serde(default)]
     pub verify_follow_bandwidth_pause: Option<bool>,
+    /// Hold downloads until the folder has its `.putio-sync-folder` file (feature 073).
+    /// Missing in a PUT body leaves it unchanged.
+    #[serde(default)]
+    pub require_folder_marker: Option<bool>,
 }
 
 /// File watcher configuration
@@ -785,6 +795,7 @@ pub fn router() -> Router<AppState> {
         .merge(super::media_server::settings_router())
         .merge(super::organise::settings_router())
         .merge(super::translation::settings_router())
+        .merge(super::search::settings_router())
         .merge(super::signin::settings_router())
         .merge(super::profile::router())
         .merge(assistant::router())
@@ -949,6 +960,7 @@ const DOWNLOAD_LIVE: &[&str] = &[
     "verify_max_redownloads",
     "verify_read_limit_mb_per_sec",
     "verify_follow_bandwidth_pause",
+    "require_folder_marker",
 ];
 
 /// Watcher fields the daemon's watcher and watch loop pick up at the next scan
@@ -998,6 +1010,7 @@ fn download_view(config: &Config) -> DownloadSettings {
         verify_max_redownloads: Some(config.download.verify_max_redownloads),
         verify_read_limit_mb_per_sec: Some(config.download.verify_read_limit_mb_per_sec),
         verify_follow_bandwidth_pause: Some(config.download.verify_follow_bandwidth_pause),
+        require_folder_marker: Some(config.download.require_folder_marker),
     }
 }
 
@@ -1253,6 +1266,9 @@ fn apply_download(settings: DownloadSettings, config: &mut Config) -> Result<(),
     }
     if let Some(follow) = settings.verify_follow_bandwidth_pause {
         config.download.verify_follow_bandwidth_pause = follow;
+    }
+    if let Some(marker) = settings.require_folder_marker {
+        config.download.require_folder_marker = marker;
     }
     Ok(())
 }

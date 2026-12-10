@@ -29,6 +29,25 @@ token = "YOUR_OAUTH_TOKEN_HERE"
 # password = "YOUR_APP_PASSWORD_HERE"
 
 # ============================================================================
+# Cloud providers (feature 071, experimental)
+# ============================================================================
+# The provider [auth] signs in to. "putio" (the default) or "real-debrid";
+# Real-Debrid has not been tested against a real account.
+# [provider]
+# name = "putio"
+
+# A second provider beside the default one: one queue filled from both. Add it with
+# `putio-sync login --provider real-debrid` or Settings › Providers, or by hand, and
+# restart. A token change is picked up without a restart.
+# [providers.real-debrid]
+# enabled = true
+# token = "YOUR_REAL_DEBRID_API_TOKEN"
+# Torrents already on the account: "ignore" lists and downloads only the ones
+# putio-sync added (the default beside another provider, and written here when it is
+# added); "download" takes every torrent (the default when it is the only provider).
+# existing = "ignore"
+
+# ============================================================================
 # Put.io app (feature 013)
 # ============================================================================
 # The setup wizard and `putio-sync setup` link to Put.io with the device link
@@ -91,6 +110,13 @@ workers = 2
 # Target directory for downloads (can be different from sync.local_path)
 # Default: "./putio-downloads"
 target_directory = "~/Downloads/putio"
+
+# Only download while the folder holds a file named .putio-sync-folder (feature 073).
+# The setup wizard writes it. A share that is not mounted leaves an empty folder in its
+# place, and this keeps putio-sync from filling it (and deleting the Put.io copies).
+# Off: the folder only has to exist and be writable.
+# Default: true
+require_folder_marker = true
 
 # Buffer size in MB for streaming downloads
 # Larger buffer = fewer disk writes but more memory usage
@@ -891,12 +917,22 @@ auto_install = false
 # ============================================================================
 # Usage stats
 # ============================================================================
-# Anonymous, opt-in. Nothing is sent unless `enabled` is true AND `endpoint`
-# is set; there is no built-in address. Once a day putio-sync posts the JSON
-# that `putio-sync usage-stats show` prints (install id, version, OS, feature
-# names, bucketed counts; never paths, names, hosts or tokens).
+# Anonymous, opt-in. Nothing is recorded or sent unless the answer is yes. Once
+# a day putio-sync posts the JSON that `putio-sync usage-stats show` prints
+# (install id, version, OS, feature names, bucketed counts; never paths, names,
+# hosts or tokens).
+#
+# `enabled` has three states:
+#   - not set (the default): not answered yet; the web UI asks once
+#   - true: yes; usage and UI errors are counted and sent
+#   - false: no; nothing is counted, and counts already stored are deleted
+# Leave it commented out unless you mean to answer. `PUTIO_SYNC_USAGE_STATS=1|0`
+# overrides it.
+#
+# `endpoint = ""` keeps the counts on this machine: they are recorded (when the
+# answer is yes) but never sent.
 [usage_stats]
-enabled = false
+# enabled = true
 # endpoint = "https://stats.example.com/"
 
 # ============================================================================

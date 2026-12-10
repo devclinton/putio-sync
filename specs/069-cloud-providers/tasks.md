@@ -27,7 +27,9 @@
 
 ## Later steps (see plan.md)
 
-- [ ] T014 Decisions: one provider or several, names (which provider first: Real-Debrid)
+- [ ] T014 Decisions. Decided 2026-11-29: Real-Debrid first; one provider per install.
+  Still open: what the project is called when it is not only Put.io (`putio-sync`
+  stays for now, nothing is renamed)
 - [x] T015 The link asked for when a download starts and on a retry, and not at queue
   time where links expire (step 2)
 - [x] T021 `research.md`: the Real-Debrid column checked against its API documentation
@@ -48,9 +50,30 @@
   `putio-sync-db`, then download, API, *arr, doctor, pipeline, CLI. What stays on
   numbers behind a Put.io edge is listed in plan.md ("Ids, the models and
   repositories"). Pins: `id_text.rs`, `id_log.rs`, the hook file test in `locate.rs`
-- [ ] T016 Capability gating, with what is off said in the API, UI and CLI
-- [ ] T017 Choosing a provider: config, sign-in, setup, doctor
-- [ ] T018 The first other provider
+- [x] T016 Capability gating, with what is off said in the API, UI and CLI (step 5):
+  `Feature`, `require` and `putio_for` in `putio-sync-client/src/provider.rs`; the API
+  answers 501, a command says it is not available, the doctor skips the check, the
+  daemon does not start the job and says so once, the UI switches the control off.
+  `GET /status` has `provider` (name, label, capabilities). Tests:
+  `putio-sync-api/tests/provider_gates.rs`, `putio-sync-api/tests/ui/provider.test.mjs`
+- [x] T017 Choosing a provider: config, sign-in, setup, doctor (step 5): `[provider]
+  name`, default `putio`, read at startup; an unknown name is a config error. The one
+  place a provider is registered is `putio-sync-client/src/registry.rs`. Put.io is the
+  only name accepted
+- [x] T027 A stand-in provider for tests (`putio_sync_client::testing::FakeProvider`:
+  text ids, no folders, links that run out), not in the registry. A text id goes from
+  the queue to a finished download in `putio-sync-download/tests/text_ids.rs`
+- [x] T018 The first other provider: Real-Debrid (step 6), experimental and not run
+  against a real account. `putio-sync-client/src/realdebrid.rs` behind the registry;
+  sign-in is a pasted API token (`putio-sync login`, and the setup API); it runs under
+  `putio-sync server --download`. A link the download host answers 410 or 404 for is
+  asked for again once, for providers whose links expire. Tests against a mock:
+  `putio-sync-client/src/realdebrid/tests.rs`, `putio-sync-download/tests/real_debrid.rs`,
+  `putio-sync-api/tests/setup_real_debrid.rs`. Left for later: Real-Debrid's device
+  sign-in; the daemon and the browser wizard for it (with T020); `.torrent` upload
+  through the API (the provider takes one, the API gate is Put.io's); Radarr/Sonarr
+  categories without folders; which files of a torrent were deleted, kept across a
+  restart
 - [ ] T019 The other three, one PR each
 - [ ] T020 The remaining crates off the Put.io client: doctor, DLNA, subtitles, watcher,
   core, pipeline, CLI

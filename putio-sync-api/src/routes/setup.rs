@@ -13,7 +13,8 @@ use axum::Json;
 use putio_sync_arr::discovery::{self, Limits};
 use putio_sync_arr::setup::{self as arr_setup, Outcome, SetupInput};
 use putio_sync_client::oob::{DeviceLink, OobCheck, LINK_URL};
-use putio_sync_client::PutioApiClient;
+use putio_sync_client::realdebrid::{self, RealDebrid};
+use putio_sync_client::{FileEntry, Provider, ProviderInfo, PutioApiClient};
 use putio_sync_core::config::{ArrConfig, ArrServer, ArrSettings, Config};
 use putio_sync_core::profile;
 use putio_sync_core::setup::{
@@ -25,6 +26,7 @@ use putio_sync_download::{dry_run as run_dry_run, DRY_RUN_LIMIT};
 use serde::{Deserialize, Deserializer};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tracing::{info, warn};
 
@@ -69,11 +71,18 @@ pub async fn session(State(state): State<SetupState>) -> Json<Value> {
         "metrics_bind": choices.metrics_bind.clone().unwrap_or_else(|| base.metrics.bind.entries().join(", ")),
         "arr_enabled": arr_enabled,
         "app_id_available": resolve_app_id(base).is_some(),
+        // Whether "link with a code" can be offered: Put.io needs an app ID for it,
+        // Real-Debrid nothing (feature 071)
+        "link_available": base.provider.name == realdebrid::NAME
+            || resolve_app_id(base).is_some(),
         "app_id_source": app_id_with_source(base).map(|(_, source)| source),
         "app_register_url": APP_REGISTER_URL,
         "in_container": in_container(),
         // `GET /update` isn't served in setup mode; the wizard's guide link needs this
         "install_kind": putio_sync_update::channel::Channel::detect().kind(),
+        // The provider the config being set up names (feature 069); `putio` when it
+        // names none
+        "provider": base.provider.name,
         "suggestions": {
             "download_dir": suggest_download_dir(Some(base)),
             "watch_dir": suggest_watch_dir(Some(base)),
@@ -111,8 +120,54 @@ pub async fn app_id_set(
     Ok(Json(json!({ "app_id_available": true })))
 }
 
-/// POST /setup/putio/link: ask Put.io for a device-link code
+/// The provider the config being set up names, or 400 for a name this version lacks
+async fn provider_info(state: &SetupState) -> Result<&'static ProviderInfo, ApiError> {
+    let session = state.inner.session.lock().await;
+    session
+        .base
+        .provider
+        .info()
+        .map_err(|e| ApiError::BadRequest(e.to_string()))
+}
+
+/// The app ID is Put.io's. A config that names another provider is told so (feature
+/// 069).
+async fn putio_sign_in(state: &SetupState) -> Result<(), ApiError> {
+    let info = provider_info(state).await?;
+    if info.name != putio_sync_client::DEFAULT_PROVIDER {
+        return Err(ApiError::Client(
+            putio_sync_client::ClientError::NotAvailable {
+                provider: info.name,
+                feature: "The device link",
+            },
+        ));
+    }
+    Ok(())
+}
+
+/// POST /setup/putio/link: ask the provider being set up (Put.io or Real-Debrid) for a
+/// device-link code
 pub async fn link_start(State(state): State<SetupState>) -> Result<Json<Value>, ApiError> {
+    // Real-Debrid's device sign-in answers the same shape (feature 071); the route
+    // keeps its name
+    if provider_info(&state).await?.name == realdebrid::NAME {
+        let base = state.inner.real_debrid_base_url.as_deref();
+        let code = realdebrid::device::start(base)
+            .await
+            .map_err(|e| ApiError::ServiceUnavailable(e.to_string()))?;
+        let body = json!({
+            "code": code.user_code,
+            "qr_code_url": Value::Null,
+            "link_url": code.verification_url,
+        });
+        state.inner.session.lock().await.link = Some(LinkState {
+            code: code.device_code,
+            created_at: Instant::now(),
+            expires_in: (code.expires_in > 0).then(|| Duration::from_secs(code.expires_in)),
+        });
+        return Ok(Json(body));
+    }
+    putio_sign_in(&state).await?;
     let app_id = {
         let session = state.inner.session.lock().await;
         resolve_app_id(&session.base)
@@ -132,6 +187,7 @@ pub async fn link_start(State(state): State<SetupState>) -> Result<Json<Value>, 
     state.inner.session.lock().await.link = Some(LinkState {
         code: code.code,
         created_at: Instant::now(),
+        expires_in: None,
     });
     Ok(Json(body))
 }
@@ -148,8 +204,21 @@ pub async fn link_check(State(state): State<SetupState>) -> Result<Json<Value>, 
     let Some(link) = link else {
         return Err(ApiError::BadRequest("No link code was requested".into()));
     };
-    if link.created_at.elapsed() > LINK_EXPIRY {
+    if link.created_at.elapsed() > link.expires_in.unwrap_or(LINK_EXPIRY) {
         return Ok(Json(json!({ "state": "expired" })));
+    }
+    if provider_info(&state).await?.name == realdebrid::NAME {
+        let base = state.inner.real_debrid_base_url.as_deref();
+        return match realdebrid::device::check(base, &link.code).await {
+            Ok(None) => Ok(Json(json!({ "state": "pending" }))),
+            Ok(Some(signin)) => {
+                let account = connect(&state, signin.token.clone()).await?;
+                state.inner.session.lock().await.choices.signin = Some(signin);
+                info!(username = %account.username, "Real-Debrid linked");
+                Ok(Json(json!({ "state": "linked", "account": account })))
+            }
+            Err(e) => Err(ApiError::ServiceUnavailable(e.to_string())),
+        };
     }
     let checked = DeviceLink::with_base_url(&state.inner.putio_base_url)
         .check_code(&link.code)
@@ -174,64 +243,108 @@ pub struct TokenBody {
     token: String,
 }
 
-/// POST /setup/putio/token: a pasted token
+/// POST /setup/putio/token: a pasted token, for the provider the config names (the
+/// route keeps its name; nothing is renamed for 069)
 pub async fn putio_token(
     State(state): State<SetupState>,
     Json(body): Json<TokenBody>,
 ) -> Result<Json<Value>, ApiError> {
+    let info = provider_info(&state).await?;
     let token = body.token.trim().to_string();
     if token.is_empty() {
-        return Err(ApiError::BadRequest("Paste the Put.io token".into()));
+        return Err(ApiError::BadRequest(format!(
+            "Paste the {} token",
+            info.label
+        )));
     }
     let account = connect(&state, token).await?;
-    info!(username = %account.username, "Put.io token accepted");
+    info!(username = %account.username, provider = info.name, "Token accepted");
     Ok(Json(json!({ "account": account })))
 }
 
-/// Check `token` against Put.io and keep it with the account. A token already kept is
-/// replaced only by one that works.
+/// Check `token` against the provider and keep it with the account. A token already
+/// kept is replaced only by one that works.
 async fn connect(state: &SetupState, token: String) -> Result<AccountSummary, ApiError> {
-    let client = PutioApiClient::with_base_url(token.clone(), state.inner.putio_base_url.clone());
-    let probe = client.probe_account().await;
-    if probe.unauthorized() {
-        return Err(ApiError::BadRequest("Put.io refused the token".into()));
-    }
-    let info = probe
-        .result
-        .map_err(|e| ApiError::ServiceUnavailable(format!("Put.io could not be reached: {e}")))?;
+    let info = provider_info(state).await?;
+    let account = if info.name == realdebrid::NAME {
+        let base = state.inner.real_debrid_base_url.as_deref();
+        match realdebrid::check_token(&token, base).await {
+            Ok(account) => account,
+            Err(e) if e.is_unauthorized() => {
+                return Err(ApiError::BadRequest("Real-Debrid refused the token".into()))
+            }
+            Err(e) => {
+                return Err(ApiError::ServiceUnavailable(format!(
+                    "Real-Debrid could not be reached: {e}"
+                )))
+            }
+        }
+    } else {
+        let client =
+            PutioApiClient::with_base_url(token.clone(), state.inner.putio_base_url.clone());
+        let probe = client.probe_account().await;
+        if probe.unauthorized() {
+            return Err(ApiError::BadRequest("Put.io refused the token".into()));
+        }
+        probe.result.map_err(|e| {
+            ApiError::ServiceUnavailable(format!("Put.io could not be reached: {e}"))
+        })?
+    };
     let account = AccountSummary {
-        username: info.username,
-        used: u64::try_from(info.disk.used).unwrap_or(0),
-        size: u64::try_from(info.disk.size).unwrap_or(0),
+        username: account.username,
+        used: u64::try_from(account.disk.used).unwrap_or(0),
+        size: u64::try_from(account.disk.size).unwrap_or(0),
     };
     let mut session = state.inner.session.lock().await;
     session.choices.putio_token = Some(token);
+    // A device sign-in is put back by its caller; a pasted token has none
+    session.choices.signin = None;
     session.account = Some(account.clone());
     session.link = None;
     Ok(account)
 }
 
-/// The connected Put.io client, or 400
-async fn putio_client(state: &SetupState) -> Result<PutioApiClient, ApiError> {
+/// The connected provider, or 400
+async fn provider_client(state: &SetupState) -> Result<Arc<dyn Provider>, ApiError> {
+    let info = provider_info(state).await?;
     let token = state.inner.session.lock().await.choices.putio_token.clone();
-    let token = token.ok_or_else(|| ApiError::BadRequest("Connect Put.io first".into()))?;
-    Ok(PutioApiClient::with_base_url(
+    let token =
+        token.ok_or_else(|| ApiError::BadRequest(format!("Connect {} first", info.label)))?;
+    if info.name == realdebrid::NAME {
+        return Ok(match &state.inner.real_debrid_base_url {
+            Some(base) => Arc::new(RealDebrid::with_base_url(token, base.clone())),
+            None => Arc::new(RealDebrid::new(token)),
+        });
+    }
+    Ok(Arc::new(PutioApiClient::with_base_url(
         token,
         state.inner.putio_base_url.clone(),
-    ))
+    )))
+}
+
+/// The provider's top-level folders. A provider without folders of the user's own
+/// (Real-Debrid: one folder per torrent) has none to make rules for.
+async fn root_folders(state: &SetupState) -> Result<Vec<FileEntry>, ApiError> {
+    let client = provider_client(state).await?;
+    if !client.capabilities().folders {
+        return Ok(Vec::new());
+    }
+    let listing = client
+        .list_files(0.into())
+        .await
+        .map_err(|e| ApiError::ServiceUnavailable(e.to_string()))?;
+    Ok(listing
+        .files
+        .into_iter()
+        .filter(|f| f.file_type == "FOLDER")
+        .collect())
 }
 
 /// GET /setup/putio/folders: top-level folders, for folder rules
 pub async fn putio_folders(State(state): State<SetupState>) -> Result<Json<Value>, ApiError> {
-    let client = putio_client(&state).await?;
-    let listing = client
-        .list_files(0)
-        .await
-        .map_err(|e| ApiError::ServiceUnavailable(e.to_string()))?;
-    let folders: Vec<Value> = listing
-        .files
+    let folders: Vec<Value> = root_folders(&state)
+        .await?
         .into_iter()
-        .filter(|f| f.file_type == "FOLDER")
         .map(|f| json!({ "name": f.name, "path": format!("/{}", f.name), "size": f.size }))
         .collect();
     Ok(Json(json!(folders)))
@@ -411,17 +524,8 @@ pub(crate) fn with_profile(
 
 /// The top-level Put.io folder names
 async fn top_folders(state: &SetupState) -> Result<Vec<String>, ApiError> {
-    let client = putio_client(state).await?;
-    let listing = client
-        .list_files(0)
-        .await
-        .map_err(|e| ApiError::ServiceUnavailable(e.to_string()))?;
-    Ok(listing
-        .files
-        .into_iter()
-        .filter(|f| f.file_type == "FOLDER")
-        .map(|f| f.name)
-        .collect())
+    let folders = root_folders(state).await?;
+    Ok(folders.into_iter().map(|f| f.name).collect())
 }
 
 /// Whether the Tailscale socket is there, for the review screen's note
@@ -666,9 +770,9 @@ pub async fn dry_run(State(state): State<SetupState>) -> Result<Json<Value>, Api
             session.profile.as_ref(),
         )?
     };
-    let client = putio_client(&state).await?;
+    let client = provider_client(&state).await?;
     let download = crate::extract_download_config(&config);
-    let report = run_dry_run(&client, &download, DRY_RUN_LIMIT)
+    let report = run_dry_run(&*client, &download, DRY_RUN_LIMIT)
         .await
         .map_err(|e| ApiError::ServiceUnavailable(format!("The dry run failed: {e}")))?;
     Ok(Json(json!(report)))
@@ -716,6 +820,16 @@ pub async fn finish(State(state): State<SetupState>) -> Result<Response, ApiErro
                 check.error.unwrap_or_else(|| "not writable".into())
             )));
         }
+        // The folder chosen here is the real one; mark it so a share that is not
+        // mounted later is not taken for it (feature 073)
+        if what == "download" {
+            putio_sync_core::setup::write_folder_marker(dir).map_err(|e| {
+                ApiError::BadRequest(format!(
+                    "Could not mark {} as the download folder: {e}",
+                    dir.display()
+                ))
+            })?;
+        }
     }
     config
         .save_setup(&state.inner.config_path, created.is_some())
@@ -742,4 +856,44 @@ pub async fn finish(State(state): State<SetupState>) -> Result<Response, ApiErro
         None => json!({}),
     })
     .into_response())
+}
+
+/// Body of `PUT /setup/usage-stats`
+#[derive(Debug, Deserialize)]
+pub struct UsageStatsBody {
+    enabled: bool,
+}
+
+/// GET /setup/usage-stats: the exact payload a copy with these settings would send (feature
+/// 072). Looking saves nothing: the id shown is a placeholder until setup is finished.
+pub async fn usage_stats_show(State(state): State<SetupState>) -> Json<serde_json::Value> {
+    let session = state.inner.session.lock().await;
+    let inputs = putio_sync_core::usage_stats::Inputs {
+        build: putio_sync_update::channel::Channel::detect()
+            .kind()
+            .to_string(),
+        downloads_7d: 0,
+        library_bytes: 0,
+        crash_reports: false,
+        ui: Default::default(),
+    };
+    let payload = putio_sync_core::usage_stats::payload(
+        &session.base,
+        &inputs,
+        "00000000-0000-0000-0000-000000000000",
+    );
+    Json(json!({
+        "payload": payload,
+        "env_override": putio_sync_core::usage_stats::env_override(),
+        "enabled": putio_sync_core::usage_stats::recording(&session.base.usage_stats),
+    }))
+}
+
+/// PUT /setup/usage-stats: the answer, saved with the config by `finish`
+pub async fn usage_stats_set(
+    State(state): State<SetupState>,
+    Json(body): Json<UsageStatsBody>,
+) -> StatusCode {
+    state.inner.session.lock().await.choices.usage_stats = Some(body.enabled);
+    StatusCode::NO_CONTENT
 }

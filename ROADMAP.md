@@ -477,7 +477,7 @@ transfer plus its download, as in 011; fields Put.io has no value for
 (peers, ratio limits) get fixed, documented answers. Each supported tool gets
 a setup guide and a contract test from its real requests.
 
-### 068 Release search through Prowlarr or Jackett
+### 068 Release search through Prowlarr or Jackett (done)
 
 A search box that finds releases through the user's own Prowlarr or Jackett
 (the Torznab API) and adds a result to Put.io in one click. putio-sync holds
@@ -486,6 +486,11 @@ Results show size, seeders, age and the 042 release pre-check verdict before
 anything is added, and can be sent to a chosen Put.io folder. Off until a
 server is set. This is the release search 062 needs before Trakt,
 Letterboxd or IMDb watchlists can work.
+
+Done in `specs/068-release-search/`. The pre-check verdict is asked per
+result (Check) and always before Add, not for the whole list. The folder
+choice lists top-level folders. `putio-sync search` lists results; adding is
+in the web UI.
 
 ### 069 Other cloud providers
 
@@ -515,8 +520,24 @@ rebuilt so the key takes either. Step 4: the models, the database code, the
 downloader, the API, the Radarr/Sonarr service, the pipeline and the CLI's
 queue commands hold such an id as it is; what is Put.io's own (folders,
 subtitles, DLNA, retrying a transfer) keeps numbers and refuses a text id
-with a plain message ([plan](specs/069-cloud-providers/plan.md)). Next:
-saying what a provider cannot do, then choosing one.
+with a plain message ([plan](specs/069-cloud-providers/plan.md)).
+
+Step 5: decided, one provider per install. `[provider] name` in the config
+file chooses it; `putio` is the default and the only name accepted, and
+nothing changes for an existing install. What a provider cannot do is
+refused up front and said so: the API answers 501, a command says it is not
+available, the doctor skips the check, the daemon does not start the job,
+and the web UI switches the control off. A stand-in provider used only by
+the tests (text ids, no folders, links that run out) proves the gates and a
+download from the queue to the disk.
+
+Step 6: Real-Debrid, experimental. It is built from Real-Debrid's API
+documentation and tested against a stand-in server; it has not been run
+with a real account. `[provider] name = "real-debrid"`, a pasted API token
+at `putio-sync login`, and `putio-sync server --download`: magnet in, wait,
+download, delete. Still to do for it: the daemon and the browser wizard,
+Real-Debrid's sign-in with a code, Radarr and Sonarr without folders, and
+`.torrent` upload through the API. Then the other three providers.
 
 ### 070 Pick files inside a transfer (done)
 
@@ -527,6 +548,40 @@ magnet or .torrent from the UI once its file list is known. A choice applies
 to that transfer only and wins over folder rules and glob filters for it;
 unticked files are left on Put.io and shown as skipped by choice (066).
 Queue order and priority already exist and are not part of this.
+
+### 071 Real-Debrid as a full provider, and two providers in one install
+
+Close the gaps 069 left for Real-Debrid (the daemon, Radarr and Sonarr without
+provider folders, `.torrent` and watch folders, the setup wizard and sign-in
+with a code, retry, the one-shot commands, a Providers card in Settings), and
+let one install be signed in to Put.io and Real-Debrid at once, with one queue
+and a choice of where each new download goes. One step per PR; a Put.io
+install sees no change at any step. Built; Real-Debrid stays experimental,
+tested against stand-in servers only. The design is in [specs/071-providers-side-by-side](specs/071-providers-side-by-side/spec.md).
+
+### 072 Usage and error reports from the web UI
+
+The web UI reports which pages, settings sections and features are used,
+and front-end errors (a script that fails to load or parse, uncaught errors,
+failed API calls), to its own putio-sync server. The server counts them on
+`/metrics`, logs errors for the Logs page and the Doctor, and adds a coarse
+summary (7-day usage buckets and error signatures, never messages, URLs or
+paths) to the 058 daily ping. The project runs the 058 receiver and its
+address becomes the default endpoint. People are asked once, on the 056
+review screen or a card after sign-in, with Yes ticked; nothing is recorded
+or sent until they answer, and one switch in Settings › Advanced changes it.
+Prompted by the 071 syntax error that only showed up in a browser on the
+NAS. Spec: `specs/072-ui-telemetry/`.
+
+### 073 Download folder guard (done)
+
+Hold the queue, and every Put.io delete, while the download folder is not the
+real one: missing (a share not mounted), without its `.putio-sync-folder`
+marker, unwritable, or not answering. Never create the folder, resume on its
+own within seconds, and say why on Status, Queue, Active, Doctor and
+`putio-sync status`, with **Use this folder** / `putio-sync folder confirm`.
+Watching mounts with inotify and checking watch folders are out of scope.
+Spec: `specs/073-download-folder-guard/`.
 
 ### Magnet file lists from peers (deferred from 043)
 

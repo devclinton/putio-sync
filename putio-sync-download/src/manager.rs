@@ -70,6 +70,10 @@ pub struct DownloadConfig {
     pub pause_free_space_bytes: u64,
     /// A `pause_free_space_bytes` pause ends once this much is free
     pub resume_free_space_bytes: u64,
+    /// Only download while the download folder holds `.putio-sync-folder` (feature 073).
+    /// Off in [`Default`], which tests and library users build on; on by default in the
+    /// config file, which the daemon reads.
+    pub require_folder_marker: bool,
     /// Number of concurrent download workers
     pub workers: usize,
     /// Delete files from Put.io after successful download
@@ -122,6 +126,7 @@ impl DownloadConfig {
             pause_bytes: self.pause_free_space_bytes,
             resume_bytes: self.resume_free_space_bytes,
             dir: self.target_directory.clone(),
+            require_marker: self.require_folder_marker,
         }
     }
 
@@ -165,6 +170,7 @@ impl Default for DownloadConfig {
             windows: Vec::new(),
             pause_free_space_bytes: 0,
             resume_free_space_bytes: 0,
+            require_folder_marker: false,
             workers: 1,
             delete_after_download: false,
             stream_mp4: true,
@@ -195,6 +201,7 @@ impl From<&putio_sync_core::config::DownloadConfig> for DownloadConfig {
             windows: settings.windows.clone(),
             pause_free_space_bytes: settings.pause_free_space_bytes(),
             resume_free_space_bytes: settings.resume_free_space_bytes(),
+            require_folder_marker: settings.require_folder_marker,
             workers: settings.workers,
             delete_after_download: settings.delete_after_download,
             stream_mp4: settings.stream_mp4,
@@ -317,9 +324,6 @@ impl Drop for SpaceGuard {
     }
 }
 
-/// Free bytes on the volume that holds (or will hold) `dir`. A directory that doesn't
-/// exist yet is measured through its nearest existing parent, since the download creates
-/// it. `None` when it can't be read; that is logged at most every [`SPACE_WARN_EVERY`].
 /// A limiter following `config`'s bandwidth settings, held by its download windows and
 /// free-space pause (feature 064)
 fn gated_limiter(config: &DownloadConfig) -> (RateLimiter, Arc<crate::gates::Gates>) {
@@ -334,34 +338,25 @@ fn gated_limiter(config: &DownloadConfig) -> (RateLimiter, Arc<crate::gates::Gat
     (limiter, gates)
 }
 
+/// Free bytes on the volume that holds `dir`. `None` when it can't be read, missing
+/// included: a download folder that is not there is a share that is not mounted, and its
+/// parent's disk is the wrong one to measure (feature 073). Logged at most every
+/// [`SPACE_WARN_EVERY`].
 fn free_bytes_of(dir: &Path, warned: &Mutex<Option<Instant>>) -> Option<u64> {
-    let mut probe = dir;
-    loop {
-        match putio_sync_telemetry::gauges::disk_usage(probe) {
-            Ok((free, _)) => return Some(free),
-            Err(e) => {
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    if let Some(parent) = probe.parent() {
-                        probe = if parent.as_os_str().is_empty() {
-                            Path::new(".")
-                        } else {
-                            parent
-                        };
-                        continue;
-                    }
-                }
-                let mut last = locked(warned);
-                if last.is_none_or(|t| t.elapsed() >= SPACE_WARN_EVERY) {
-                    *last = Some(Instant::now());
-                    warn!(
-                        dir = %dir.display(),
-                        error = %e,
-                        "Can't read free space of the download folder; new downloads are \
-                         on hold until it can be read (or set min_free_space_mb = 0)"
-                    );
-                }
-                return None;
+    match putio_sync_telemetry::gauges::disk_usage(dir) {
+        Ok((free, _)) => Some(free),
+        Err(e) => {
+            let mut last = locked(warned);
+            if last.is_none_or(|t| t.elapsed() >= SPACE_WARN_EVERY) {
+                *last = Some(Instant::now());
+                warn!(
+                    dir = %dir.display(),
+                    error = %e,
+                    "Can't read free space of the download folder; new downloads are \
+                     on hold until it can be read (or set min_free_space_mb = 0)"
+                );
             }
+            None
         }
     }
 }
@@ -469,6 +464,11 @@ pub struct DownloadOperationResult {
     pub file_path: Option<PathBuf>,
     /// A failure that may pass: a later sync queues the file again
     pub transient: bool,
+    /// The local copy is not known to be the same file as the remote one, so the
+    /// remote copy must stay even with delete after download on: a same-size local
+    /// file was skipped with no checksum to compare, or the completed row could not be
+    /// written (the next sync queues the file again and records it)
+    pub keep_remote: bool,
 }
 
 /// Active download information (combines file info with progress)
@@ -844,6 +844,9 @@ pub struct DownloadManager {
     pub(crate) bandwidth: RateLimiter,
     /// The download windows and the free-space pause, asked by `bandwidth` (feature 064)
     gates: Arc<crate::gates::Gates>,
+    /// Probes the download folder and holds every download while it is not the real
+    /// one (feature 073)
+    folder: Arc<crate::folder_guard::FolderGuard>,
     /// The "verify everything" run (feature 034)
     pub(crate) verifier: crate::verify::VerifyRunner,
     /// Moves a file's folder while the processing pipeline stages it (feature 038)
@@ -939,12 +942,15 @@ impl DownloadManager {
     pub fn new(client: Arc<dyn Provider>, database: Arc<Database>, config: DownloadConfig) -> Self {
         let overall_progress = Arc::new(RwLock::new(OverallProgress::new(0, 0)));
         let (bandwidth, gates) = gated_limiter(&config);
+        let folder = crate::folder_guard::FolderGuard::new(gates.clone(), Some(database.clone()));
+        folder.spawn();
 
         Self {
             client,
             database: Some(database),
             bandwidth,
             gates,
+            folder,
             config: Arc::new(RwLock::new(config)),
             progress_trackers: Arc::new(RwLock::new(HashMap::new())),
             progress_event_ms: Arc::new(std::sync::atomic::AtomicU64::new(PROGRESS_EVENT_MS)),
@@ -990,12 +996,15 @@ impl DownloadManager {
 
         warn!("Download manager initialized without database - download tracking disabled");
         let (bandwidth, gates) = gated_limiter(&config);
+        let folder = crate::folder_guard::FolderGuard::new(gates.clone(), None);
+        folder.spawn();
 
         Self {
             client,
             database: None,
             bandwidth,
             gates,
+            folder,
             config: Arc::new(RwLock::new(config)),
             progress_trackers: Arc::new(RwLock::new(HashMap::new())),
             progress_event_ms: Arc::new(std::sync::atomic::AtomicU64::new(PROGRESS_EVENT_MS)),
@@ -1064,6 +1073,8 @@ impl DownloadManager {
 
         self.bandwidth.set_policy(new_config.bandwidth_policy());
         self.gates.set_rules(new_config.gate_rules());
+        // A new folder or marker rule is probed now, not at the next tick
+        self.folder.probe_now().await;
 
         // Update configuration
         {
@@ -1466,6 +1477,45 @@ impl DownloadManager {
         *write_locked(&self.arrived_steps) = steps;
     }
 
+    /// Whether the download folder is there to hold the local copies a Put.io delete
+    /// relies on. Logs `what` with the reason when it is not.
+    async fn download_folder_available(&self, what: &str) -> bool {
+        match self.folder.probe_now().await {
+            None => true,
+            Some(reason) => {
+                warn!(
+                    dir = %self.gates.rules().dir.display(),
+                    reason = reason.as_str(),
+                    "{what}: the download folder is not available"
+                );
+                false
+            }
+        }
+    }
+
+    /// The download folder guard's last answer (feature 073)
+    pub fn download_folder(&self) -> crate::gates::FolderState {
+        self.gates.folder()
+    }
+
+    /// The folder the guard probes: `download.target_directory` in force
+    pub fn download_folder_path(&self) -> PathBuf {
+        self.gates.rules().dir
+    }
+
+    /// Probe the download folder now and answer the new state (feature 073, Check now)
+    pub async fn recheck_folder(&self) -> crate::gates::FolderState {
+        self.folder.probe_now().await;
+        self.gates.folder()
+    }
+
+    /// Probe the download folder now; `None` when it is available (feature 073)
+    pub async fn check_download_folder(
+        &self,
+    ) -> Option<putio_sync_core::download_folder::FolderReason> {
+        self.folder.probe_now().await
+    }
+
     /// Delete files from Put.io that the pipeline held back and now released. Each id is
     /// checked against its `downloads` row first: a file whose download is not completed
     /// and on disk is never deleted.
@@ -1474,6 +1524,11 @@ impl DownloadManager {
         let Some(db) = self.database.as_ref() else {
             return result;
         };
+        // With the download folder gone (a share not mounted), nothing is known to be on
+        // disk: every delete waits for the next tick (feature 073)
+        if !self.download_folder_available("Put.io deletes wait").await {
+            return result;
+        }
         let mut ok = Vec::new();
         for id in file_ids {
             match db.downloads().find_by_file_id(id.clone()).await {
@@ -1591,6 +1646,7 @@ impl DownloadManager {
                 bytes_downloaded: 0,
                 file_path: None,
                 transient: false,
+                keep_remote: false,
             });
         }
         let dir = if relative_path.is_empty() {
@@ -1598,8 +1654,15 @@ impl DownloadManager {
         } else {
             config.target_directory.join(&relative_path)
         };
-        if !dir.exists() {
-            std::fs::create_dir_all(&dir).map_err(DownloadError::IoError)?;
+        // Only folders inside the download folder are made; a missing download folder is
+        // a share that is not mounted, and the file waits for it (feature 073)
+        if !dir.is_dir() {
+            putio_sync_core::path_utils::create_below(&config.target_directory, &dir).map_err(
+                |e| match e {
+                    putio_sync_core::error::CoreError::IoError(io) => DownloadError::IoError(io),
+                    other => DownloadError::InvalidInput(other.to_string()),
+                },
+            )?;
         }
 
         let choice = if file.overwrite {
@@ -1650,7 +1713,8 @@ impl DownloadManager {
             ExistingAction::Fresh => None,
             ExistingAction::Skip => {
                 existing.record(&target_path, ExistingOutcome::Skipped, None);
-                self.record_download(&file, &filename, &target_path, 0, None)
+                let recorded = self
+                    .record_download(&file, &filename, &target_path, 0, None)
                     .await;
                 self.record_history(
                     &file,
@@ -1664,6 +1728,16 @@ impl DownloadManager {
                 if let Some(ref callback) = progress_callback {
                     callback.on_file_complete(file_id.clone(), &filename, true);
                 }
+                // Only a matching checksum shows the local file is this one; a
+                // same-size file with nothing to compare may be another file
+                let unchecked = crc_match != Some(true);
+                if unchecked {
+                    info!(
+                        file_id = file_id.log(),
+                        name = %filename,
+                        "Kept on Put.io: a local file of the same size exists, with no checksum to compare"
+                    );
+                }
                 return Ok(DownloadOperationResult {
                     file_id,
                     success: true,
@@ -1671,6 +1745,7 @@ impl DownloadManager {
                     bytes_downloaded: 0,
                     file_path: Some(target_path),
                     transient: false,
+                    keep_remote: unchecked || !recorded,
                 });
             }
             ExistingAction::Refuse => {
@@ -1691,6 +1766,7 @@ impl DownloadManager {
                     bytes_downloaded: 0,
                     file_path: None,
                     transient: false,
+                    keep_remote: false,
                 });
             }
             ExistingAction::Resume { from } => {
@@ -1902,7 +1978,8 @@ impl DownloadManager {
                     progress.complete = true;
                     callback.on_file_progress(&progress);
                 }
-                self.record_download(&file, &filename, &target_path, attempts, Some(&verified))
+                let recorded = self
+                    .record_download(&file, &filename, &target_path, attempts, Some(&verified))
                     .await;
                 let avg_speed =
                     (duration.as_secs() > 0).then(|| (fetched / duration.as_secs()) as i64);
@@ -1970,6 +2047,7 @@ impl DownloadManager {
                     bytes_downloaded: file.file_size,
                     file_path: Some(target_path),
                     transient: false,
+                    keep_remote: !recorded,
                 })
             }
             Err(DownloadError::Stopped) => {
@@ -2011,6 +2089,7 @@ impl DownloadManager {
                     bytes_downloaded: resumed_from.unwrap_or(0),
                     file_path: None,
                     transient: e.is_transient(),
+                    keep_remote: false,
                 })
             }
         }
@@ -2100,7 +2179,12 @@ impl DownloadManager {
         file: &'f DownloadFile,
         attempt: u32,
     ) -> DownloadResult<std::borrow::Cow<'f, str>> {
-        let keep = attempt == 0 || self.client.capabilities().lasting_links;
+        // The file's own provider says whether its links last (feature 071)
+        let lasting = putio_sync_client::owner(self.client.as_ref(), &file.file_id)
+            .map_err(DownloadError::ClientError)?
+            .capabilities()
+            .lasting_links;
+        let keep = attempt == 0 || lasting;
         if keep && !file.download_url.is_empty() {
             return Ok(std::borrow::Cow::Borrowed(&file.download_url));
         }
@@ -2131,7 +2215,9 @@ impl DownloadManager {
         );
 
         let temp_path = create_temp_path(target_path)?;
-        let client = &self.client;
+        // The provider that holds the file: its link, its way to ask for the bytes
+        let client = putio_sync_client::owner(self.client.as_ref(), &file.file_id)
+            .map_err(DownloadError::ClientError)?;
         let resume_enabled = config.resume_enabled;
         let stop = self.stop_signal(file.file_id.clone());
         let label = format!("Download {}", filename);
@@ -2158,7 +2244,7 @@ impl DownloadManager {
                     }
                     _ => Some(Crc32::new()),
                 };
-                stream_to_temp(
+                let first = stream_to_temp(
                     client,
                     &link,
                     target_path,
@@ -2168,9 +2254,38 @@ impl DownloadManager {
                     Some(&self.bandwidth),
                     from,
                     stop.as_deref(),
-                    digest,
+                    digest.clone(),
                 )
-                .await
+                .await;
+                // A link that has run out (404 or 410 from the download host) ends
+                // nothing where links expire: one new link is asked for and tried, once
+                // per attempt. Where links last (Put.io) the file is gone, as before.
+                match first {
+                    Err(e) if e.link_ran_out() && !client.capabilities().lasting_links => {
+                        warn!(
+                            file_id = file.file_id.log(),
+                            "The download link has run out ({}); asking for a new one", e
+                        );
+                        let link = client
+                            .download_link(file.file_id.clone())
+                            .await
+                            .map_err(DownloadError::ClientError)?;
+                        stream_to_temp(
+                            client,
+                            &link,
+                            target_path,
+                            filename,
+                            Some(file.file_size),
+                            config.buffer_size_mb,
+                            Some(&self.bandwidth),
+                            from,
+                            stop.as_deref(),
+                            digest,
+                        )
+                        .await
+                    }
+                    other => other,
+                }
             },
             config.max_retries,
             config.retry_initial_delay_secs,
@@ -2220,7 +2335,9 @@ impl DownloadManager {
         })
     }
 
-    /// Record a `completed` downloads row, so the file counts as downloaded
+    /// Record a `completed` downloads row, so the file counts as downloaded. False when
+    /// the row could not be written: the remote copy must then stay, and the next sync
+    /// queues the file again, which finds the local file and records it.
     async fn record_download(
         &self,
         file: &DownloadFile,
@@ -2228,13 +2345,13 @@ impl DownloadManager {
         path: &std::path::Path,
         retry_count: u32,
         verified: Option<&Verified>,
-    ) {
+    ) -> bool {
         let Some(database) = &self.database else {
             debug!(
                 "Database not available - skipping download record for {}",
                 filename
             );
-            return;
+            return true;
         };
         let id = match database
             .downloads()
@@ -2250,8 +2367,13 @@ impl DownloadManager {
         {
             Ok(id) => id,
             Err(e) => {
-                warn!("Database error (non-fatal): Failed to record download completion for {}: {}. Download succeeded.", filename, e);
-                return;
+                warn!(
+                    file_id = file.file_id.log(),
+                    name = %filename,
+                    error = %e,
+                    "Downloaded, but the database could not record it; the remote copy is kept and the next sync records it"
+                );
+                return false;
             }
         };
         if let Some(v) = verified {
@@ -2263,6 +2385,7 @@ impl DownloadManager {
                 warn!("Failed to record how {} was verified: {}", filename, e);
             }
         }
+        true
     }
 
     /// Keep a download that failed verification for History and the doctor
@@ -2416,7 +2539,7 @@ impl DownloadManager {
     async fn sync_downloads_inner(&self) -> DownloadResult<SyncStats> {
         info!("Starting download sync...");
         self.requeue_transient().await;
-        Ok(self.enqueue_tree_inner(0, false, true).await?.stats)
+        Ok(self.enqueue_tree_inner(0, false, true, None).await?.stats)
     }
 
     /// Queue files again whose last attempt failed on something that may have passed (a
@@ -2490,7 +2613,23 @@ impl DownloadManager {
         fixed_path: bool,
     ) -> DownloadResult<TreeReport> {
         let root_id: RemoteId = root_id.into();
-        self.enqueue_tree_inner(root_id, fixed_path, false).await
+        self.enqueue_tree_inner(root_id, fixed_path, false, None)
+            .await
+    }
+
+    /// [`Self::enqueue_tree_report`] with `fixed_path`, for a provider that keeps no
+    /// folders (feature 071): the files land under `base`, a folder relative to the
+    /// download folder, where a folder at the provider would have put them. The *arr
+    /// download client passes an item's category. The folder is stored with the queue
+    /// rows, so a restart keeps it.
+    pub async fn enqueue_tree_under(
+        &self,
+        root_id: impl Into<RemoteId>,
+        base: &str,
+    ) -> DownloadResult<TreeReport> {
+        let root_id: RemoteId = root_id.into();
+        self.enqueue_tree_inner(root_id, true, false, Some(base))
+            .await
     }
 
     async fn enqueue_tree_inner(
@@ -2498,6 +2637,7 @@ impl DownloadManager {
         root_id: impl Into<RemoteId>,
         fixed_path: bool,
         honour_stream: bool,
+        base: Option<&str>,
     ) -> DownloadResult<TreeReport> {
         let root_id: RemoteId = root_id.into();
         let mut stats = SyncStats::default();
@@ -2509,12 +2649,32 @@ impl DownloadManager {
         })?;
 
         // List the tree from Put.io (root folder 0 for the sync)
-        let (files_with_paths, root_name) = match self.list_tree(root_id.clone()).await {
+        let (files_with_paths, root_name, partial) = match self.list_tree(root_id.clone()).await {
             Ok(listed) => listed,
             Err(e) => {
                 error!(root_id = root_id.log(), error = %error_chain(&e), "Failed to list files from Put.io");
                 return Err(e);
             }
+        };
+        // A whole pass of the top can forget what is no longer listed; not when a
+        // provider that did not answer was left out of it (071)
+        let full = root_id == 0 && !partial;
+        if partial {
+            warn!("A provider did not answer; what it holds is kept as it was until it does");
+        }
+        let files_with_paths = match base.map(|b| b.trim_matches('/')).filter(|b| !b.is_empty()) {
+            Some(base) => files_with_paths
+                .into_iter()
+                .map(|(file, path)| {
+                    let path = if path.is_empty() {
+                        base.to_string()
+                    } else {
+                        join_path(base, &path)
+                    };
+                    (file, path)
+                })
+                .collect(),
+            None => files_with_paths,
         };
 
         // Parent of every listed item, to match files to the transfer that made them
@@ -2527,7 +2687,7 @@ impl DownloadManager {
         // File choices (feature 070) apply to the sync only: an explicit "Download" and
         // the *arr still take every file. With no choice stored this costs one query.
         let choices = if honour_stream {
-            self.load_choices(db, &parents, root_id == 0).await
+            self.load_choices(db, &parents, full).await
         } else {
             Choices::default()
         };
@@ -2832,7 +2992,7 @@ impl DownloadManager {
                 .filter(|s| s.enabled(&config))
                 .cloned()
                 .collect();
-            self.note_streamed(db, &streamed, &known_streamed, &steps, root_id == 0)
+            self.note_streamed(db, &streamed, &known_streamed, &steps, full)
                 .await;
             arrived::run_pending(db, &steps, arrived::STEPS_PER_PASS).await;
         }
@@ -3052,7 +3212,7 @@ impl DownloadManager {
                 files: Vec::new(),
             });
         };
-        let (listed, root_name) = self.list_tree(root.clone()).await?;
+        let (listed, root_name, _) = self.list_tree(root.clone()).await?;
         let nodes: Nodes = listed
             .iter()
             .map(|(f, _)| {
@@ -3418,6 +3578,11 @@ impl DownloadManager {
         if self.bandwidth.is_paused() {
             return Ok(false);
         }
+        // The download folder is missing or not the real one: claim nothing. Before
+        // the first probe has answered, wait for it (feature 073)
+        if self.folder.ensure_probed().await.is_some() {
+            return Ok(false);
+        }
         // The Pause local downloads switch: claim nothing (feature 039, R11)
         if self.nas_paused().await {
             return Ok(false);
@@ -3673,7 +3838,10 @@ impl DownloadManager {
         self.bandwidth.is_paused();
         crate::waiting::QueueState {
             bandwidth: crate::waiting::bandwidth_hold(&self.bandwidth.status()),
-            rule: self.gates.hold().map(crate::waiting::rule_hold),
+            rule: self
+                .gates
+                .hold()
+                .map(|hold| crate::waiting::rule_hold(hold, &target)),
             nas_paused: self.nas_paused().await,
             min_free_bytes,
             free_bytes: (min_free_bytes > 0)
@@ -3723,6 +3891,22 @@ impl DownloadManager {
                 // Like a failed look at the file: keep the row and try again later
                 let download_url = match self.client.download_link(file_id.clone()).await {
                     Ok(link) => link,
+                    // The provider will not give a link for this file, and asking again
+                    // changes nothing (the wrong file behind the link, a file it has
+                    // taken down): the row fails, with the reason in the log
+                    Err(e @ putio_sync_client::ClientError::Refused(_)) => {
+                        error!(
+                            file_id = file_id.log(),
+                            name = %file_info.name,
+                            "No download link: {}", e
+                        );
+                        locked(&self.transient_failures).remove(&file_id);
+                        if let Err(e) = queue_repo.update_status(file_id, QueueStatus::Failed).await
+                        {
+                            warn!("Failed to update queue status to failed: {}", e);
+                        }
+                        return Ok(true);
+                    }
                     Err(e) => {
                         self.unclaim(&[file_id]).await;
                         return Err(DownloadError::ClientError(e));
@@ -3751,11 +3935,14 @@ impl DownloadManager {
                             "Downloaded"
                         );
 
-                        // Delete from Put.io if configured
-                        if config
-                            .effective(&queue_item.relative_path)
-                            .delete_after_download
-                            .value
+                        // Delete from Put.io if configured, and only while the download
+                        // folder is still there (feature 073)
+                        if !result.keep_remote
+                            && config
+                                .effective(&queue_item.relative_path)
+                                .delete_after_download
+                                .value
+                            && self.download_folder_available("Kept on Put.io").await
                         {
                             let gate = read_locked(&self.delete_gate).clone();
                             let deferred = match gate {
@@ -4122,10 +4309,11 @@ impl DownloadManager {
     async fn list_tree(
         &self,
         root_id: impl Into<RemoteId>,
-    ) -> DownloadResult<(Vec<(FileEntry, String)>, Option<String>)> {
+    ) -> DownloadResult<(Vec<(FileEntry, String)>, Option<String>, bool)> {
         let root_id: RemoteId = root_id.into();
         if root_id == 0 {
-            return Ok((self.list_all_files(0, String::new()).await?, None));
+            let (files, partial) = self.list_all_files(0, String::new()).await?;
+            return Ok((files, None, partial));
         }
 
         let root = self
@@ -4137,9 +4325,10 @@ impl DownloadManager {
         let root_name = Some(sanitize_filename(&root.name));
         if root.file_type == "FOLDER" {
             let path = join_path(&parent_path, &sanitize_filename(&root.name));
-            Ok((self.list_all_files(root.id, path).await?, root_name))
+            let (files, partial) = self.list_all_files(root.id, path).await?;
+            Ok((files, root_name, partial))
         } else {
-            Ok((vec![(root, parent_path)], root_name))
+            Ok((vec![(root, parent_path)], root_name, false))
         }
     }
 
@@ -4164,12 +4353,13 @@ impl DownloadManager {
     }
 
     /// List all files recursively from Put.io, up to [`LIST_CONCURRENCY`] folders at a time
-    /// Returns a list of (FileEntry, relative_path) tuples, with paths under `base_path`
+    /// Returns a list of (FileEntry, relative_path) tuples, with paths under `base_path`,
+    /// and whether the top listing left out a provider that did not answer
     async fn list_all_files(
         &self,
         parent_id: impl Into<RemoteId>,
         base_path: String,
-    ) -> DownloadResult<Vec<(FileEntry, String)>> {
+    ) -> DownloadResult<(Vec<(FileEntry, String)>, bool)> {
         let parent_id: RemoteId = parent_id.into();
         use futures_util::stream::{FuturesUnordered, StreamExt};
 
@@ -4178,6 +4368,7 @@ impl DownloadManager {
         let mut pending = std::collections::VecDeque::from([parent_id.clone()]);
         let mut seen = HashSet::from([parent_id.clone()]);
         let mut in_flight = FuturesUnordered::new();
+        let mut partial = false;
         loop {
             while in_flight.len() < LIST_CONCURRENCY {
                 let Some(id) = pending.pop_front() else {
@@ -4191,7 +4382,11 @@ impl DownloadManager {
             let Some((id, response)) = in_flight.next().await else {
                 break;
             };
-            let files = response.map_err(DownloadError::ClientError)?.files;
+            let response = response.map_err(DownloadError::ClientError)?;
+            if id == parent_id && response.partial {
+                partial = true;
+            }
+            let files = response.files;
             for file in &files {
                 if file.file_type == "FOLDER" && seen.insert(file.id.clone()) {
                     pending.push_back(file.id.clone());
@@ -4223,7 +4418,7 @@ impl DownloadManager {
         }
 
         debug!("Found {} total items on Put.io", all_files.len());
-        Ok(all_files)
+        Ok((all_files, partial))
     }
 
     /// Get overall progress
@@ -5170,11 +5365,12 @@ mod tests {
     }
 
     #[test]
-    fn free_bytes_walks_up_to_an_existing_parent() {
+    fn free_bytes_of_a_missing_folder_is_unknown_not_its_parents() {
         let dir = tempfile::tempdir().unwrap();
         let warned = Mutex::new(None);
-        assert!(free_bytes_of(&dir.path().join("not/yet/made"), &warned).is_some());
-        assert!(warned.lock().unwrap().is_none(), "no warning for that");
+        assert!(free_bytes_of(dir.path(), &warned).is_some());
+        assert!(free_bytes_of(&dir.path().join("not/mounted"), &warned).is_none());
+        assert!(warned.lock().unwrap().is_some(), "logged once");
     }
 
     #[test]
@@ -5205,6 +5401,7 @@ mod tests {
             bytes_downloaded: 1024,
             file_path: Some(PathBuf::from("/tmp/test.txt")),
             transient: false,
+            keep_remote: false,
         };
 
         assert_eq!(result.file_id, 123);

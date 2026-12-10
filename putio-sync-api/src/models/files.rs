@@ -67,6 +67,10 @@ pub struct FileResponse {
     pub created_at: Option<String>,
     /// Parent folder ID
     pub parent_id: Option<RemoteId>,
+    /// The provider that holds the file, given when several are in use (feature 071).
+    /// Absent with one provider, as it always was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
 }
 
 impl From<putio_sync_client::FileEntry> for FileResponse {
@@ -79,6 +83,7 @@ impl From<putio_sync_client::FileEntry> for FileResponse {
             content_type: entry.content_type,
             created_at: entry.created_at,
             parent_id: entry.parent_id,
+            provider: None,
         }
     }
 }
@@ -122,9 +127,14 @@ mod tests {
             content_type: Some("text/plain".to_string()),
             created_at: Some("2024-01-01".to_string()),
             parent_id: Some(0.into()),
+            provider: None,
         };
 
         let json = serde_json::to_string(&response).unwrap();
+        assert!(
+            !json.contains("provider"),
+            "one provider: no provider field"
+        );
         assert!(json.contains("test.txt"));
         assert!(json.contains("1024"));
     }

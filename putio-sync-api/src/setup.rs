@@ -88,8 +88,11 @@ pub struct AccountSummary {
 /// A device-link code the wizard is waiting on
 #[derive(Debug, Clone)]
 pub(crate) struct LinkState {
+    /// What the provider is asked about: Put.io's code, Real-Debrid's device code
     pub(crate) code: String,
     pub(crate) created_at: Instant,
+    /// How long the code works, when the provider said
+    pub(crate) expires_in: Option<std::time::Duration>,
 }
 
 /// What the wizard has chosen so far
@@ -125,6 +128,8 @@ pub(crate) struct Inner {
     api_token: Option<String>,
     pub(crate) config_path: PathBuf,
     pub(crate) putio_base_url: String,
+    /// The Real-Debrid API somewhere else (tests); `None` is the real one
+    pub(crate) real_debrid_base_url: Option<String>,
     pub(crate) session: Mutex<Session>,
     pub(crate) limiter: AuthLimiter,
     pub(crate) arr_discovery: Mutex<()>,
@@ -165,6 +170,7 @@ impl SetupState {
                 api_token,
                 config_path,
                 putio_base_url: DEFAULT_BASE_URL.to_string(),
+                real_debrid_base_url: None,
                 session: Mutex::new(Session {
                     base,
                     reasons,
@@ -190,6 +196,14 @@ impl SetupState {
     pub fn with_putio_base_url(mut self, url: &str) -> Self {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
             inner.putio_base_url = url.trim_end_matches('/').to_string();
+        }
+        self
+    }
+
+    /// Talk to Real-Debrid at `url` instead (tests). Call before sharing the state.
+    pub fn with_real_debrid_base_url(mut self, url: &str) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.real_debrid_base_url = Some(url.trim_end_matches('/').to_string());
         }
         self
     }
@@ -316,6 +330,10 @@ pub fn setup_router(state: SetupState) -> Router {
         .route("/setup/arr/run", post(handlers::arr_run))
         .route("/setup/profile/detect", get(handlers::profile_detect))
         .route("/setup/profile", post(handlers::profile_set))
+        .route(
+            "/setup/usage-stats",
+            get(handlers::usage_stats_show).put(handlers::usage_stats_set),
+        )
         .route("/setup/dry-run", post(handlers::dry_run))
         .route("/setup/finish", post(handlers::finish))
         .route_layer(axum::middleware::from_fn_with_state(

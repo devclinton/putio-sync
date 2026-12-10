@@ -40,6 +40,7 @@ fn non_default_settings() -> DownloadSettings {
         }],
         pause_free_space_mb: 3,
         resume_free_space_mb: 5,
+        require_folder_marker: false,
         blocked_extensions: vec!["exe".to_string(), "iso".to_string()],
         rules: vec![FolderRule {
             path: "Movies".to_string(),
@@ -70,6 +71,7 @@ fn every_manager_field_comes_from_settings() {
             windows: settings.windows.clone(),
             pause_free_space_bytes: 3 * 1024 * 1024,
             resume_free_space_bytes: 5 * 1024 * 1024,
+            require_folder_marker: false,
             workers: 7,
             delete_after_download: true,
             stream_mp4: false,

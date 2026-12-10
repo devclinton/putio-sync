@@ -416,6 +416,7 @@ function morePlugins(load) {
 function workbench(load) {
   const open = (ev) => {
     const box = ev.currentTarget;
+    if (box.open) globalThis.putioReport?.({ type: "feature", name: "workbench_open" });
     if (!box.open || box.dataset.ready) return;
     box.dataset.ready = "1";
     import("./workbench.js").then((m) => box.append(...m.panel(load))).catch(toastError);

@@ -41,7 +41,7 @@ pub mod signin;
 pub mod ui;
 
 use axum::Router;
-use putio_sync_client::{Provider, PutioApiClient};
+use putio_sync_client::Provider;
 use putio_sync_core::cleanup::EmptyFolderCleanup;
 use putio_sync_core::config::Config;
 use putio_sync_core::stall::StallTracker;
@@ -157,6 +157,11 @@ pub struct AppState {
     /// (feature: hot reload). Built from the initial config; share one with the config
     /// file watcher using [`AppState::with_hub`].
     pub hub: Arc<putio_sync_core::config_hub::ConfigHub>,
+    /// Where a provider's pasted token is checked, by provider name, instead of the
+    /// real service (tests)
+    pub provider_bases: Arc<std::collections::BTreeMap<String, String>>,
+    /// Rate limit and daily prune of the web UI's usage and error reports (feature 072)
+    pub ui_events: Arc<routes::system::ui_events::Gate>,
 }
 
 /// The engine behind the API (FR-018: a save says what applies now)
@@ -178,7 +183,7 @@ impl AppState {
     pub fn new(
         config: Config,
         config_path: Option<PathBuf>,
-        client: Arc<PutioApiClient>,
+        client: Arc<dyn Provider>,
         database: Option<Arc<Database>>,
         download_manager: Arc<DownloadManager>,
         file_watcher: Option<Arc<TorrentWatcher>>,
@@ -212,7 +217,9 @@ impl AppState {
         );
         let arr = build_arr(&config, &client, database.as_ref(), &download_manager);
         AppState {
+            ui_events: Arc::default(),
             hub: Arc::new(putio_sync_core::config_hub::ConfigHub::new(config.clone())),
+            provider_bases: Arc::default(),
             arr,
             tailscale,
             hooks,
@@ -338,6 +345,13 @@ impl AppState {
         self
     }
 
+    /// Check a pasted token of the provider `name` against `url` instead of the real
+    /// service
+    pub fn with_provider_base_url(mut self, name: &str, url: &str) -> AppState {
+        Arc::make_mut(&mut self.provider_bases).insert(name.to_string(), url.to_string());
+        self
+    }
+
     /// Share `storage` with the daemon's storage loop, so a manual free-up and the
     /// daily one never overlap
     pub fn with_storage(mut self, storage: Arc<StorageService>) -> AppState {
@@ -407,7 +421,7 @@ impl AppState {
 /// is invalid, so the rest of the API still starts.
 fn build_arr(
     config: &Config,
-    client: &Arc<PutioApiClient>,
+    client: &Arc<dyn Provider>,
     database: Option<&Arc<Database>>,
     download_manager: &Arc<DownloadManager>,
 ) -> Option<routes::arr::ArrRpc> {
@@ -432,6 +446,14 @@ fn build_arr(
         download_manager.clone(),
         settings,
         config.download.target_directory.clone(),
+    )
+    .with_category_providers(
+        config
+            .arr
+            .categories
+            .iter()
+            .filter_map(|(category, c)| Some((category.clone(), c.provider.clone()?)))
+            .collect(),
     );
     let service = match config.resolve_precheck() {
         Ok(precheck) => service.with_precheck(
@@ -503,6 +525,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/plugins", routes::system::plugins::router())
         .nest("/bandwidth", routes::system::bandwidth::router())
         .nest("/verify", routes::system::verify::router())
+        .nest("/providers", routes::system::providers::router())
         .nest("/arr", routes::arr::router())
         .route("/active", axum::routing::get(routes::active::get_active))
         .route("/active/pause", axum::routing::post(routes::active::pause))
@@ -523,14 +546,20 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(routes::active::skip_step),
         )
         .nest("/releases", routes::releases::router())
+        .nest("/search", routes::search::router())
         .nest("/whats-new", routes::system::whats_new::router())
         .nest("/update", routes::system::update::router())
         .nest("/crash-reports", routes::system::crash::router())
         .nest("/usage-stats", routes::system::usage_stats::router())
+        .nest("/ui-events", routes::system::ui_events::router())
         .nest("/tailscale", routes::system::tailscale::router())
         .nest("/logs", routes::system::logs::router())
         .nest("/media-server", routes::system::media_server::router())
         .nest("/organise", routes::system::organise::router())
+        .nest(
+            "/download-folder",
+            routes::system::download_folder::router(),
+        )
         .route(
             "/listen",
             axum::routing::get(routes::system::network::get_listen),
@@ -726,32 +755,21 @@ pub async fn create_app_state(
     config_path: Option<std::path::PathBuf>,
     file_watcher: Option<Arc<TorrentWatcher>>,
 ) -> Result<AppState, Box<dyn std::error::Error>> {
-    use putio_sync_core::config::AuthMethod;
     use tracing::{info, warn};
 
-    // Get auth config and create API client
-    let auth = config.auth.as_ref().ok_or("No authentication configured")?;
-
-    let client = match auth.auth_method {
-        AuthMethod::Token => {
-            let token = auth.token.as_ref().ok_or("Token not configured")?;
-            Arc::new(PutioApiClient::new(token.clone()))
-        }
-        AuthMethod::AppPassword => {
-            let username = auth.username.as_ref().ok_or("Username not configured")?;
-            let password = auth.password.as_ref().ok_or("Password not configured")?;
-            Arc::new(PutioApiClient::with_credentials(
-                username.clone(),
-                password.clone(),
-            ))
-        }
-    };
+    // The one place the provider is made: `[provider] name`, signed in from `[auth]`.
+    // An unknown name is refused here, whatever `Config::validate` was allowed to pass.
+    // A renewed device sign-in is saved to the config file
+    let client =
+        putio_sync_core::provider::connect_all_saving(&config, config_path.as_deref())?.provider;
 
     // Initialize database (if path provided)
     let database = if let Some(ref db_path) = database_path {
         match Database::new(db_path).await {
             Ok(db) => {
                 info!("Database initialized: {}", db_path.display());
+                // Real-Debrid keeps which torrents are putio-sync's here (071)
+                client.set_ledger(db.ledger());
                 Some(Arc::new(db))
             }
             Err(e) => {

@@ -23,9 +23,13 @@ const LAZY = {
   doctor: () => import("./pages/doctor.js"),
   library: () => import("./pages/library.js"),
   logs: () => import("./pages/logs.js"),
+  search: () => import("./pages/search.js"),
   settings: () => import("./pages/settings.js"),
   setup: () => import("./pages/setup.js"),
 };
+// Asset path of each LAZY page, for the load-error report (a rejected import() fires no window event)
+const lazyFile = (name) => `pages/${name}.js`;
+const loadFailed = (file, e) => globalThis.putioReportLoad?.(file, e);
 const loaded = {};
 const page = (name) => PAGES[name] || loaded[name];
 const known = (name) => Boolean(PAGES[name] || LAZY[name]);
@@ -37,6 +41,7 @@ const TITLES = {
   files: "Local files",
   transfers: "Transfers",
   history: "History",
+  search: "Release search",
   stats: "Stats",
   doctor: "Doctor",
   library: "Library check",
@@ -69,6 +74,8 @@ let setupMode = false;
 let newsChecked = false;
 // The crash notice (feature 058) is checked once per page load the same way
 let crashChecked = false;
+// ...and so is the question about usage and error reports (feature 072), after the crash check
+let consentChecked = false;
 
 // DOM helper
 
@@ -93,7 +100,8 @@ export function h(tag, attrs = {}, ...children) {
 }
 
 /** A link to the docs book's `page`, at heading `id` (055) */
-export const docs = (page, id, text = "Docs") => h("a", { href: `https://devclinton.github.io/putio-sync/docs/${page}.html${id ? "#" + id : ""}`, target: "_blank", rel: "noopener" }, text);
+export const docs = (page, id, text = "Docs") =>
+  h("a", { href: `https://devclinton.github.io/putio-sync/docs/${page}.html${id ? "#" + id : ""}`, target: "_blank", rel: "noopener", onclick: () => globalThis.putioReport?.({ type: "feature", name: "guide_open" }) }, text);
 
 /**
  * A row's reason line (066) from ui/waiting.js: the words, a link to the setting or page
@@ -218,10 +226,16 @@ function route() {
     focusNext = false;
     return void current.update({ path, query });
   }
-  mount(name, { path, query });
+  const shown = mount(name, { path, query });
+  // Reported for the pages the daemon counts (the sign-in and setup pages are not among them)
+  if (name !== "login" && name !== "setup") Promise.resolve(shown).then((ok) => ok !== false && globalThis.putioReport?.({ type: "page", name }));
   if (!crashChecked) {
     crashChecked = true;
-    import("./crash.js").then((m) => m.checkCrash()).then((ok) => (crashChecked = ok), () => (crashChecked = false));
+    import("./crash.js").then((m) => m.checkCrash()).then((ok) => (crashChecked = ok), (e) => ((crashChecked = false), loadFailed("crash.js", e)));
+  }
+  if (!consentChecked) {
+    consentChecked = true;
+    import("./consent.js").then((m) => m.checkConsent()).then((ok) => (consentChecked = ok), (e) => ((consentChecked = false), loadFailed("consent.js", e)));
   }
   if (!newsChecked) {
     newsChecked = true;
@@ -239,13 +253,16 @@ function mount(name, params) {
   const seq = ++mountSeq;
   const mod = page(name);
   if (mod) return show(name, mod, params);
-  LAZY[name]().then(
+  return LAZY[name]().then(
     (m) => {
       loaded[name] = m;
       if (seq === mountSeq) show(name, m, params);
+      return true;
     },
     (e) => {
+      loadFailed(lazyFile(name), e);
       if (seq === mountSeq) toast("Couldn't load this page. Reload to try again.", "error", String(e));
+      return false;
     },
   );
 }
@@ -261,6 +278,9 @@ function show(name, mod, params) {
   for (const p of polls) p.stop();
   polls = new Set();
   setBanner(false);
+  // 068: the Release search link shows once a search server is set; asked on the first
+  // signed-in page, and again after Settings, where it is set
+  if (name !== "login" && name !== "setup" && (searchLink === null || currentName === "settings")) showSearchLink();
 
   document.body.classList.toggle("signed-out", name === "login" || name === "setup");
   for (const a of document.querySelectorAll("#nav a")) {
@@ -284,6 +304,19 @@ function show(name, mod, params) {
   if (focusNext) view.focus({ preventScroll: true });
   focusNext = false;
   startTour(name);
+}
+
+// null until asked; then whether release search is set up (068)
+let searchLink = null;
+function showSearchLink() {
+  searchLink = false;
+  get("/search/status").then(
+    (status) => {
+      searchLink = Boolean(status && status.enabled);
+      document.querySelector('#nav a[data-page="search"]').hidden = !searchLink;
+    },
+    () => (searchLink = null),
+  );
 }
 
 // Phones: the bar shows four pages and a More button that opens the rest
@@ -583,7 +616,7 @@ window.addEventListener("hashchange", route);
 // The command palette (061) loads on first use; leaving a page by the back button closes it
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 let palette = null;
-const loadPalette = () => (palette ||= import("./palette.js").catch((e) => Promise.reject(e, (palette = null))));
+const loadPalette = () => (palette ||= import("./palette.js").catch((e) => (loadFailed("palette.js", e), Promise.reject(e, (palette = null)))));
 const openPalette = () => loadPalette().then((m) => m.open(), toastError);
 window.addEventListener("hashchange", () => palette && palette.then((m) => m.close(), () => {}));
 document.addEventListener("keydown", (ev) => {

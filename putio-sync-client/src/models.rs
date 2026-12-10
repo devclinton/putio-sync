@@ -121,6 +121,10 @@ pub struct FilesListResponse {
     pub total: i64,
     /// Cursor for pagination
     pub cursor: Option<String>,
+    /// Set by a set of providers on a top-level listing that left out a provider that
+    /// did not answer: what is missing from it is not gone
+    #[serde(skip)]
+    pub partial: bool,
 }
 
 /// Single file response

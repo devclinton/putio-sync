@@ -9,14 +9,16 @@ pub(crate) mod net;
 #[cfg(feature = "plugins")]
 pub(crate) mod plugins;
 pub(crate) mod putio;
+pub(crate) mod search;
 pub(crate) mod sign_in;
 pub(crate) mod sync;
+pub(crate) mod ui_errors;
 pub(crate) mod verify;
 
 use crate::report::{CheckId, CheckResult, Finding, Status};
 use chrono::{DateTime, Utc};
 use futures_util::FutureExt;
-use putio_sync_client::{AccountProbe, FileWalk, PutioApiClient, Transfer};
+use putio_sync_client::{AccountProbe, Feature, FileWalk, Provider, PutioApiClient, Transfer};
 use putio_sync_core::cleanup::EmptyFolderCleanup;
 use putio_sync_core::config::Config;
 use putio_sync_core::msg;
@@ -43,7 +45,9 @@ pub(crate) const STALE_AGE: Duration = Duration::from_secs(3600);
 pub(crate) struct Ctx {
     pub config: Config,
     pub config_path: Option<PathBuf>,
-    pub client: Arc<PutioApiClient>,
+    /// The provider in use. The checks written against Put.io reach it with
+    /// [`Ctx::putio`]; [`detect`] skips them for any other provider.
+    pub client: Arc<dyn Provider>,
     pub db: Option<Arc<Database>>,
     pub cleanup: Arc<EmptyFolderCleanup>,
     pub stalls: Option<Arc<StallTracker>>,
@@ -68,7 +72,7 @@ impl Ctx {
     pub fn new(
         config: Config,
         config_path: Option<PathBuf>,
-        client: Arc<PutioApiClient>,
+        client: Arc<dyn Provider>,
         db: Option<Arc<Database>>,
         cleanup: Arc<EmptyFolderCleanup>,
         stalls: Option<Arc<StallTracker>>,
@@ -94,11 +98,19 @@ impl Ctx {
         }
     }
 
+    /// The Put.io client. Only for the checks [`not_for_this_provider`] lets through
+    /// for Put.io alone.
+    pub fn putio(&self) -> &PutioApiClient {
+        self.client
+            .as_putio()
+            .expect("a Put.io check ran on another provider")
+    }
+
     /// The account probe and the local time it was answered
     pub async fn probe(&self) -> &(AccountProbe, DateTime<Utc>) {
         self.probe
             .get_or_init(|| async {
-                let probe = self.client.probe_account().await;
+                let probe = self.putio().probe_account().await;
                 (probe, Utc::now())
             })
             .await
@@ -107,7 +119,7 @@ impl Ctx {
     pub async fn transfers(&self) -> Result<&[Transfer], &str> {
         self.transfers
             .get_or_init(|| async {
-                self.client
+                self.putio()
                     .list_transfers()
                     .await
                     .map(|r| r.transfers)
@@ -122,7 +134,7 @@ impl Ctx {
     pub async fn walk(&self) -> &FileWalk {
         self.walk
             .get_or_init(|| {
-                self.client
+                self.putio()
                     .walk_files(WALK_CONCURRENCY, self.started + WALK_SHARE)
             })
             .await
@@ -139,9 +151,31 @@ impl Ctx {
     }
 }
 
+/// Whether check `id` has nothing to look at on `provider`: the checks that read the
+/// Put.io account, and those about a feature the provider lacks (feature 069). Put.io
+/// has them all.
+pub(crate) fn not_for_this_provider(provider: &dyn Provider, id: CheckId) -> bool {
+    use CheckId::*;
+    let feature = match id {
+        EmptyFolders | Duplicates | OrphanedTorrents | Library => Some(Feature::Folders),
+        StuckWatchFiles => Some(Feature::TorrentFile),
+        // Written against Put.io's account, transfer list and file walk
+        Auth | Storage | Transfers | DeadQueueRows | Reachability | RateLimit | ClockSkew => None,
+        _ => return false,
+    };
+    // With several providers these checks look at the Put.io one
+    let Some(putio) = provider.as_putio() else {
+        return true;
+    };
+    feature.is_some_and(|feature| !Provider::capabilities(putio).has(feature))
+}
+
 /// Run check `id` and grade it
 async fn detect(ctx: &Ctx, id: CheckId) -> Finding {
     use CheckId::*;
+    if not_for_this_provider(ctx.client.as_ref(), id) {
+        return Finding::skipped(msg!("Skipped: not available with this provider."));
+    }
     let needs_putio = matches!(
         id,
         Storage
@@ -182,6 +216,7 @@ async fn detect(ctx: &Ctx, id: CheckId) -> Finding {
         #[cfg(feature = "tailscale")]
         Tailscale => net::tailscale(ctx).await,
         Listen => net::listen(ctx).await,
+        ReleaseSearch => search::release_search(ctx).await,
         #[cfg(feature = "hooks")]
         Hooks => hooks::hooks(ctx).await,
         #[cfg(feature = "plugins")]
@@ -194,6 +229,7 @@ async fn detect(ctx: &Ctx, id: CheckId) -> Finding {
         Plugins => Finding::skipped(msg!("Skipped: this putio-sync build has no plugins.")),
         SignIn => sign_in::sign_in(ctx).await,
         Crashes => crashes::crashes(ctx).await,
+        UiErrors => ui_errors::ui_errors(ctx).await,
     }
 }
 
@@ -284,6 +320,8 @@ pub(crate) mod test_support {
         let mut config = Config::default();
         config.download.target_directory = dir.join("downloads");
         std::fs::create_dir_all(&config.download.target_directory).unwrap();
+        // A configured install: the setup wizard marked the folder (feature 073)
+        putio_sync_core::setup::write_folder_marker(&config.download.target_directory).unwrap();
         let client = Arc::new(
             PutioApiClient::with_base_url("t".into(), url.to_string()).with_retry_policy(
                 RetryPolicy {

@@ -13,6 +13,7 @@ export const githubUrl = (url) => (typeof url === "string" && url.startsWith(GIT
 
 /** The notice for one report (the API's `GET /crash-reports/{id}`); `onDismiss` runs after a dismissal */
 export function crashNotice(report, onDismiss) {
+  globalThis.putioReport?.({ type: "feature", name: "crash_report_view" });
   const report_url = githubUrl(report.url);
   const search_url = githubUrl(report.search_url);
   const dismiss = h("button", { type: "button", class: "btn" }, "Dismiss");

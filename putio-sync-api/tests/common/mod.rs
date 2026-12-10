@@ -44,6 +44,8 @@ pub fn test_config(dir: &tempfile::TempDir, api_token: Option<&str>) -> Config {
         ..Default::default()
     };
     config.download.target_directory = dir.path().to_path_buf();
+    // A configured install: the setup wizard marked the download folder (feature 073)
+    putio_sync_core::setup::write_folder_marker(dir.path()).unwrap();
     config.api.auth_token = api_token.map(str::to_string);
     config
 }
@@ -151,6 +153,49 @@ pub async fn test_app_without_token() -> TestApp {
 /// App with a token but no database
 pub async fn test_app_without_db() -> TestApp {
     build(Some(API_TOKEN), false).await
+}
+
+/// App whose provider is the stand-in that is not Put.io (feature 069): text ids, no
+/// folders, almost no optional features. `putio` is then only where its links point.
+pub async fn test_app_with_fake(
+    files: &[(&str, &str, i64)],
+) -> (TestApp, Arc<putio_sync_client::testing::FakeProvider>) {
+    let links = mockito::Server::new_async().await;
+    let dir = tempfile::tempdir().unwrap();
+    let config = test_config(&dir, Some(API_TOKEN));
+    let config_path = dir.path().join("config.toml");
+    config.save(&config_path).unwrap();
+
+    let mut fake = putio_sync_client::testing::FakeProvider::new(links.url());
+    for (id, name, size) in files {
+        fake = fake.with_file(id, name, *size);
+    }
+    let fake = Arc::new(fake);
+    let client: Arc<dyn putio_sync_client::Provider> = fake.clone();
+    let db = Arc::new(
+        Database::new(dir.path().join(".putiosync.db"))
+            .await
+            .unwrap(),
+    );
+    let manager =
+        DownloadManager::new(client.clone(), db.clone(), extract_download_config(&config));
+    let state = AppState::new(
+        config,
+        Some(config_path),
+        client,
+        Some(db.clone()),
+        Arc::new(manager),
+        None,
+    );
+    let app = TestApp {
+        router: router(state.clone()),
+        state,
+        putio: links,
+        db: Some(db),
+        _dir: dir,
+        token: API_TOKEN.to_string(),
+    };
+    (app, fake)
 }
 
 impl TestApp {
@@ -267,4 +312,52 @@ pub async fn body_text(response: Response) -> String {
         .await
         .unwrap();
     String::from_utf8(bytes.to_vec()).unwrap()
+}
+
+/// App with two providers at once (feature 071): Put.io, mocked at `putio`, as the
+/// default, and the stand-in that is not Put.io beside it
+pub async fn test_app_with_both(
+    files: &[(&str, &str, i64)],
+) -> (TestApp, Arc<putio_sync_client::testing::FakeProvider>) {
+    let putio = mockito::Server::new_async().await;
+    let dir = tempfile::tempdir().unwrap();
+    let config = test_config(&dir, Some(API_TOKEN));
+    let config_path = dir.path().join("config.toml");
+    config.save(&config_path).unwrap();
+
+    let mut fake = putio_sync_client::testing::FakeProvider::new(putio.url());
+    for (id, name, size) in files {
+        fake = fake.with_file(id, name, *size);
+    }
+    let fake = Arc::new(fake);
+    let default: Arc<dyn putio_sync_client::Provider> = Arc::new(PutioApiClient::with_base_url(
+        PUTIO_TOKEN.to_string(),
+        putio.url(),
+    ));
+    let client: Arc<dyn putio_sync_client::Provider> =
+        Arc::new(putio_sync_client::Providers::new(default, vec![fake.clone()]).unwrap());
+    let db = Arc::new(
+        Database::new(dir.path().join(".putiosync.db"))
+            .await
+            .unwrap(),
+    );
+    let manager =
+        DownloadManager::new(client.clone(), db.clone(), extract_download_config(&config));
+    let state = AppState::new(
+        config,
+        Some(config_path),
+        client,
+        Some(db.clone()),
+        Arc::new(manager),
+        None,
+    );
+    let app = TestApp {
+        router: router(state.clone()),
+        state,
+        putio,
+        db: Some(db),
+        _dir: dir,
+        token: API_TOKEN.to_string(),
+    };
+    (app, fake)
 }

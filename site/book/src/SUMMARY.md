@@ -26,6 +26,7 @@
   - [Switch from Transmission](guides/from-transmission.md)
   - [Switch from Deluge](guides/from-deluge.md)
   - [Use Put.io next to SABnzbd or NZBGet](guides/from-usenet.md)
+  - [Use Put.io and Real-Debrid together](guides/two-providers.md)
 
 # Getting started
 
@@ -35,6 +36,7 @@
 - [Commands](commands.md)
 - [Configuration](configuration.md)
 - [Config reference](config-reference.md)
+- [Real-Debrid (experimental)](real-debrid.md)
 - [Web UI](web-ui.md)
 - [Docker](docker.md)
 
@@ -42,6 +44,7 @@
 
 - [Radarr and Sonarr](radarr-and-sonarr.md)
 - [Release check](release-check.md)
+- [Release search](release-search.md)
 - [Media server](media-server.md)
 - [Tailscale](tailscale.md)
 - [Subtitles](subtitles.md)

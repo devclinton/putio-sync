@@ -14,6 +14,7 @@ import { confirm, empty, h, toast } from "../app.js";
 import { flagControl, loadFlags } from "../flags.js";
 import { bytes, dateTime, utc } from "../format.js";
 import { listControls } from "../listctl.js";
+import { gate, loadProvider, loadProviders, providerLabel } from "../provider.js";
 import { ruleCard } from "../rules.js";
 import { selection } from "../select.js";
 import { storageCard } from "../storage.js";
@@ -34,6 +35,7 @@ let rule = null;
 let mark = null; // the name `?select=` points at
 let scrolled = false; // its row has been scrolled to
 let ctl = null;
+let providers = []; // 071: every provider in use, for the label of a row's `provider`
 
 const COLUMNS = {
   name: { label: "Name", value: (f) => f.name },
@@ -72,6 +74,14 @@ export function mount(el, { path = [], query } = {}) {
     h("div", { class: "page-head" }, h("div", {}, h("h1", { text: "Put.io" }), els.crumbs), h("div", { class: "toolbar" }, ctl.filter, ctl.menu, els.org, els.clean)),
     h("div", { class: "stack" }, folder === 0 ? storageCard(load).el : null, rule.el, els.details, els.list),
   );
+  // 069: cleaning up and organising folders need a provider that has folders
+  const mounted = els;
+  loadProvider().then((p) => {
+    if (els !== mounted) return;
+    gate(p, "folders", els.clean);
+    gate(p, "move_rename", els.org);
+  });
+  loadProviders().then((all) => (providers = all));
   load();
 }
 
@@ -382,11 +392,12 @@ function fileRow(f) {
     : h("button", { type: "button", class: "link", onclick: () => onDetails(f), text: f.name });
   const keep = queued.has(f.id);
   const verdict = !isFolder(f) && rule && rule.badge(f.name);
+  const on = providerLabel(providers, f);
   return h(
     "tr",
     { class: mark != null && f.name === mark ? "marked" : null },
     sel.box(f.id, { label: `Select ${f.name}`, disabled: keep, title: keep ? "In the queue; skip or cancel it to delete" : null }),
-    h("td", { class: "name-cell name", "data-label": "Name" }, name),
+    h("td", { class: "name-cell name", "data-label": "Name" }, name, on ? h("span", { class: "badge", title: "The provider it is on", text: on }) : null),
     h(
       "td",
       { "data-label": "Type" },

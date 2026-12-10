@@ -16,6 +16,12 @@ export const SECTIONS = [
     cards: [["notifications", "Email"], ["notifiers", "Push notifications"]],
   },
   {
+    id: "providers",
+    title: "Providers",
+    help: "The accounts files come from, Put.io and Real-Debrid: sign in with a token, sign out, choose the default one, and see how much of each is in use.",
+    cards: [["providers", "Providers"]],
+  },
+  {
     id: "putio",
     title: "Put.io",
     help: "Your Put.io account: linking with a code, keeping space free, removing empty folders, and uploading .torrent files from watched folders.",
@@ -36,8 +42,8 @@ export const SECTIONS = [
   {
     id: "integrations",
     title: "Integrations",
-    help: "Other programs putio-sync works with: Radarr and Sonarr, and hooks that run a command or call a webhook on each event or as a step after a download.",
-    cards: [["arr", "Radarr / Sonarr"], ["hooks", "Event hooks"], ["pipeline", "Processing pipeline"]],
+    help: "Other programs putio-sync works with: Radarr and Sonarr, hooks that run a command or call a webhook on each event or as a step after a download, and release search through your own Prowlarr or Jackett.",
+    cards: [["arr", "Radarr / Sonarr"], ["hooks", "Event hooks"], ["pipeline", "Processing pipeline"], ["search", "Release search"]],
   },
   {
     id: "plugins",
@@ -67,7 +73,7 @@ export const SECTIONS = [
     id: "advanced",
     title: "Advanced",
     help: "Logging and how many lines the Logs page keeps, and saving or restoring every setting as one file.",
-    cards: [["logging", "Logging"], ["usage-stats", "Usage stats"], ["backup", "Backup and restore"]],
+    cards: [["logging", "Logging"], ["usage-stats", "Usage and error reports"], ["backup", "Backup and restore"]],
   },
 ];
 
@@ -97,6 +103,8 @@ const KEY_SECTION = {
   cleanup: "putio",
   storage: "putio",
   putio: "putio",
+  provider: "providers",
+  providers: "providers",
   hooks: "integrations",
   pipeline: "integrations",
   plugins: "plugins",
@@ -113,6 +121,7 @@ const KEY_SECTION = {
   precheck: "rules",
   subtitles: "downloads",
   translation: "downloads",
+  search: "integrations",
 };
 
 /** The section a dotted config key (`download.verify`, `hooks`) is edited in */

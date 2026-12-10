@@ -21,7 +21,8 @@ putio-sync is an independent project and is not affiliated with Put.io.
 ## Highlights
 
 - **Hands-off downloads.** New transfers land on your disk on their own, with parallel,
-  resumable downloads, checksum verification and bandwidth schedules.
+  resumable downloads, checksum verification and bandwidth schedules. Downloads wait while
+  a NAS share is not mounted, instead of filling the disk underneath it.
 - **A web UI for everything.** Setup wizard, status, queue, Put.io browser, transfers,
   history, stats, logs and settings, on desktop or phone, light or dark, in 35 languages.
 - **Radarr and Sonarr.** It speaks the Transmission protocol, so the *arr apps send
@@ -33,6 +34,8 @@ putio-sync is an independent project and is not affiliated with Put.io.
   finds stalled transfers, duplicates and leftovers, with one-click fixes.
 - **Media extras.** An optional DLNA server for TVs and Kodi, subtitles from OpenSubtitles,
   and subtitle translation.
+- **Real-Debrid too (experimental).** Download from a Real-Debrid account instead of
+  Put.io, or from both at once. Tested against stand-in servers only so far.
 - **Observable and scriptable.** Prometheus metrics with a Grafana dashboard, event hooks,
   plugins, and a full CLI.
 
@@ -80,7 +83,7 @@ the old, long README still land here: each entry below keeps its old anchor.
 |-------|-------|
 | Start | [Guides](https://devclinton.github.io/putio-sync/docs/guides/index.html) · [Installation](INSTALLATION.md) · <a id="using-putio-sync"></a>[Using putio-sync](https://devclinton.github.io/putio-sync/docs/using.html#using-putio-sync) · <a id="all-features"></a>[All features](https://devclinton.github.io/putio-sync/docs/features.html#all-features) |
 | Day to day | <a id="web-ui"></a>[Web UI](https://devclinton.github.io/putio-sync/docs/web-ui.html#web-ui) · <a id="commands"></a>[Commands](https://devclinton.github.io/putio-sync/docs/commands.html#commands) · <a id="docker"></a>[Docker](https://devclinton.github.io/putio-sync/docs/docker.html#docker) · <a id="language"></a>[Language](https://devclinton.github.io/putio-sync/docs/configuration.html#language) |
-| Settings | <a id="configuration"></a>[Configuration](https://devclinton.github.io/putio-sync/docs/configuration.html#configuration) · [Config reference](https://devclinton.github.io/putio-sync/docs/config-reference.html) (every setting, generated from the code) · [config.example.toml](config.example.toml) |
+| Settings | <a id="configuration"></a>[Configuration](https://devclinton.github.io/putio-sync/docs/configuration.html#configuration) · [Config reference](https://devclinton.github.io/putio-sync/docs/config-reference.html) (every setting, generated from the code) · [config.example.toml](config.example.toml) · [Real-Debrid (experimental)](https://devclinton.github.io/putio-sync/docs/real-debrid.html) |
 | Integrations | <a id="radarr-and-sonarr"></a>[Radarr and Sonarr](https://devclinton.github.io/putio-sync/docs/radarr-and-sonarr.html#radarr-and-sonarr) · <a id="release-check"></a>[Release check](https://devclinton.github.io/putio-sync/docs/release-check.html#release-check) · <a id="media-server"></a>[Media server](https://devclinton.github.io/putio-sync/docs/media-server.html#media-server) · <a id="subtitles"></a>[Subtitles](https://devclinton.github.io/putio-sync/docs/subtitles.html#subtitles) · <a id="subtitle-translation"></a>[Subtitle translation](https://devclinton.github.io/putio-sync/docs/subtitle-translation.html#subtitle-translation) · <a id="metrics"></a>[Metrics](https://devclinton.github.io/putio-sync/docs/metrics.html#metrics) |
 | Access | <a id="sign-in-options"></a>[Sign-in options](https://devclinton.github.io/putio-sync/docs/tailscale.html#sign-in-options) · <a id="tailscale"></a>[Tailscale](https://devclinton.github.io/putio-sync/docs/tailscale.html#tailscale) · <a id="what-leaves-your-machine"></a>[What leaves your machine](https://devclinton.github.io/putio-sync/docs/privacy.html#what-leaves-your-machine) |
 | Extending | <a id="processing-pipeline"></a>[Processing pipeline](https://devclinton.github.io/putio-sync/docs/processing-pipeline.html#processing-pipeline) · <a id="event-hooks"></a>[Event hooks](https://devclinton.github.io/putio-sync/docs/event-hooks.html#event-hooks) · [Event reference](EVENTS.md) · <a id="plugins"></a>[Plugins](https://devclinton.github.io/putio-sync/docs/plugins-overview.html#plugins) · [Plugin reference](PLUGINS.md) |

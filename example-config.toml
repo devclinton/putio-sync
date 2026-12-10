@@ -115,3 +115,20 @@ delete_after_upload = true
 # [plugin_registry]
 # enabled = true
 # url = "https://raw.githubusercontent.com/devclinton/putio-sync-plugin-registry/main/index.json"
+
+# Cloud providers (feature 071, experimental)
+# The provider [auth] signs in to. "putio" (the default) or "real-debrid";
+# Real-Debrid has not been tested against a real account.
+# [provider]
+# name = "putio"
+
+# A second provider beside the default one: one queue filled from both. Add it with
+# `putio-sync login --provider real-debrid` or Settings › Providers, or by hand, and
+# restart. A token change is picked up without a restart.
+# [providers.real-debrid]
+# enabled = true
+# token = "YOUR_REAL_DEBRID_API_TOKEN"
+# Torrents already on the account: "ignore" lists and downloads only the ones
+# putio-sync added (the default beside another provider, and written here when it is
+# added); "download" takes every torrent (the default when it is the only provider).
+# existing = "ignore"

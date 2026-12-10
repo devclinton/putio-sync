@@ -244,6 +244,7 @@ impl Provider for Expiring {
                 files,
                 parent: root,
                 cursor: None,
+                partial: false,
             })
         })
     }
@@ -320,4 +321,39 @@ async fn links_that_expire_are_not_stored_and_a_retry_asks_for_a_new_one() {
     second.assert_async().await;
     assert_eq!(provider.asked.load(Ordering::SeqCst), 2);
     assert_eq!(std::fs::read(dir.path().join("film.mkv")).unwrap(), BODY);
+}
+
+/// Put.io's links last (069, T018): a 410 from its download host is a failure like any
+/// other 4xx, and no second link is asked for. Only a provider whose links run out
+/// gets a new one (`real_debrid.rs`).
+#[tokio::test]
+async fn a_gone_link_on_putio_is_not_asked_for_again() {
+    for status in [410, 404] {
+        let mut s = putio(0).await;
+        let gone = s
+            .server
+            .mock("GET", "/files/5/download")
+            .with_status(status)
+            .expect(1)
+            .create_async()
+            .await;
+        s.db.queue()
+            .add(
+                FILE,
+                "film.mkv",
+                BODY.len() as i64,
+                "",
+                "",
+                0,
+                QueueStatus::Pending,
+            )
+            .await
+            .unwrap();
+
+        while s.manager.process_queue().await.unwrap() {}
+
+        gone.assert_async().await;
+        let row = s.db.queue().get_by_file_id(FILE).await.unwrap().unwrap();
+        assert_eq!(row.status, QueueStatus::Failed.to_string(), "{status}");
+    }
 }

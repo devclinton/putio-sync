@@ -515,8 +515,8 @@ fn flatten(table: &toml::Table) -> BTreeMap<String, toml::Value> {
 }
 
 const EXPORT_HEADER: &str = "# putio-sync settings export\n\
-# Credentials ([auth], api.auth_token, [sign_in]) and the Radarr/Sonarr section ([arr]) are left out.\n\
-# Hook header and env values, plugin secrets, the transcription key, the translation secrets and the SMTP password read \"********\"; an import keeps the stored ones.\n\
+# Credentials ([auth], [providers], api.auth_token, [sign_in]) and the Radarr/Sonarr section ([arr]) are left out.\n\
+# Hook header and env values, plugin secrets, the transcription key, the translation secrets, the search API key and the SMTP password read \"********\"; an import keeps the stored ones.\n\
 # Import it from Settings › Advanced › Backup and restore.\n\n";
 
 /// `config` with every hook header and env value (feature 027) and plugin secret
@@ -528,6 +528,7 @@ fn masked(config: &Config) -> std::borrow::Cow<'_, Config> {
         && config.subtitles.opensubtitles.is_default()
         && config.translation.chat.api_key.is_empty()
         && config.translation.callback.headers.is_empty()
+        && config.search.api_key.is_empty()
         && config.notifications.smtp.password.is_empty()
         && config.notifications.webhook_url.is_none()
     {
@@ -536,6 +537,7 @@ fn masked(config: &Config) -> std::borrow::Cow<'_, Config> {
     let mut config = config.clone();
     config.subtitles = config.subtitles.masked();
     config.translation = config.translation.masked();
+    config.search = config.search.masked();
     config.notifications.smtp = config.notifications.smtp.masked();
     // The legacy webhook URL can hold a token in its path, like a hook URL
     config.notifications.webhook_url = config
@@ -567,7 +569,7 @@ pub struct Import {
     /// The current config with the file's settings applied; credentials and `[arr]` are
     /// the current ones
     pub config: Config,
-    /// Parts of the file that were left out (`auth`, `arr`, `sign_in`, `usage_stats`,
+    /// Parts of the file that were left out (`auth`, `providers`, `arr`, `sign_in`, `usage_stats`,
     /// `api.auth_token`)
     pub ignored: Vec<String>,
     /// Unknown or risky keys, as the doctor reports them
@@ -587,7 +589,7 @@ pub fn import(current: &Config, text: &str) -> CoreResult<Import> {
     let mut file: toml::Table = text.parse().map_err(not_toml)?;
 
     let mut ignored = Vec::new();
-    for key in ["auth", "arr", "sign_in", "usage_stats"] {
+    for key in ["auth", "providers", "arr", "sign_in", "usage_stats"] {
         if file.remove(key).is_some() {
             ignored.push(key.to_string());
         }
@@ -613,6 +615,7 @@ pub fn import(current: &Config, text: &str) -> CoreResult<Import> {
                 CoreError::ConfigError(format!("The file is not a valid config: {}", e.message()))
             })?;
     config.auth = current.auth.clone();
+    config.providers = current.providers.clone();
     config.arr = current.arr.clone();
     config.usage_stats = current.usage_stats.clone();
     config.api.auth_token = current.api.auth_token.clone();
@@ -623,6 +626,8 @@ pub fn import(current: &Config, text: &str) -> CoreResult<Import> {
     // The transcription key reads "********" in an export; an import keeps the stored one
     config.subtitles = config.subtitles.clone().unmasked(&current.subtitles);
     config.translation = config.translation.clone().unmasked(&current.translation);
+    // The search key reads "********" in an export; it stays with the stored server
+    config.search = config.search.clone().unmasked(&current.search);
     config.notifications.smtp = config
         .notifications
         .smtp
@@ -870,6 +875,14 @@ mod tests {
         config.download.target_directory = PathBuf::from(crate::path_utils::test_abs("/srv/dl"));
         config.auth = Some(AuthConfig::with_token("putio-secret-token".to_string()));
         config.api.auth_token = Some("api-secret-token".to_string());
+        // A provider beside Put.io (071): its sign-in is a credential like `[auth]`'s
+        let section = config
+            .providers
+            .entry("real-debrid".to_string())
+            .or_default();
+        section.enabled = true;
+        section.token = Some("rd-secret-token".to_string());
+        section.refresh_token = Some("rd-secret-refresh".to_string());
         config.subtitles.transcription.api_key = "whisper-secret-key".to_string();
         config.translation.chat.api_key = "translation-secret-key".to_string();
         config.notifications.smtp.password = "smtp-secret-password".to_string();
@@ -911,6 +924,8 @@ mod tests {
         for secret in [
             "putio-secret-token",
             "api-secret-token",
+            "rd-secret-token",
+            "rd-secret-refresh",
             "arr-secret-password",
             "arr-secret-key",
             "hook-secret-header",
@@ -930,6 +945,7 @@ mod tests {
         assert_no_secrets(&text);
         let table: toml::Table = text.parse().unwrap();
         assert!(table.get("auth").is_none());
+        assert!(table.get("providers").is_none());
         assert!(table.get("arr").is_none());
         assert!(table["api"].get("auth_token").is_none());
         assert!(table.contains_key("download"));
@@ -1095,14 +1111,21 @@ mod tests {
     #[test]
     fn partial_import_changes_only_its_keys_and_keeps_credentials() {
         let current = with_secrets();
-        let text = "[download]\nworkers = 7\n\n[auth]\noauth_token = \"other\"\n\n[api]\nauth_token = \"other\"\n\n[arr]\npassword = \"other\"\n";
+        let text = "[download]\nworkers = 7\n\n[auth]\noauth_token = \"other\"\n\n[providers.real-debrid]\ntoken = \"other\"\n\n[api]\nauth_token = \"other\"\n\n[arr]\npassword = \"other\"\n";
         let imported = import(&current, text).unwrap();
         let changes = diff(&current, &imported.config).unwrap();
         assert_eq!(changes.len(), 1);
         assert_eq!(changes[0].key, "download.workers");
         assert_eq!(changes[0].before, Some(serde_json::json!(2)));
         assert_eq!(changes[0].after, Some(serde_json::json!(7)));
-        assert_eq!(imported.ignored, ["auth", "arr", "api.auth_token"]);
+        assert_eq!(
+            imported.ignored,
+            ["auth", "providers", "arr", "api.auth_token"]
+        );
+        assert_eq!(
+            imported.config.providers["real-debrid"].token.as_deref(),
+            Some("rd-secret-token")
+        );
         assert_eq!(
             imported.config.api.auth_token.as_deref(),
             Some("api-secret-token")

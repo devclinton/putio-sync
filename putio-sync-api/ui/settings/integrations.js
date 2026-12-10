@@ -8,6 +8,7 @@ import { confirm, docs, h, toast } from "../app.js";
 import { relative } from "../format.js";
 import { arrCard } from "./arr.js";
 import { groupCard, reason } from "./form.js";
+import { SEARCH } from "./search.js";
 
 // A command hook runs a program as the daemon's user, so a new or changed one is confirmed
 const hooksBeforeSave = async (body, data) => {
@@ -37,8 +38,8 @@ const PIPELINE = {
 };
 
 /** The groups whose fields the settings catalog lists (061) */
-export const groups = [HOOKS, PIPELINE];
-export const cards = (ctx) => [arrCard(ctx), groupCard(HOOKS, ctx), groupCard(PIPELINE, ctx)];
+export const groups = [HOOKS, PIPELINE, SEARCH];
+export const cards = (ctx) => [arrCard(ctx), groupCard(HOOKS, ctx), groupCard(PIPELINE, ctx), groupCard(SEARCH, ctx)];
 
 /**
  * One editor per hook: name, on/off, command or URL, headers or env, events, timeout,

@@ -714,6 +714,52 @@ The download folder's disk is back above the doctor's free-space line after a `l
 }
 ```
 
+### `download_folder.unavailable`
+
+The download folder is missing, has no `.putio-sync-folder` marker, cannot be written to, or did not answer within 3 seconds (feature 073). Every download is held: nothing is claimed, running downloads wait in place, and nothing is deleted from Put.io. Sent once when the hold begins; a change of reason during the hold sends nothing.
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `path` | string | the download folder |
+| `reason` | string | `missing`, `marker`, `unwritable` or `timeout` |
+
+```json
+{
+  "schema_version": 1,
+  "id": "4f0f5c2e-9d61-4a43-a7a5-0b7f4fd0d8a2",
+  "type": "download_folder.unavailable",
+  "occurred_at": "2026-12-02T09:14:03.000Z",
+  "source": { "app": "putio-sync", "version": "0.4.0", "host": "nas01" },
+  "data": {
+    "path": "/downloads",
+    "reason": "missing"
+  }
+}
+```
+
+### `download_folder.back`
+
+The download folder is available again after a `download_folder.unavailable`, and downloads go on. Sent once per hold.
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `path` | string | the download folder |
+| `held_secs` | integer | how long downloads were held |
+
+```json
+{
+  "schema_version": 1,
+  "id": "a3d1e0b4-5f7c-4e1a-9a52-1c2b8e7d6f30",
+  "type": "download_folder.back",
+  "occurred_at": "2026-12-02T09:19:15.000Z",
+  "source": { "app": "putio-sync", "version": "0.4.0", "host": "nas01" },
+  "data": {
+    "path": "/downloads",
+    "held_secs": 312
+  }
+}
+```
+
 ### `arr.unreachable`
 
 Calls to a configured Radarr or Sonarr server have all failed for 60 seconds (it could not be reached, or timed out). Sent once per outage and per server. putio-sync checks each server every 15 minutes, so an outage is announced at the second failed check. An answer of any kind, a refused API key included, is not an outage.

@@ -2,8 +2,8 @@
 
 use anyhow::{Context, Result};
 use chrono::NaiveDate;
-use putio_sync_client::{FileEntry, PutioApiClient};
-use putio_sync_core::config::{AuthMethod, Config};
+use putio_sync_client::{FileEntry, RemoteId};
+use putio_sync_core::config::Config;
 use putio_sync_core::pattern::Pattern;
 use putio_sync_core::t;
 use std::io::{self, Write};
@@ -15,13 +15,14 @@ use tracing::{debug, info};
 /// Deletes files from Put.io with various filtering options
 #[allow(clippy::too_many_arguments)]
 pub async fn execute_delete(
-    files: Vec<i64>,
+    files: Vec<RemoteId>,
     all: bool,
     filter: Option<String>,
     recursive: bool,
     before: Option<String>,
     dry_run: bool,
     yes: bool,
+    provider: Option<String>,
     config_path: Option<PathBuf>,
 ) -> Result<()> {
     info!("Starting delete command");
@@ -29,30 +30,12 @@ pub async fn execute_delete(
         super::check_filter(text)?;
     }
 
-    // Load configuration
-    let config = load_config(config_path)?;
-
-    // Create API client
-    let auth = config
-        .auth
-        .clone()
-        .context("No authentication configured. Run 'putio-sync login' first.")?;
-
-    let client = match auth.auth_method {
-        AuthMethod::Token => {
-            let token = auth
-                .token
-                .context("OAuth token not configured. Run 'putio-sync login' first.")?;
-            PutioApiClient::new(token)
-        }
-        AuthMethod::AppPassword => {
-            let username = auth
-                .username
-                .context("Username not configured for app password authentication")?;
-            let password = auth.password.context("App password not configured")?;
-            PutioApiClient::with_credentials(username, password)
-        }
+    let path = match config_path {
+        Some(path) => path,
+        None => Config::default_path()?,
     };
+    let config = load_config(&path)?;
+    let client = super::provider_for(&config, Some(&path), provider.as_deref(), &[]).await?;
 
     // Validate arguments
     if !all && files.is_empty() {
@@ -70,15 +53,14 @@ pub async fn execute_delete(
     let files_to_delete = if all {
         // Get all files from root
         debug!("Fetching all files from root");
-        let response = client.list_files(0).await?;
+        let response = client.list_files(RemoteId::from(0)).await?;
         filter_files(response.files, filter.as_deref(), before_date.as_ref())
     } else {
         // Get specific files by ID
         debug!("Fetching specific files: {:?}", files);
         let mut fetched_files = Vec::new();
         for file_id in &files {
-            let response = client.get_file_details(*file_id).await?;
-            fetched_files.push(response.file);
+            fetched_files.push(client.file(file_id.clone()).await?);
         }
         filter_files(fetched_files, filter.as_deref(), before_date.as_ref())
     };
@@ -143,16 +125,17 @@ pub async fn execute_delete(
         print!("  {} ", t!("Deleting {0} ...", file.name));
         io::stdout().flush()?;
 
-        let result = if file.is_folder && recursive {
-            match file.id.putio() {
-                Ok(id) => client.delete_folder_recursive(id).await,
+        // A Put.io folder is emptied first with --recursive; elsewhere a folder is
+        // deleted whole (a Real-Debrid folder is its torrent)
+        let putio = putio_sync_client::owner(&*client, &file.id)
+            .ok()
+            .and_then(|owner| owner.as_putio());
+        let result = match (putio, file.is_folder && recursive) {
+            (Some(putio), true) => match file.id.putio() {
+                Ok(id) => putio.delete_folder_recursive(id).await,
                 Err(e) => Err(e),
-            }
-        } else {
-            match file.id.putio() {
-                Ok(id) => client.delete_files(vec![id]).await,
-                Err(e) => Err(e),
-            }
+            },
+            _ => client.delete_files(vec![file.id.clone()]).await,
         };
 
         match result {
@@ -194,12 +177,8 @@ pub async fn execute_delete(
 }
 
 /// Load configuration from file or use default
-fn load_config(config_path: Option<PathBuf>) -> Result<Config> {
-    let path = config_path.unwrap_or_else(|| {
-        Config::default_path().expect("Failed to determine default config path")
-    });
-
-    Config::load(&path).context("Failed to load configuration. Run 'putio-sync login' first.")
+fn load_config(path: &std::path::Path) -> Result<Config> {
+    Config::load(path).context("Failed to load configuration. Run 'putio-sync login' first.")
 }
 
 /// Filter files based on pattern and date

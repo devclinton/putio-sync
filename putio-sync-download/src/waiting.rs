@@ -12,6 +12,7 @@ use crate::gates::Hold;
 use crate::manager::below_free_space_floor;
 use putio_sync_client::RemoteId;
 use putio_sync_core::bandwidth::{self, OverrideMode, Source};
+use putio_sync_core::download_folder::FolderReason;
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -53,6 +54,9 @@ pub mod code {
     /// The file was left out by the choice made for its transfer; it stays on Put.io
     /// (feature 070)
     pub const NOT_CHOSEN: &str = "not_chosen";
+    /// The download folder is missing, has no marker, can't be written to or does not
+    /// answer (`reason`, `path`; `setting` for `marker` only; feature 073)
+    pub const FOLDER_HOLD: &str = "folder_hold";
 }
 
 /// The config keys a reason points at
@@ -64,6 +68,7 @@ mod setting {
     pub const WORKERS: &str = "download.workers";
     pub const WINDOWS: &str = "download.windows";
     pub const PAUSE_FREE: &str = "download.pause_free_space_mb";
+    pub const FOLDER_MARKER: &str = "download.require_folder_marker";
 }
 
 /// Why a row is not downloading
@@ -96,6 +101,12 @@ pub struct Waiting {
     /// What failed: `network`, `http`, `io`, `integrity`, `disk_full` or `other`
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<&'static str>,
+    /// Why the download folder is held: `missing`, `marker`, `unwritable` or `timeout`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<&'static str>,
+    /// The download folder, for `folder_hold`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 impl Waiting {
@@ -135,9 +146,22 @@ pub fn bandwidth_hold(status: &bandwidth::Status) -> Option<Waiting> {
     })
 }
 
-/// The reason a closed download window or the free-space pause gives (feature 064)
-pub fn rule_hold(hold: Hold) -> Waiting {
+/// The reason a held download folder (feature 073), a closed download window or the
+/// free-space pause (feature 064) gives. `dir` is the download folder.
+pub fn rule_hold(hold: Hold, dir: &std::path::Path) -> Waiting {
     match hold {
+        Hold::Folder { reason } => {
+            let waiting = Waiting {
+                reason: Some(reason.as_str()),
+                path: Some(dir.display().to_string()),
+                ..Waiting::new(code::FOLDER_HOLD)
+            };
+            if reason == FolderReason::Marker {
+                waiting.setting(setting::FOLDER_MARKER)
+            } else {
+                waiting
+            }
+        }
         Hold::Window { reopens } => Waiting {
             until_local: reopens.map(|t| t.format("%Y-%m-%dT%H:%M").to_string()),
             ..Waiting::new(code::DOWNLOAD_WINDOW).setting(setting::WINDOWS)
@@ -496,12 +520,42 @@ mod tests {
         assert_eq!(json, serde_json::json!({ "code": "paused" }));
     }
 
+    #[test]
+    fn a_held_folder_names_the_reason_and_the_path() {
+        let dir = std::path::Path::new("/downloads");
+        let json = serde_json::to_value(rule_hold(
+            Hold::Folder {
+                reason: FolderReason::Marker,
+            },
+            dir,
+        ))
+        .unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"code": "folder_hold", "reason": "marker", "path": "/downloads", "setting": "download.require_folder_marker"})
+        );
+        let json = serde_json::to_value(rule_hold(
+            Hold::Folder {
+                reason: FolderReason::Missing,
+            },
+            dir,
+        ))
+        .unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"code": "folder_hold", "reason": "missing", "path": "/downloads"})
+        );
+    }
+
     fn closed_window() -> Waiting {
-        rule_hold(Hold::Window {
-            reopens: chrono::NaiveDate::from_ymd_opt(2026, 11, 28)
-                .unwrap()
-                .and_hms_opt(1, 0, 0),
-        })
+        rule_hold(
+            Hold::Window {
+                reopens: chrono::NaiveDate::from_ymd_opt(2026, 11, 28)
+                    .unwrap()
+                    .and_hms_opt(1, 0, 0),
+            },
+            std::path::Path::new("/downloads"),
+        )
     }
 
     #[test]
@@ -519,11 +573,14 @@ mod tests {
 
     #[test]
     fn the_space_pause_carries_both_levels() {
-        let hold = rule_hold(Hold::Space {
-            free_bytes: 3 * GB,
-            pause_bytes: 5 * GB,
-            resume_bytes: 8 * GB,
-        });
+        let hold = rule_hold(
+            Hold::Space {
+                free_bytes: 3 * GB,
+                pause_bytes: 5 * GB,
+                resume_bytes: 8 * GB,
+            },
+            std::path::Path::new("/downloads"),
+        );
         assert_eq!(hold.code, code::DISK_PAUSE);
         assert_eq!(hold.setting, Some("download.pause_free_space_mb"));
         assert_eq!(

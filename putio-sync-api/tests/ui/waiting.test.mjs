@@ -37,6 +37,23 @@ test("unreadable free space links to the folder and the troubleshooting guide", 
   assert.equal(line.guide.slug, "guides/troubleshooting");
 });
 
+test("a held download folder says why, names the folder and links to it", () => {
+  const missing = waitingLine({ code: "folder_hold", reason: "missing", path: "/downloads" });
+  assert.equal(missing.text, "Held: the download folder /downloads does not exist. Mount the share it lives on, or check the container's volume for this path.");
+  assert.equal(missing.tone, "warn");
+  assert.equal(missing.link.label, "Download folder");
+  assert.equal(missing.guide.slug, "guides/troubleshooting");
+  for (const reason of ["marker", "unwritable", "timeout"]) {
+    const line = waitingLine({ code: "folder_hold", reason, path: "/downloads", setting: reason === "marker" ? "download.require_folder_marker" : undefined });
+    assert.match(line.text, /^Held: .*\/downloads/, reason);
+    assert.ok(line.link, reason);
+  }
+  const marker = waitingLine({ code: "folder_hold", reason: "marker", path: "/downloads", setting: "download.require_folder_marker" });
+  assert.equal(marker.link.label, "Require folder marker");
+  assert.match(marker.text, /Use this folder on the Status page/);
+  assert.equal(waitingLine({ code: "folder_hold", reason: "from_a_newer_daemon" }).text, "Held: the download folder is not available.");
+});
+
 test("bandwidth reasons name what paused the downloads", () => {
   const entry = waitingLine({ code: "bandwidth_schedule", setting: "download.bandwidth_schedule", entry: 2, until_local: "2026-11-28T06:00" });
   assert.equal(entry.text, "Paused by bandwidth schedule entry 2 until 2026-11-28 06:00 (the daemon's clock).");

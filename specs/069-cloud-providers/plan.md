@@ -232,7 +232,8 @@ new transfers go on a provider without folders; and the provider itself.
 
 ## Open decisions (the owner's; step 1 forecloses none)
 
-1. **One provider per install, or several at once?**
+1. **One provider per install, or several at once?** Decided 2026-11-29: one provider
+   per install (`[provider] name`, step 5). The notes below are why it was a question.
    - One: a `provider` setting, one sign-in, every page as it is. Ids stay unique.
    - Several: every file, transfer, queue row and download carries its provider; ids are
      unique only per provider; the UI needs a provider on each row and a filter; "delete
@@ -254,6 +255,102 @@ new transfers go on a provider without folders; and the provider itself.
    - Real-Debrid has the most users and is the furthest (no tree, two-step links, file
      selection, string ids), so it tests the interface most.
    - TorBox and AllDebrid sit between.
+
+## Step 5 (built): what a provider cannot do, and choosing one
+
+**Choosing.** `[provider] name` in the config file, default `putio`; a file without the
+section is unchanged, and the section is left out when saving while it is the default.
+A name this version does not have is a config error (`Config::validate`): `server` and
+`daemon` do not start, and both say which names are supported. The key is read once at
+startup (it is in `RESTART_ONLY`) and is not on the Settings page. The provider is built
+in one place, `putio_sync_core::provider::connect`, from the row the name has in
+`putio_sync_client::registry::PROVIDERS`. Adding a provider is one row there and one arm
+in `registry::connect`; nothing else lists provider names.
+
+**Gating.** `Feature` names the ten things a provider may lack, each tied to one field
+of `Capabilities`. `require(provider, feature)` asks the capability; `putio_for` asks it
+and then for the Put.io client, for code that is written against Put.io. Both fail with
+`ClientError::NotAvailable`, whose message is "<feature> is not available with this
+provider (<name>)".
+
+| Where | What it does for a missing feature |
+|-------|------------------------------------|
+| API | 501 with the usual `{error}` body, before anything is stored or sent |
+| CLI | the command stops with one translated line naming the provider |
+| Doctor | the check is skipped with a reason, not failed |
+| Daemon and server jobs | not started; one log line each at startup |
+| Web UI | the control is switched off with the reason as its tooltip, from `provider.capabilities` in `GET /status` |
+
+Gated in the API: retry, re-add, retry several and clear transfers; search; a path
+lookup in the file list; adding a transfer into a folder or from a `.torrent` file;
+empty-folder cleanup; the watch-folder scan; the Radarr/Sonarr category folder;
+organising. Put.io has every capability, so none of this changes for it.
+
+**The stand-in.** `putio_sync_client::testing::FakeProvider` (cargo feature `testing`,
+switched on only from `[dev-dependencies]`) has text ids, no folders, links that run
+out and one capability. It is not in the registry, so no config can name it.
+
+**Left for the first other provider (T018).** The daemon crate, the watch-folder
+uploader, MP4 conversion, DLNA, the pipeline's Put.io steps and the one-shot CLI
+commands still build a Put.io client themselves; each is behind a gate, so they are
+off, not wrong, for another provider. Sign-in and the setup wizard know only Put.io's
+sign-in, and there are no credential fields for another provider. A search or retry
+written against the provider interface, where a provider has one. Which HTTP statuses
+mean "this link has run out" (today any 4xx but 408 and 429 ends a download without
+another try, so a link that answers 410 is not asked for again).
+
+### Step 6 (built, T018): Real-Debrid, experimental
+
+Built from the public API documentation and tested against mock servers only. No real
+account was used, so everything below that the documentation does not settle is an
+assumption, listed at the end.
+
+- **Provider** (`putio-sync-client/src/realdebrid.rs`): registered as `real-debrid` with
+  no capability (`Capabilities::default()`). Ids are `rd:<torrent>` for a torrent,
+  `rd:<torrent>:<file number>` for a file and `rd:<torrent>:d<n>` for a folder inside a
+  torrent. The file tree is made from the torrents' own paths; there are no account
+  folders. Adding a magnet (or a `.torrent`) is followed by `selectFiles` with `all`,
+  only for torrents this process added; a magnet still being read is chosen at the next
+  list. A download link is `unrestrict/link` for the file's hoster link, asked for each
+  time; the hoster links are matched to the chosen files by order and checked against
+  the file's name and size, and a mismatch is refused, not downloaded. Deleting a file
+  marks it in memory and deletes the torrent with its last chosen file. Cancel refuses a
+  finished torrent. The token goes to the API host only, never to the download host.
+- **Errors**: codes that will not pass (9, 14, 15, 16, 20, 22, 24, 28, 29, 30, 35) become
+  `ClientError::Refused`, which the downloader does not retry (the queue row is failed)
+  and the API answers 409. Rate limit (5, 34, HTTP 429) and busy (17, 18, 19, 21, 23, 25,
+  36, HTTP 503) are waited out up to three times, then left to the usual retry. A client
+  limiter keeps under 240 requests a minute (the documented limit is 250).
+- **Links that are gone**: a 410 or 404 from the download host asks for one new link in
+  the same attempt, only where `download_links_expire` is true. Put.io is as it was.
+- **Sign-in**: a pasted API token, checked with `GET /user`, saved as `[auth] token`.
+  `putio-sync login` and the setup API (`/setup/putio/token`) take it. The device sign-in
+  is not built.
+- **Running**: `putio-sync server --download` starts the queue workers and the sync loop
+  on the API's download manager for a provider other than Put.io. `putio-sync daemon`
+  and its browser wizard are Put.io's until T020 and say so; the token is not sent to
+  Put.io by `daemon`, the setup probe, `status`, `setup` or `free-space`.
+- **`PUTIO_SYNC_REAL_DEBRID_URL`**: another API address, read by debug builds only, for
+  tests and for running against a mock.
+
+**Assumed, not confirmed with a real account**, and what happens if wrong:
+
+| Assumption | If it is wrong |
+|---|---|
+| A torrent's `links` are in the order of its chosen files | The name and size check refuses the link; the file fails, nothing wrong is saved |
+| A torrent packed by Real-Debrid into one archive has one link | Refused the same way |
+| An empty torrent list answers 204 | A 200 with `[]` is read too |
+| `X-Total-Count` gives the number of torrents | Without the header paging stops at a short page; with a wrong one, at an empty page |
+| `selectFiles` answers 202 or 204, adding answers 201 | Any 2xx is taken |
+| The download host needs no token | Downloads fail with 401/403 and are retried, then failed |
+| A download link stays good for the length of one download | A 410 or 404 asks once for a new link; more than that fails the attempt and the retry asks again |
+| A link works only from the address that asked for it | Said in the docs; nothing in code depends on it |
+| Error codes and their meanings are as documented | An unknown code is treated as passing and retried |
+
+**Left**: Real-Debrid's device sign-in; the daemon and the wizard for it (T020); Radarr
+and Sonarr categories without folders; `.torrent` upload through the API (the provider
+takes one, the API's gate is still `Feature::Upload`); deletion marks kept across a
+restart; a check of all of the above against a real account.
 
 ## Files (step 1)
 

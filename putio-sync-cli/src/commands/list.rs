@@ -1,11 +1,12 @@
 //! List command implementation
 //!
-//! Handles listing files and folders from Put.io with filtering, sorting,
+//! Handles listing files and folders from every provider in use (or the one
+//! `--provider` names) with filtering, sorting,
 //! and multiple output formats.
 
 use anyhow::{anyhow, Context, Result};
-use putio_sync_client::{FileEntry, PutioApiClient};
-use putio_sync_core::config::{AuthMethod, Config};
+use putio_sync_client::{Feature, FileEntry, Provider, RemoteId};
+use putio_sync_core::config::Config;
 use putio_sync_core::filter::{parse_size, sort_files, FileFilter, FileTypeFilter, SortField};
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -17,7 +18,7 @@ use crate::output::{format_and_output, OutputFormat};
 #[allow(clippy::too_many_arguments)]
 pub async fn execute_list(
     path: Option<String>,
-    id: Option<i64>,
+    id: Option<RemoteId>,
     recursive: bool,
     _long: bool, // Reserved for future use
     filter: Option<String>,
@@ -28,6 +29,7 @@ pub async fn execute_list(
     reverse: bool,
     output: String,
     output_file: Option<PathBuf>,
+    provider: Option<String>,
     config_path: Option<PathBuf>,
 ) -> Result<()> {
     // Load configuration to get auth token
@@ -37,44 +39,36 @@ pub async fn execute_list(
 
     let config = Config::load(&config_file_path)
         .context("Failed to load configuration. Have you run 'putio-sync login'?")?;
-
-    let auth = config.auth.ok_or_else(|| {
-        anyhow!("No authentication credentials found. Please run 'putio-sync login' first.")
-    })?;
-
-    // Create API client
-    let client = match auth.auth_method {
-        AuthMethod::Token => {
-            let token = auth.token.ok_or_else(crate::commands::missing_token)?;
-            PutioApiClient::new(token)
-        }
-        AuthMethod::AppPassword => {
-            let username = auth
-                .username
-                .ok_or_else(crate::commands::missing_username)?;
-            let password = auth
-                .password
-                .ok_or_else(crate::commands::missing_password)?;
-            PutioApiClient::with_credentials(username, password)
-        }
+    // A path is a Put.io folder path: only Put.io is asked, and a provider without
+    // folders is refused before it signs in
+    let client = if path.is_some() {
+        super::putio_for(
+            &config,
+            Some(&config_file_path),
+            provider.as_deref(),
+            &[Feature::Folders],
+        )?
+        .provider()
+    } else {
+        super::provider_for(&config, Some(&config_file_path), provider.as_deref(), &[]).await?
     };
 
     // Determine folder ID to list
-    let folder_id = determine_folder_id(&client, path, id).await?;
+    let folder_id = determine_folder_id(&*client, path, id).await?;
 
     info!("Listing files in folder ID: {}", folder_id);
 
     // Fetch files from API
     let response = client
-        .list_files(folder_id)
+        .list_files(folder_id.clone())
         .await
-        .context("Failed to fetch file list from Put.io")?;
+        .context("Failed to fetch file list")?;
 
     let mut files = response.files;
 
     // Handle recursive listing
     if recursive {
-        files = list_recursive(&client, folder_id).await?;
+        files = list_recursive(&*client, folder_id).await?;
     }
 
     debug!("Retrieved {} files before filtering", files.len());
@@ -97,18 +91,21 @@ pub async fn execute_list(
     Ok(())
 }
 
-/// Determine the folder ID to list
+/// Determine the folder ID to list. A path is looked up in Put.io's folders; any other
+/// provider has no paths to look up.
 async fn determine_folder_id(
-    client: &PutioApiClient,
+    client: &dyn Provider,
     path: Option<String>,
-    id: Option<i64>,
-) -> Result<i64> {
+    id: Option<RemoteId>,
+) -> Result<RemoteId> {
     match (path, id) {
         (Some(p), None) => {
             info!("Resolving path: {}", p);
-            client
+            let putio = putio_sync_client::putio_for(client, Feature::Folders)?;
+            putio
                 .resolve_path(&p)
                 .await
+                .map(RemoteId::from)
                 .with_context(|| format!("Failed to resolve path: {}", p))
         }
         (None, Some(i)) => {
@@ -117,14 +114,14 @@ async fn determine_folder_id(
         }
         (None, None) => {
             debug!("No path or ID provided, using root (0)");
-            Ok(0)
+            Ok(RemoteId::from(0))
         }
         (Some(_), Some(_)) => Err(anyhow!("Cannot specify both path and ID")),
     }
 }
 
 /// List files recursively
-async fn list_recursive(client: &PutioApiClient, folder_id: i64) -> Result<Vec<FileEntry>> {
+async fn list_recursive(client: &dyn Provider, folder_id: RemoteId) -> Result<Vec<FileEntry>> {
     let mut all_files = Vec::new();
     let mut folders_to_process = vec![folder_id];
 
@@ -132,13 +129,13 @@ async fn list_recursive(client: &PutioApiClient, folder_id: i64) -> Result<Vec<F
         debug!("Processing folder: {}", current_folder);
 
         let response = client
-            .list_files(current_folder)
+            .list_files(current_folder.clone())
             .await
             .with_context(|| format!("Failed to list folder {}", current_folder))?;
 
         for file in response.files {
-            if file.file_type == "FOLDER" {
-                folders_to_process.push(file.id.putio()?);
+            if file.is_folder || file.file_type == "FOLDER" {
+                folders_to_process.push(file.id.clone());
             }
             all_files.push(file);
         }

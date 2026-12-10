@@ -22,6 +22,7 @@ export const GUIDES = [
   ["watch-folders", "Send torrents from a watch folder", "task", "watcher magnet"],
   ["media-server", "Play downloads on your TV", "task", "dlna upnp"],
   ["metrics-grafana", "Watch it with Prometheus and Grafana", "task", "metrics"],
+  ["two-providers", "Use Put.io and Real-Debrid together", "task", "real-debrid debrid provider"],
   ["troubleshooting", "When something isn't working", "task", "doctor logs error"],
   ["from-qbittorrent", "Switch from qBittorrent", "switch", "migrate"],
   ["from-transmission", "Switch from Transmission", "switch", "migrate"],

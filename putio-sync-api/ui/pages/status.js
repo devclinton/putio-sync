@@ -2,9 +2,10 @@
 // Feature 033: a Put.io low-space notice, checked once when the page opens.
 // Feature 032: the Bandwidth card, with Pause 1 h, Slow 1 h and Resume schedule.
 
-import { arrRuntime, clearBandwidthOverride, get, setBandwidthOverride, syncNow } from "../api.js";
+import { arrRuntime, checkDownloadFolder, clearBandwidthOverride, confirmDownloadFolder, get, setBandwidthOverride, syncNow } from "../api.js";
 import { describeSource, rate } from "../bandwidth.js";
-import { empty, h, lowDiskBanner, nasBanner, poll, refill, toast, toastError } from "../app.js";
+import { confirm, empty, h, lowDiskBanner, nasBanner, poll, refill, toast, toastError } from "../app.js";
+import { confirmError, folderHeadline } from "../download_folder.js";
 import { bytes, duration, percent, relative } from "../format.js";
 import { storageNotice } from "../storage.js";
 import { BADGE, LABEL, STAGES } from "./active.js";
@@ -59,6 +60,7 @@ async function refresh() {
 }
 
 async function onSync() {
+  globalThis.putioReport?.({ type: "feature", name: "manual_sync" });
   syncButton.disabled = true;
   try {
     await syncNow();
@@ -101,9 +103,12 @@ function headline(s) {
   const r = s.reachability || {};
   let tone = "ok";
   let text = "Running normally";
+  const held = folderHeadline(s);
   if (r.database !== "ok") {
     tone = "bad";
     text = "Database unavailable";
+  } else if (held) {
+    return heldHeadline(held, s.download_folder.path);
   } else if (r.putio === "failed") {
     tone = "bad";
     text = "Last sync failed";
@@ -119,6 +124,47 @@ function headline(s) {
     return [dot, `${text}. See `, h("a", { href: "#/logs" }, "Logs"), " or run ", h("a", { href: "#/doctor" }, "Doctor"), "."];
   }
   return [dot, text];
+}
+
+/** Feature 073: the queue is held because the download folder is not the real one */
+function heldHeadline(held, path) {
+  const buttons = [h("button", { type: "button", class: "btn btn-small", onclick: onCheckFolder }, "Check now")];
+  if (held.confirm) buttons.push(h("button", { type: "button", class: "btn btn-small", onclick: () => onUseFolder(path) }, "Use this folder"));
+  return [
+    h("span", { class: "dot bad" }),
+    h("strong", { text: `${held.text}. ` }),
+    held.fix,
+    " See ",
+    h("a", { href: "#/doctor" }, "Doctor"),
+    ". ",
+    h("span", { class: "toolbar inline" }, buttons),
+  ];
+}
+
+async function onCheckFolder() {
+  try {
+    const folder = await checkDownloadFolder();
+    toast(folder.state === "available" ? "The download folder is back; downloads go on." : "Still held: the download folder is not available.", folder.state === "available" ? "ok" : "error");
+  } catch (e) {
+    toastError(e);
+  }
+  if (timer) timer.now();
+}
+
+async function onUseFolder(path) {
+  const ok = await confirm({
+    title: `Use ${path} as the download folder?`,
+    text: "putio-sync puts a small .putio-sync-folder file there and downloads go on. If this folder is where a share should be mounted, mount the share instead.",
+    verb: "Use this folder",
+  });
+  if (!ok) return;
+  try {
+    await confirmDownloadFolder();
+    toast(`${path} is the download folder; downloads go on.`);
+  } catch (e) {
+    toast(confirmError(e), "error");
+  }
+  if (timer) timer.now();
 }
 
 function card(title, ...body) {

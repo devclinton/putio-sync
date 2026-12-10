@@ -41,6 +41,7 @@ pub mod tailscale;
 pub mod transfers;
 /// Subtitle translation metrics (feature 026)
 pub mod translation;
+pub mod ui;
 pub mod update;
 pub mod verify;
 pub mod watch;
@@ -90,6 +91,8 @@ pub struct Telemetry {
     // Feature 032
     pub(crate) bandwidth_limit: Gauge,
     pub(crate) bandwidth_override: IntGauge,
+    // Feature 073
+    pub(crate) download_folder_held: IntGaugeVec,
     pub(crate) downloads_completed: IntCounter,
     pub(crate) downloads_failed: IntCounterVec,
     pub(crate) download_retries: IntCounterVec,
@@ -162,6 +165,11 @@ pub struct Telemetry {
     pub(crate) update_available: IntGauge,
     pub(crate) update_attempts: IntCounterVec,
     pub(crate) update_verify_failures: IntCounterVec,
+    // Feature 072
+    pub(crate) ui_page_views: IntCounterVec,
+    pub(crate) ui_settings_saved: IntCounterVec,
+    pub(crate) ui_features_used: IntCounterVec,
+    pub(crate) ui_errors: IntCounterVec,
     // Feature 022
     pub(crate) dlna_up: IntGauge,
     pub(crate) dlna_streams_active: IntGaugeVec,
@@ -446,6 +454,14 @@ impl Telemetry {
                 "download_bandwidth_override",
                 "1 while a timed bandwidth pause or slow-down is in force.",
             ))
+            .unwrap(),
+            download_folder_held: IntGaugeVec::new(
+                opts(
+                    "download_folder_held",
+                    "1 for the reason every download is held because of the download folder.",
+                ),
+                &["reason"],
+            )
             .unwrap(),
             downloads_completed: IntCounter::with_opts(opts(
                 "downloads_completed_total",
@@ -758,6 +774,38 @@ impl Telemetry {
                 &["stage"],
             )
             .unwrap(),
+            ui_page_views: IntCounterVec::new(
+                opts(
+                    "ui_page_views_total",
+                    "Web UI pages opened, by page. Counted only when usage stats are on.",
+                ),
+                &["page"],
+            )
+            .unwrap(),
+            ui_settings_saved: IntCounterVec::new(
+                opts(
+                    "ui_settings_saved_total",
+                    "Settings sections saved in the web UI, by section.",
+                ),
+                &["section"],
+            )
+            .unwrap(),
+            ui_features_used: IntCounterVec::new(
+                opts(
+                    "ui_features_used_total",
+                    "Web UI features used, by feature.",
+                ),
+                &["feature"],
+            )
+            .unwrap(),
+            ui_errors: IntCounterVec::new(
+                opts(
+                    "ui_errors_total",
+                    "Web UI errors, by kind and the shipped script they came from.",
+                ),
+                &["kind", "file"],
+            )
+            .unwrap(),
             dlna_up: IntGauge::with_opts(opts(
                 "dlna_up",
                 "1 while the DLNA media server is running.",
@@ -995,6 +1043,7 @@ impl Telemetry {
             Box::new(self.download_workers.clone()),
             Box::new(self.bandwidth_limit.clone()),
             Box::new(self.bandwidth_override.clone()),
+            Box::new(self.download_folder_held.clone()),
             Box::new(self.downloads_completed.clone()),
             Box::new(self.downloads_failed.clone()),
             Box::new(self.download_retries.clone()),
@@ -1054,6 +1103,10 @@ impl Telemetry {
             Box::new(self.update_available.clone()),
             Box::new(self.update_attempts.clone()),
             Box::new(self.update_verify_failures.clone()),
+            Box::new(self.ui_page_views.clone()),
+            Box::new(self.ui_settings_saved.clone()),
+            Box::new(self.ui_features_used.clone()),
+            Box::new(self.ui_errors.clone()),
             Box::new(self.dlna_up.clone()),
             Box::new(self.dlna_streams_active.clone()),
             Box::new(self.dlna_bytes_sent.clone()),
@@ -1128,6 +1181,9 @@ impl Telemetry {
         for s in QueueState::ALL {
             self.queue_items.with_label_values(&[s.as_str()]);
         }
+        for r in FolderHeldReason::ALL {
+            self.download_folder_held.with_label_values(&[r.as_str()]);
+        }
         for r in FailReason::ALL {
             self.downloads_failed.with_label_values(&[r.as_str()]);
         }
@@ -1159,6 +1215,7 @@ impl Telemetry {
         for stage in update::VERIFY_STAGES {
             self.update_verify_failures.with_label_values(&[stage]);
         }
+        self.zero_init_ui();
         for root_kind in dlna::ROOT_KINDS {
             self.dlna_streams_active.with_label_values(&[root_kind]);
             self.dlna_bytes_sent.with_label_values(&[root_kind]);

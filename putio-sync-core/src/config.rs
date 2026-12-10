@@ -185,6 +185,16 @@ pub struct Config {
     /// Put.io app settings (`[putio]`, feature 013)
     #[serde(default, skip_serializing_if = "PutioConfig::is_empty")]
     pub putio: PutioConfig,
+    /// Which cloud provider this install uses (`[provider]`, feature 069)
+    #[serde(
+        default,
+        skip_serializing_if = "crate::provider::CloudProviderConfig::is_default"
+    )]
+    pub provider: crate::provider::CloudProviderConfig,
+    /// More providers to use beside the default one, each with its own token
+    /// (`[providers.<name>]`, feature 071)
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub providers: BTreeMap<String, crate::provider::ProviderSection>,
     /// Sync configuration
     #[serde(default)]
     pub sync: SyncConfig,
@@ -227,6 +237,12 @@ pub struct Config {
     /// `[translation]` (feature 026)
     #[serde(default)]
     pub translation: crate::translation::TranslationConfig,
+    /// Release search through the user's own Prowlarr or Jackett (feature 068)
+    #[serde(
+        default,
+        skip_serializing_if = "crate::search::SearchConfig::is_default"
+    )]
+    pub search: crate::search::SearchConfig,
     /// Radarr/Sonarr download client (Transmission RPC)
     #[serde(default)]
     pub arr: ArrConfig,
@@ -528,6 +544,19 @@ pub struct ArrConfig {
     /// *arr apps whose API putio-sync calls to blocklist failed releases
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub servers: Vec<ArrServer>,
+    /// Settings for one category (`[arr.categories.<name>]`, feature 071)
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub categories: BTreeMap<String, ArrCategory>,
+}
+
+/// `[arr.categories.<name>]`: what is special about one category Radarr or Sonarr sends
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct ArrCategory {
+    /// The provider this category's releases are added to, when several are in use.
+    /// Unset is the default provider.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
 }
 
 impl Default for ArrConfig {
@@ -537,6 +566,7 @@ impl Default for ArrConfig {
             username: DEFAULT_ARR_USERNAME.to_string(),
             password: None,
             servers: Vec::new(),
+            categories: BTreeMap::new(),
         }
     }
 }
@@ -548,6 +578,7 @@ impl std::fmt::Debug for ArrConfig {
             .field("username", &self.username)
             .field("password", &redacted(&self.password))
             .field("servers", &self.servers)
+            .field("categories", &self.categories)
             .finish()
     }
 }
@@ -1110,6 +1141,11 @@ pub struct DownloadConfig {
     /// MB; 0 means `pause_free_space_mb` plus 1024
     #[serde(default)]
     pub resume_free_space_mb: u64,
+    /// Only download while the download folder holds `.putio-sync-folder` (feature 073),
+    /// so an empty stand-in for a share that is not mounted is never used. Off: the folder
+    /// need only exist and be writable.
+    #[serde(default = "default_true")]
+    pub require_folder_marker: bool,
     /// Maximum number of retry attempts for failed downloads (default: 3)
     pub max_retries: u32,
     /// Initial retry delay in seconds (doubles with each retry)
@@ -1153,6 +1189,10 @@ pub struct WatchConfig {
     /// Delete torrent files after successful upload
     #[serde(default)]
     pub delete_after_upload: bool,
+    /// The provider files dropped in the watch folders are added to, when several are
+    /// in use. Unset is the default provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
 }
 
 /// Notification backend type
@@ -1336,6 +1376,7 @@ impl Default for DownloadConfig {
             windows: Vec::new(),
             pause_free_space_mb: 0,
             resume_free_space_mb: 0,
+            require_folder_marker: true,
             max_retries: 3,              // 3 retries by default
             retry_initial_delay_secs: 1, // Start with 1 second delay
             delete_empty_folders: true,  // Delete empty folders by default
@@ -1475,6 +1516,7 @@ impl Default for WatchConfig {
             parent_folder_id: Some(0), // Root folder
             archive_directory: None,
             delete_after_upload: false,
+            provider: None,
         }
     }
 }
@@ -1629,6 +1671,7 @@ impl Config {
     /// config.save(&PathBuf::from("config.toml")).unwrap();
     /// ```
     pub fn save<P: AsRef<Path>>(&self, path: P) -> CoreResult<()> {
+        let _writing = config_writes();
         let path = path.as_ref();
 
         // Create parent directory if it doesn't exist (0700 on Unix)
@@ -1667,6 +1710,7 @@ impl Config {
     /// so no secret leaks into it. The write goes to a temp file renamed over the
     /// original, which keeps its mode (a new file is 0600).
     pub fn save_keeping_file_credentials<P: AsRef<Path>>(&self, path: P) -> CoreResult<()> {
+        let _writing = config_writes();
         let path = path.as_ref();
         let unreadable = |what: &str| {
             CoreError::ConfigError(format!(
@@ -1744,6 +1788,8 @@ impl Config {
     ///
     /// ```no_run
     pub fn validate(&self) -> CoreResult<()> {
+        self.provider.validate()?;
+        crate::provider::validate_sections(self)?;
         crate::bandwidth::validate(&self.download).map_err(CoreError::ConfigError)?;
         crate::download_window::validate(&self.download).map_err(CoreError::ConfigError)?;
         self.download
@@ -1847,6 +1893,7 @@ impl Config {
         self.pipeline.validate()?;
         self.subtitles.validate()?;
         self.translation.validate()?;
+        self.search.validate()?;
         self.notifications.smtp.validate()?;
         self.precheck.validate(&self.watch.paths)?;
         self.storage.validate()?;
@@ -2105,9 +2152,12 @@ impl ConfigBuilder {
             pipeline: PipelineConfig::default(),
             subtitles: Default::default(),
             translation: Default::default(),
+            search: Default::default(),
             arr: ArrConfig::default(),
             doctor: DoctorConfig::default(),
             putio: PutioConfig::default(),
+            provider: Default::default(),
+            providers: Default::default(),
             precheck: PrecheckConfig::default(),
             storage: StorageConfig::default(),
             tailscale: TailscaleConfig::default(),
@@ -2834,6 +2884,7 @@ impl Config {
     /// environment override. Same file handling as
     /// [`Config::save_keeping_file_credentials`].
     pub fn save_arr_section<P: AsRef<Path>>(path: P, arr: &ArrConfig) -> CoreResult<()> {
+        let _writing = config_writes();
         let path = path.as_ref();
         let unreadable = |what: &str| {
             CoreError::ConfigError(format!(
@@ -2869,7 +2920,123 @@ impl Config {
     }
 }
 
+/// Real-Debrid signed in beside another provider gets `existing = "ignore"` written
+/// down, unless the section says otherwise: left to the default, switching the other
+/// provider off would turn it into `download`, and every torrent of the account would
+/// be downloaded (and deleted, with delete after download) on the next start
+fn pin_existing(name: &str, section: &mut crate::provider::ProviderSection) {
+    if name == putio_sync_client::realdebrid::NAME && section.existing.is_none() {
+        section.existing = Some(putio_sync_client::Existing::Ignore);
+    }
+}
+
 impl Config {
+    /// Save a renewed device sign-in of the provider `name` (feature 071): its token
+    /// goes to `[auth]` when `name` is the file's default provider and to
+    /// `[providers.<name>] token` otherwise, and what renews it to `[providers.<name>]`.
+    /// Read from the file and edited key by key, so everything else, comments
+    /// included, stays as on disk.
+    pub fn save_provider_signin<P: AsRef<Path>>(
+        path: P,
+        name: &str,
+        signin: &putio_sync_client::realdebrid::device::Signin,
+    ) -> CoreResult<()> {
+        Self::edit_sign_ins(path, |config| config.set_provider_signin(name, signin))
+    }
+
+    /// Change how providers sign in, in the config file at `path`: `change` is applied
+    /// to the file's own content and only `[auth]`, `[provider]`, `[providers.*]`,
+    /// `[watch]` and `[arr]` are written, key by key (a provider signed out of is also
+    /// taken off the watch folders and categories), so everything else, comments included, stays as on disk.
+    pub fn edit_sign_ins<P: AsRef<Path>>(
+        path: P,
+        change: impl FnOnce(&mut Config),
+    ) -> CoreResult<()> {
+        // Read and written under the lock, so a renewal saved meanwhile is not lost
+        let _writing = config_writes();
+        let path = path.as_ref();
+        let unreadable = |what: &str| {
+            CoreError::ConfigError(format!(
+                "Failed to {what} {}; sign-in not saved",
+                path.display()
+            ))
+        };
+        let sections = |config: &Config| -> CoreResult<toml::Table> {
+            let all = toml::Table::try_from(config).map_err(|e| {
+                CoreError::ConfigError(format!("Failed to serialize config: {}", e))
+            })?;
+            Ok(all
+                .into_iter()
+                .filter(|(key, _)| {
+                    matches!(
+                        key.as_str(),
+                        "auth" | "providers" | "provider" | "watch" | "arr"
+                    )
+                })
+                .collect())
+        };
+        let path = fs::canonicalize(path).map_err(|_| unreadable("read"))?;
+        let contents = fs::read_to_string(&path).map_err(|_| unreadable("read"))?;
+        let mut document: toml_edit::DocumentMut =
+            contents.parse().map_err(|_| unreadable("parse"))?;
+        let on_disk: Config = toml::from_str(&contents).map_err(|_| unreadable("parse"))?;
+        let mut edited = on_disk.clone();
+        change(&mut edited);
+        edit_table(
+            document.as_table_mut(),
+            &sections(&on_disk)?,
+            &sections(&edited)?,
+        );
+        let permissions = fs::metadata(&path).ok().map(|m| m.permissions());
+        write_atomically(&path, &document.to_string(), permissions)
+    }
+
+    /// Sign the provider `name` in with a pasted `token`: `[auth]` for the default
+    /// provider, `[providers.<name>]` (switched on) for one beside it. What renewed an
+    /// earlier device sign-in is removed: nothing renews a pasted token.
+    pub fn set_provider_token(&mut self, name: &str, token: &str) {
+        if let Some(section) = self.providers.get_mut(name) {
+            section.client_id = None;
+            section.client_secret = None;
+            section.refresh_token = None;
+            section.token_expires_at = None;
+        }
+        if self.provider.name == name {
+            if let Some(section) = self.providers.get_mut(name) {
+                section.token = None;
+            }
+            self.auth = Some(AuthConfig::with_token(token.to_string()));
+        } else {
+            let section = self.providers.entry(name.to_string()).or_default();
+            section.enabled = true;
+            section.token = Some(token.to_string());
+            pin_existing(name, section);
+        }
+    }
+
+    /// Put a device sign-in of the provider `name` in this config: see
+    /// [`Config::save_provider_signin`] for where each part goes
+    pub fn set_provider_signin(
+        &mut self,
+        name: &str,
+        signin: &putio_sync_client::realdebrid::device::Signin,
+    ) {
+        let section = self.providers.entry(name.to_string()).or_default();
+        section.set_signin(signin);
+        if self.provider.name == name {
+            section.token = None;
+            match &mut self.auth {
+                Some(auth) if auth.auth_method == AuthMethod::Token => {
+                    auth.token = Some(signin.token.clone())
+                }
+                _ => self.auth = Some(AuthConfig::with_token(signin.token.clone())),
+            }
+        } else {
+            section.token = Some(signin.token.clone());
+            pin_existing(name, section);
+        }
+    }
+
     /// Save the result of first-run setup (feature 013) in one write. Like
     /// [`Config::save_keeping_file_credentials`] it edits only the keys that changed, so
     /// comments and unknown keys stay; unlike it, `[auth]` and `[arr]` are written from
@@ -2879,6 +3046,7 @@ impl Config {
     /// new one as `<name>.bak` and replaced. A new file is 0600; an existing one keeps
     /// its mode.
     pub fn save_setup<P: AsRef<Path>>(&self, path: P, with_api_token: bool) -> CoreResult<()> {
+        let _writing = config_writes();
         let path = path.as_ref();
         let table = |config: &Config| -> CoreResult<toml::Table> {
             let mut table = toml::Table::try_from(config).map_err(|e| {
@@ -2966,6 +3134,9 @@ pub(crate) fn settings_table(config: &Config) -> CoreResult<toml::Table> {
     let mut table = toml::Table::try_from(config)
         .map_err(|e| CoreError::ConfigError(format!("Failed to serialize config: {}", e)))?;
     table.remove("auth");
+    // Each provider's token is a credential too (feature 071): a settings save, a
+    // settings diff and an export leave `[providers.*]` as it is on disk
+    table.remove("providers");
     // `[arr]` has its own writer (`save_arr_section`), so this save keeps its password
     // and API keys as on disk
     table.remove("arr");
@@ -3116,6 +3287,13 @@ fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     builder.create(dir)
 }
 
+/// Held while the config file is read and written back, so two writers in one process
+/// (a renewed token being saved, a settings change) do not undo each other
+fn config_writes() -> std::sync::MutexGuard<'static, ()> {
+    static WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    WRITES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn write_atomically(
     path: &Path,
     contents: &str,
@@ -3199,6 +3377,14 @@ fn toml_error_summary(contents: &str, error: &toml::de::Error) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_old_config_requires_the_folder_marker() {
+        let config: Config = toml::from_str("[download]\nworkers = 2\n").unwrap();
+        assert!(config.download.require_folder_marker);
+        let config: Config = toml::from_str("[download]\nrequire_folder_marker = false\n").unwrap();
+        assert!(!config.download.require_folder_marker);
+    }
+
     #[test]
     fn enums_accept_the_api_casing_too() {
         use super::{NotificationBackend, ProgressStyle, SortOrder};
@@ -3460,6 +3646,7 @@ mod tests {
                 windows: Vec::new(),
                 pause_free_space_mb: 0,
                 resume_free_space_mb: 0,
+                require_folder_marker: true,
                 max_retries: 3,
                 retry_initial_delay_secs: 1,
                 delete_empty_folders: true,
@@ -3475,6 +3662,7 @@ mod tests {
                 parent_folder_id: Some(0),
                 archive_directory: None,
                 delete_after_upload: false,
+                provider: None,
             },
             notifications: NotificationConfig::default(),
             api: ApiConfig::default(),
@@ -3485,9 +3673,12 @@ mod tests {
             pipeline: PipelineConfig::default(),
             subtitles: Default::default(),
             translation: Default::default(),
+            search: Default::default(),
             arr: ArrConfig::default(),
             doctor: DoctorConfig::default(),
             putio: PutioConfig::default(),
+            provider: Default::default(),
+            providers: Default::default(),
             precheck: PrecheckConfig::default(),
             storage: StorageConfig::default(),
             tailscale: TailscaleConfig::default(),
@@ -5297,7 +5488,7 @@ mod precheck_tests {
 }
 
 /// Environment variables that can hold a secret, masked in captured log lines (feature 047)
-const SECRET_VARS: [&str; 9] = [
+const SECRET_VARS: [&str; 10] = [
     "PUTIO_TOKEN",
     "PUTIO_SYNC_PUTIO_TOKEN",
     "PUTIO_SYNC_API_TOKEN",
@@ -5307,6 +5498,7 @@ const SECRET_VARS: [&str; 9] = [
     "PUTIO_CLIENT_SECRET",
     "PUTIO_SYNC_TRANSCRIPTION_API_KEY",
     "PUTIO_SYNC_TRANSLATION_API_KEY",
+    "PUTIO_SYNC_SEARCH_API_KEY",
 ];
 
 impl Config {
@@ -5335,6 +5527,11 @@ impl Config {
         for v in self.sign_in.secret_values() {
             add(Some(&v));
         }
+        for section in self.providers.values() {
+            add(section.token.as_ref());
+            add(section.client_secret.as_ref());
+            add(section.refresh_token.as_ref());
+        }
         for hook in &self.hooks {
             add(hook.url.as_ref());
             hook.headers.values().for_each(|v| add(Some(v)));
@@ -5345,6 +5542,9 @@ impl Config {
         }
         add(Some(&self.subtitles.transcription.api_key));
         for v in self.translation.secret_values() {
+            add(Some(&v));
+        }
+        for v in self.search.secret_values() {
             add(Some(&v));
         }
         for var in SECRET_VARS {
@@ -5394,6 +5594,11 @@ mod secret_values_tests {
             Authorization = "s-translation-header"
             [notifications.smtp]
             password = "s-smtp-password"
+            [providers.real-debrid]
+            token = "s-rd-token"
+            client_id = "rd-client-id"
+            client_secret = "s-rd-client-secret"
+            refresh_token = "s-rd-refresh"
             "#,
         )
         .unwrap();
@@ -5415,9 +5620,42 @@ mod secret_values_tests {
             "s-hook-env",
             "s-plugin-secret",
             "s-smtp-password",
+            "s-rd-token",
+            "s-rd-client-secret",
+            "s-rd-refresh",
         ] {
             assert!(values.iter().any(|v| v == expected), "{expected} missing");
         }
+    }
+
+    #[test]
+    fn real_debrid_beside_another_provider_is_pinned_to_ignore() {
+        use putio_sync_client::Existing;
+        let mut config: Config = toml::from_str("").unwrap();
+        config.set_provider_token("real-debrid", "t");
+        assert_eq!(
+            config.providers["real-debrid"].existing,
+            Some(Existing::Ignore)
+        );
+        // A choice already written stays
+        let mut config: Config =
+            toml::from_str("[providers.real-debrid]\nexisting = \"download\"").unwrap();
+        config.set_provider_token("real-debrid", "t");
+        assert_eq!(
+            config.providers["real-debrid"].existing,
+            Some(Existing::Download)
+        );
+        // As the default provider it is alone until another is added: nothing pinned
+        let mut config: Config = toml::from_str("[provider]\nname = \"real-debrid\"").unwrap();
+        config.set_provider_token("real-debrid", "t");
+        assert!(config
+            .providers
+            .get("real-debrid")
+            .is_none_or(|s| s.existing.is_none()));
+        // Put.io has no such key
+        let mut config: Config = toml::from_str("[provider]\nname = \"real-debrid\"").unwrap();
+        config.set_provider_token("putio", "t");
+        assert_eq!(config.providers["putio"].existing, None);
     }
 
     #[test]

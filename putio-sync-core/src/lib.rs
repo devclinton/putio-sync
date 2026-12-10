@@ -25,6 +25,9 @@ pub mod bandwidth;
 /// Download windows and the free-space pause (feature 064)
 pub mod download_window;
 
+/// Why the download folder is not available, and its marker file (feature 073)
+pub mod download_folder;
+
 /// When a disk fills at the rate it grows (feature 064)
 pub mod forecast;
 
@@ -36,6 +39,9 @@ pub mod config_hub;
 
 /// The settings that still need a restart
 pub mod restart;
+
+/// `[provider]`: which cloud provider this install uses
+pub mod provider;
 
 /// Where the state database lives, and its move out of the download folder
 pub mod database;
@@ -83,6 +89,8 @@ pub mod media;
 /// `[subtitles]` settings: validation and key masking (feature 025)
 pub mod subtitles;
 
+/// `[search]` settings: release search through Prowlarr or Jackett (feature 068)
+pub mod search;
 /// `[translation]` settings: validation and secret masking (feature 026)
 pub mod translation;
 
@@ -100,6 +108,9 @@ pub mod crash;
 
 /// Anonymous usage stats: opt-in payload, install id and schedule (feature 058, part 2)
 pub mod usage_stats;
+
+/// Checking of events reported by the web UI (feature 072)
+pub mod ui_events;
 
 /// Recent log lines kept for the web UI's Logs page (feature 047)
 pub mod log_capture;

@@ -140,6 +140,31 @@ CREATE TABLE IF NOT EXISTS transfer_origins (
 )
 "#;
 
+/// SQL to create the provider_torrents table (feature 071): torrents putio-sync added
+/// to a provider that keeps no folder of its own for them (Real-Debrid), so
+/// `existing = "ignore"` still knows them after a restart. `torrent` is the provider's
+/// own torrent id, without the `rd:` prefix.
+pub const CREATE_PROVIDER_TORRENTS_TABLE: &str = r#"
+CREATE TABLE IF NOT EXISTS provider_torrents (
+    provider TEXT NOT NULL,
+    torrent TEXT NOT NULL,
+    added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (provider, torrent)
+)
+"#;
+
+/// SQL to create the provider_file_marks table (feature 071): files of a torrent whose
+/// delete was asked for while others still wait. The torrent is deleted once all are.
+pub const CREATE_PROVIDER_FILE_MARKS_TABLE: &str = r#"
+CREATE TABLE IF NOT EXISTS provider_file_marks (
+    provider TEXT NOT NULL,
+    torrent TEXT NOT NULL,
+    file INTEGER NOT NULL,
+    marked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (provider, torrent, file)
+)
+"#;
+
 /// SQL to create the arr_items table (feature 011): releases Radarr/Sonarr added
 /// through the Transmission RPC. `id` is the Transmission torrent id.
 pub const CREATE_ARR_ITEMS_TABLE: &str = r#"
@@ -578,6 +603,22 @@ CREATE TABLE IF NOT EXISTS update_state (
     dismissed_version TEXT,
     last_rolled_back TEXT,
     rollback_reason TEXT
+)
+"#;
+
+/// SQL to create the ui_usage table (feature 072): daily counts of what the web UI reported.
+/// `day` is `YYYY-MM-DD` in UTC. `kind` is `page`, `section`, `feature` or an error kind.
+/// Usage rows have `file = ''` and `line = 0`.
+pub const CREATE_UI_USAGE_TABLE: &str = r#"
+CREATE TABLE IF NOT EXISTS ui_usage (
+    day TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    file TEXT NOT NULL DEFAULT '',
+    line INTEGER NOT NULL DEFAULT 0,
+    version TEXT NOT NULL DEFAULT '',
+    count INTEGER NOT NULL,
+    PRIMARY KEY (day, kind, name, file, line, version)
 )
 "#;
 

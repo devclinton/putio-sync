@@ -82,6 +82,7 @@ H = histogram.
 | `putio_sync_download_workers` | gauge | — | Configured worker count |
 | `putio_sync_download_bandwidth_limit_bytes_per_second` | gauge | — | The download limit in force: `+Inf` unlimited, 0 paused |
 | `putio_sync_download_bandwidth_override` | gauge | — | 1 while **Pause 1 h** or **Slow 1 h** is in force, else 0 |
+| `putio_sync_download_folder_held` | gauge | `reason` | 1 for the reason every download is held because of the download folder (`missing`, `marker`, `unwritable`, `timeout`); all 0 while it is available |
 | `putio_sync_verify_total` | counter | `trigger`, `method`, `result` | Download checks: `trigger` is `download` or `run`, `method` is `crc32`, `size` or `none`, `result` is `passed` or `failed` |
 | `putio_sync_verify_redownloads_total` | counter | `trigger` | Files downloaded again (or queued to be) after a mismatch |
 | `putio_sync_verify_run_files_total` | counter | `result` | Files a verify run classed: `verified`, `mismatch`, `missing`, `not_on_putio`, `busy`, `unreadable`, `not_checked` |

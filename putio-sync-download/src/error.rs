@@ -82,6 +82,17 @@ impl DownloadError {
             if matches!(e.kind(), std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded))
     }
 
+    /// The download host answered 404 or 410: where a provider's links expire, the
+    /// link has run out and a new one may work
+    pub fn link_ran_out(&self) -> bool {
+        let status = match self {
+            DownloadError::HttpError(e) => e.status().map(|s| s.as_u16()),
+            DownloadError::ApiError(msg) => status_in_message(msg),
+            _ => None,
+        };
+        matches!(status, Some(404 | 410))
+    }
+
     /// Whether trying again later can succeed: a dropped connection, a stall, a server
     /// error. `false` for what repeating cannot fix: 401/403/404, a full or read-only
     /// disk, a bad path, a stop. A transient failure is retried with backoff and, once
@@ -101,7 +112,10 @@ impl DownloadError {
             DownloadError::ApiError(msg) if msg.starts_with("Size mismatch") => false,
             DownloadError::ApiError(msg) => !status_in_message(msg).is_some_and(permanent_status),
             DownloadError::ClientError(e) => match e {
-                ClientError::AuthError(_) | ClientError::InternalError(_) => false,
+                ClientError::AuthError(_)
+                | ClientError::InternalError(_)
+                | ClientError::NotAvailable { .. }
+                | ClientError::Refused(_) => false,
                 ClientError::IoError(e) => !io_is_permanent(e),
                 ClientError::HttpError(e) => {
                     !e.status().is_some_and(|s| permanent_status(s.as_u16()))
