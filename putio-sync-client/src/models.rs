@@ -276,6 +276,16 @@ pub fn tracker_host(value: &str) -> Option<String> {
     (!host.is_empty() && bare).then_some(host)
 }
 
+/// The hex info hash a magnet link names, lower case. A base32 hash is not read.
+pub fn magnet_hash(magnet: &str) -> Option<String> {
+    let (_, query) = magnet.split_once('?')?;
+    query
+        .split('&')
+        .filter_map(|pair| pair.strip_prefix("xt=urn:btih:"))
+        .find(|hash| hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(str::to_ascii_lowercase)
+}
+
 /// The host of the first `tr=` tracker in a magnet link
 pub fn magnet_tracker_host(magnet: &str) -> Option<String> {
     let url = reqwest::Url::parse(magnet).ok()?;

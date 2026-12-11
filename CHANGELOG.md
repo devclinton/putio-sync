@@ -12,6 +12,13 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- A stalled transfer's age now survives a restart (074). The daemon keeps each watched
+  transfer's last progress in its database, so after the weekly restart the Transfers page
+  still shows how long a transfer has been stuck, and the "Transfer stalled" warning and
+  `transfer.stuck` event are not sent again for a stall already reported.
+
 ### Security
 
 - Updated lettre (SMTP notifications) to 0.11.26 for its published advisories, including
