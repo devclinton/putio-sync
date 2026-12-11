@@ -16,7 +16,7 @@ tokio = { workspace = true }
 
 # SMTP. rustls with ring (already in the tree through reqwest), so no OpenSSL and no C
 # toolchain on any release target; the OS certificate store, as the Docker image ships one.
-lettre = { version = "0.11", default-features = false, features = [
+lettre = { version = "0.11.26", default-features = false, features = [
     "smtp-transport", "builder", "tokio1-rustls", "ring", "rustls-native-certs",
 ] }
 
