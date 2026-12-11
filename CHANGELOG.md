@@ -12,6 +12,11 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ## [Unreleased]
 
+### Security
+
+- Updated lettre (SMTP notifications) to 0.11.26 for its published advisories, including
+  SMTP command and header injection through line breaks.
+
 ## [0.6.0] - 2026-12-10
 
 ### Added
