@@ -30,6 +30,7 @@ use serde::Deserialize;
 use tracing::{debug, warn};
 
 use crate::error::{NOT_FOUND_MESSAGE, UNAUTHORIZED_MESSAGE};
+use crate::models::magnet_hash;
 use crate::{
     AccountInfo, Capabilities, ClientError, ClientResult, DiskInfo, Existing, FileEntry,
     FilesListResponse, Ledger, NewTransfer, Provider, RemoteId, Transfer, TransferSource,
@@ -430,16 +431,6 @@ fn already_active(error: &ClientError) -> bool {
     error
         .to_string()
         .contains(&format!("Real-Debrid error {ALREADY_ACTIVE} "))
-}
-
-/// The hex info hash a magnet link names, lower case. A base32 hash is not read.
-fn magnet_hash(magnet: &str) -> Option<String> {
-    let (_, query) = magnet.split_once('?')?;
-    query
-        .split('&')
-        .filter_map(|pair| pair.strip_prefix("xt=urn:btih:"))
-        .find(|hash| hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
-        .map(str::to_ascii_lowercase)
 }
 
 /// Whether an answer says "not now": the rate limit, or the service being down

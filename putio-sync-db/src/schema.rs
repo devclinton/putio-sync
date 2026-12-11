@@ -165,6 +165,25 @@ CREATE TABLE IF NOT EXISTS provider_file_marks (
 )
 "#;
 
+/// SQL to create the transfer_stalls table (feature 074): one row per transfer the stall
+/// tracker watches, so a stall's age survives a restart. Times are Unix seconds.
+/// `changed_at` is when the bytes last moved: the stall's start. `reason` is
+/// `availability:NN`, `no_peers` or `no_progress`; `action` is the policy action taken.
+pub const CREATE_TRANSFER_STALLS_TABLE: &str = r#"
+CREATE TABLE IF NOT EXISTS transfer_stalls (
+    transfer_id INT PRIMARY KEY NOT NULL,
+    hash TEXT,
+    downloaded INTEGER NOT NULL,
+    changed_at INTEGER NOT NULL,
+    stalled INTEGER NOT NULL DEFAULT 0,
+    reason TEXT,
+    readds INTEGER NOT NULL DEFAULT 0,
+    keep_waiting INTEGER NOT NULL DEFAULT 0,
+    action TEXT,
+    acted_at INTEGER
+)
+"#;
+
 /// SQL to create the arr_items table (feature 011): releases Radarr/Sonarr added
 /// through the Transmission RPC. `id` is the Transmission torrent id.
 pub const CREATE_ARR_ITEMS_TABLE: &str = r#"

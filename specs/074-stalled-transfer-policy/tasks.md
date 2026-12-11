@@ -30,7 +30,7 @@ after each PR is verified, and check `df -h /` before any full `make ci`, which 
 
 ## Phase 1: Setup
 
-- [ ] T001 On `feat/074-stalled-transfer-policy`, commit the spec folder
+- [X] T001 On `feat/074-stalled-transfer-policy`, commit the spec folder
   `specs/074-stalled-transfer-policy/` as `docs: 074 stalled-transfer policy spec and plan`
   (no `[skip changelog]`: it would skip the check for the whole PR range). Check `df -h /`, confirm `make ci` is green on the untouched branch,
   then run `cargo clean`.
