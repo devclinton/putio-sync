@@ -12,6 +12,11 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ## [Unreleased]
 
+### Security
+
+- Updated the bundled SQLite to 3.54 (libsqlite3-sys 0.40) for RUSTSEC-2026-0459, where
+  a crafted database and `-wal` file pair could make queries return stale memory.
+
 ### Fixed
 
 - Free up space and the storage budget no longer delete a Put.io file on the strength of
