@@ -274,27 +274,9 @@ found mismatches that are still open.
 
 ### Basic Configuration
 
-```toml
-[auth]
-auth_method = "Token"
-token = "YOUR_OAUTH_TOKEN"
-
-[download]
-workers = 2
-target_directory = "~/Downloads/putio"  # Supports ~, absolute, and relative paths
-buffer_size_mb = 16                     # Stream buffer size for downloads
-resume_enabled = true                   # Enable automatic resume
-on_existing = "resume"                  # Skip complete files, continue partial ones
-delete_after_download = true            # Clean up Put.io after successful downloads
-progress_style = "per-file"             # Progress bar style
-sort_order = "by-date"                  # File sorting order
-max_retries = 3                         # Retry failed downloads
-bandwidth_limit_bytes_per_sec = 1048576 # Optional: 1 MB/s limit
-
-[watch]
-refresh_cycle = 60
-paths = []
-```
+Every key, its default, its environment variable and whether a change applies live or
+needs a restart are in the [config reference](config-reference.md). The
+[example config](../../../config.example.toml) is a commented file to start from.
 
 ### Cloud provider
 
@@ -303,17 +285,12 @@ paths = []
 name = "putio"
 ```
 
-`name` says which cloud provider this install signs in to from `[auth]`. A second one
-can be added beside it with a `[providers.<name>]` section (experimental): see
-[Use Put.io and Real-Debrid together](guides/two-providers.md).
-`putio` is the default, so a config file without this section works as before. The other
-name is `real-debrid`, which is experimental and has not been tested against a real
-account: see [Real-Debrid](real-debrid.md). Any other name is a config error:
+`name` says which cloud provider this install signs in to from `[auth]`. `putio` is the
+default, so a config file without this section works as before. The other name is
+`real-debrid`: see [Real-Debrid](real-debrid.md). Any other name is a config error:
 `putio-sync server` and `putio-sync daemon` say which names this version supports and do
-not start.
-
-The key is read once at startup: change it in the config file, or with **Make default**
-under **Settings › Providers**, and restart.
+not start. A second provider can be added beside it: see
+[Use Put.io and Real-Debrid together](guides/two-providers.md).
 
 Not every provider can do everything Put.io does (folders, uploading a `.torrent` file,
 retrying a transfer and so on). What the provider in use cannot do is switched off: the
@@ -323,14 +300,6 @@ command says it is not available, and the doctor marks the check as skipped.
 
 ### Environment Variables
 
-- `PUTIO_SYNC_CONFIG`: Custom config file path
-- `RUST_LOG`: Log level (error, warn, info, debug, trace). When set, it replaces
-  `[logging] level` from the config file. The startup line `Log level level=... source=Env`
-  (or `source=Config`) shows which one is in effect.
-- `PUTIO_SYNC_API_TOKEN`, `PUTIO_SYNC_API_LISTEN`, `PUTIO_SYNC_API_BIND`: web UI and API
-  listener, see [Web UI](web-ui.md#web-ui).
-- `PUTIO_SYNC_INSTALL`: how this copy was installed, when the update notice names the wrong
-  update command. One of `snap`, `flatpak`, `unraid`, `casaos`, `umbrel`, `container`,
-  `homebrew`, `deb`, `winget`, `pkg`, `setup`, `archive`, `unknown`. `GET /status` shows the
-  detected one as `install_channel`. The images set `PUTIO_SYNC_IMAGE` and
-  `PUTIO_SYNC_IMAGE_VARIANT` so the notice can name the right `docker pull`.
+Every variable, and the key it overrides, is in the [config reference](config-reference.md).
+`RUST_LOG`, when set, replaces `[logging] level`. The startup line
+`Log level level=... source=Env` (or `source=Config`) shows which one is in effect.

@@ -104,7 +104,7 @@
           <p>Runs anywhere Docker does. Edit the download path in the file first.</p>
 <pre tabindex="0"><code>curl -LO https://raw.githubusercontent.com/devclinton/putio-sync/v{{version}}/packaging/docker-compose/compose.yaml
 docker compose up -d</code></pre>
-          <p class="more"><a href="docs/installation.html#docker">Docker details</a></p>
+          <p class="more"><a href="docs/guides/docker.html">Docker details</a></p>
         </article>
 
         <article data-for="server">
@@ -113,21 +113,21 @@ docker compose up -d</code></pre>
             <em>putio-sync</em> under Docker › Add Container.</p>
 <pre tabindex="0"><code>curl -o /boot/config/plugins/dockerMan/templates-user/my-putio-sync.xml \
   https://raw.githubusercontent.com/devclinton/putio-sync/v{{version}}/packaging/unraid/putio-sync.xml</code></pre>
-          <p class="more"><a href="docs/installation.html#unraid">Home server details</a></p>
+          <p class="more"><a href="docs/guides/unraid.html">Home server details</a></p>
         </article>
 
         <article data-for="server">
           <h3>TrueNAS SCALE, Portainer, Dockge, Runtipi</h3>
           <p>Add a custom app and paste the same <a href="https://github.com/devclinton/putio-sync/blob/v{{version}}/packaging/docker-compose/compose.yaml">compose.yaml</a>.
             Umbrel and CasaOS packages are in <a href="https://github.com/devclinton/putio-sync/tree/main/packaging">packaging/</a>.</p>
-          <p class="more"><a href="docs/installation.html#unraid">Home server details</a></p>
+          <p class="more"><a href="docs/guides/truenas.html">Home server details</a></p>
         </article>
 
         <article data-for="linux">
           <h3>Snap</h3>
           <p>Any distribution with snapd. Updates itself.</p>
 <pre tabindex="0"><code>sudo snap install putio-sync</code></pre>
-          <p class="more"><a href="docs/installation.html#snap">Snap details</a></p>
+          <p class="more"><a href="docs/guides/linux.html#with-snap-instead">Snap details</a></p>
         </article>
 
         <article data-for="linux">
@@ -135,7 +135,7 @@ docker compose up -d</code></pre>
           <p>Use <code>arm64</code> in place of <code>amd64</code> on ARM.</p>
 <pre tabindex="0"><code>curl -LO https://github.com/devclinton/putio-sync/releases/download/v{{version}}/putio-sync_{{version}}_amd64.deb
 sudo apt install ./putio-sync_{{version}}_amd64.deb</code></pre>
-          <p class="more"><a href="docs/installation.html#debian">Debian details</a></p>
+          <p class="more"><a href="docs/guides/linux.html#with-the-deb-package-instead">Debian details</a></p>
         </article>
 
         <article data-for="linux">
@@ -144,14 +144,14 @@ sudo apt install ./putio-sync_{{version}}_amd64.deb</code></pre>
 <pre tabindex="0"><code>curl -LO https://github.com/devclinton/putio-sync/releases/download/v{{version}}/putio-sync-{{version}}-linux-x86_64.tar.gz
 tar -xzf putio-sync-{{version}}-linux-x86_64.tar.gz
 sudo install putio-sync-{{version}}-linux-x86_64/putio-sync /usr/local/bin/</code></pre>
-          <p class="more"><a href="docs/installation.html#standalone-binary-any-distribution">Binary details</a></p>
+          <p class="more"><a href="docs/guides/linux.html">Binary details</a></p>
         </article>
 
         <article data-for="macos">
           <h3>macOS</h3>
           <p>With Homebrew, or the <a href="https://github.com/devclinton/putio-sync/releases/download/v{{version}}/putio-sync-{{version}}-macos-arm64.pkg">installer package</a> for Apple silicon, which also starts the daemon at login.</p>
 <pre tabindex="0"><code>brew install devclinton/putio-sync/putio-sync</code></pre>
-          <p class="more"><a href="docs/installation.html#macos">macOS details</a></p>
+          <p class="more"><a href="docs/guides/macos.html">macOS details</a></p>
         </article>
 
         <article data-for="windows">
@@ -160,7 +160,7 @@ sudo install putio-sync-{{version}}-linux-x86_64/putio-sync /usr/local/bin/</cod
             <a href="https://github.com/devclinton/putio-sync/releases/download/v{{version}}/putio-sync-{{version}}-windows-x64-setup.exe">x64</a> or
             <a href="https://github.com/devclinton/putio-sync/releases/download/v{{version}}/putio-sync-{{version}}-windows-arm64-setup.exe">ARM64</a>.
             It isn't code-signed, so SmartScreen may ask first: choose More info › Run anyway.</p>
-          <p class="more"><a href="docs/installation.html#windows">Windows details</a></p>
+          <p class="more"><a href="docs/guides/windows.html">Windows details</a></p>
         </article>
       </div>
     </section>

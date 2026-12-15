@@ -74,7 +74,7 @@ putio-sync-v0.1.1-x86_64-pc-windows-msvc.zip
 
 #### Method 1: Using Winget (once listed)
 
-putio-sync isn't in winget-pkgs yet. Once it is:
+putio-sync isn't in winget-pkgs yet: the submission is in review and `winget install` does not work yet. Once it is accepted:
 
 ```powershell
 winget install devclinton.putio-sync

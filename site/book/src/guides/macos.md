@@ -9,13 +9,16 @@ folder on your Mac.
 
 1. Download `putio-sync-X.Y.Z-macos-arm64.pkg` from the
    [releases page](https://github.com/devclinton/putio-sync/releases/latest).
-2. Open it. If macOS says it can't check the package, open **System Settings › Privacy &
-   Security**, scroll down, and choose **Open Anyway**.
+2. Open it. The package isn't signed with an Apple Developer ID, so Gatekeeper blocks it the
+   first time. Open **System Settings › Privacy & Security**, scroll down, and choose **Open
+   Anyway**. Or clear the download flag first:
+   `xattr -d com.apple.quarantine ~/Downloads/putio-sync-*-macos-arm64.pkg`.
 3. In the installer, choose **Customize** and leave **Start at login** ticked. Then
    **Install**.
 
 The package installs `putio-sync` in `/usr/local/bin`, a **Put.io Sync Web UI** app in
-Applications, and a login item that starts putio-sync in the background.
+Applications, and a launchd agent that starts putio-sync now and at every login. A plain
+tarball, `putio-sync-X.Y.Z-macos-arm64.tar.gz`, is on the releases page too.
 
 ## 2. Find the setup code
 
@@ -56,6 +59,8 @@ brew install putio-sync
 putio-sync daemon
 ```
 
+Homebrew builds putio-sync from source on your Mac, so the install takes a few minutes.
+
 The setup code is printed in that Terminal window. Homebrew doesn't start putio-sync at
 login, so it stops when you close the window. The package above is simpler if you want it
 running all the time. To update, run `brew update && brew upgrade putio-sync`.
@@ -65,6 +70,8 @@ running all the time. To update, run `brew update && brew upgrade putio-sync`.
 ```bash
 sudo /usr/local/share/putio-sync/uninstall.sh
 ```
+
+If you used Homebrew: `brew uninstall putio-sync && brew untap devclinton/putio-sync`.
 
 Your settings in `~/.putiosync` and your downloads are kept.
 

@@ -7,7 +7,8 @@ before anything is configured and it waits in setup mode instead of exiting. It
 prints a one-time setup code; open `http://<host>:15432/`, enter the code, and
 the setup wizard walks through:
 
-1. Connecting Put.io (the device link at put.io/link, or a pasted token).
+1. Connecting Put.io (the device link at put.io/link, or a pasted token). The wizard can
+   also link Real-Debrid, which is experimental: see [Real-Debrid](real-debrid.md).
 2. The download folder, checked for write access and free space.
 3. What to download, with the presets and top-level folder rules.
 4. Optional extras: a watch folder, metrics, Radarr/Sonarr.
@@ -47,63 +48,7 @@ off and ask for a token (from put.io → Settings → API). To turn it on:
    one with `PUTIO_SYNC_BUILTIN_APP_ID=<id> cargo build --release`, used
    when neither is set.
 
-`putio-sync login` uses the same kind of app, with its ID, secret and callback
-URL in `PUTIO_CLIENT_ID`, `PUTIO_CLIENT_SECRET` and `PUTIO_REDIRECT_URI`.
+### Next
 
-### Authentication
-
-To authenticate with Put.io without the wizard:
-
-```bash
-putio-sync login
-```
-
-This will open your browser for OAuth authentication and save your token to `~/.putiosync/config.toml`.
-
-Alternatively, you can manually set your token in the config file:
-
-```bash
-cp config.example.toml ~/.putiosync/config.toml
-# Edit ~/.putiosync/config.toml and add your OAuth token
-```
-
-### Basic Usage
-
-```bash
-# List files in root folder
-putio-sync files list
-
-# List files in a specific folder (by path or by ID)
-putio-sync files list Movies
-putio-sync files list --id 123456
-
-# Download all files
-putio-sync download --all
-
-# Download specific files
-putio-sync download 123456 789012
-
-# Download with filtering
-putio-sync download --all --filter "*.mkv"
-
-# Download with 4 workers and skip existing
-putio-sync download --all --workers 4 --skip-existing
-
-# Add torrent from magnet link
-putio-sync transfers add "magnet:?xt=urn:btih:..."
-
-# Add torrent from file
-putio-sync transfers add movie.torrent
-
-# Watch directory for torrents
-putio-sync transfers add --watch ~/Downloads/torrents
-
-# View statistics
-putio-sync stat
-
-# View download history
-putio-sync history --limit 20
-
-# Delete files
-putio-sync files delete 123456 --yes
-```
+Every command, with options and examples, is on the [Commands](commands.md) page. Settings
+live in the [configuration guide](configuration.md) and the [config reference](config-reference.md).

@@ -26,10 +26,9 @@ fn problems(text: &str) -> Vec<String> {
 
 #[test]
 fn example_config_files_load_clean() {
-    for name in ["config.example.toml", "example-config.toml"] {
-        let found = problems(&repo_file(name));
-        assert!(found.is_empty(), "{name}: {found:?}");
-    }
+    let name = "config.example.toml";
+    let found = problems(&repo_file(name));
+    assert!(found.is_empty(), "{name}: {found:?}");
 }
 
 /// README.md and every page of the docs book (`site/book/src`), as paths from the

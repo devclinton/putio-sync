@@ -287,27 +287,13 @@ ordering and keys it doesn't know stay as they are. The credentials are never wr
 mode; a file that doesn't parse is left alone and the save fails. The response
 names each changed setting as applying now or needing a restart; the UI shows it as is,
 and a save that changed nothing says so. Under `daemon`, the UI and API share the
-daemon's download manager and watcher:
+daemon's download manager and watcher. Under `server`, the API has its own download
+manager, and watcher, notification and network changes need a restart.
 
-| Group | Applies live | Needs a restart |
-|---|---|---|
-| Logging | `level`, `module_filters`, `buffer_lines`, at once (level and filters are ignored while `RUST_LOG` is set) | `console_format`, `console_enabled`, `file_*` |
-| Download | `workers` (the pool scales), `bandwidth_limit_bytes_per_sec`, `bandwidth_schedule`, `slow_limit_bytes_per_sec`, `windows`, `pause_free_space_mb`, `resume_free_space_mb` (running downloads too), `buffer_size_mb`, `max_retries`, `retry_initial_delay_secs`, `min_free_space_mb`, `on_existing`, `resume_enabled`, `delete_after_download`, `blocked_extensions`, `verify`, `verify_max_redownloads`, `verify_read_limit_mb_per_sec`, `verify_follow_bandwidth_pause`, for the next download or verify run; `require_folder_marker` within a second | `target_directory` (new downloads go there at once, but the disk figures stay on the startup folder), and the rest of the group |
-| Watcher | everything, at the next scan (also the watcher Start/Stop endpoints); `refresh_cycle` unless `--watch-interval` pins it | — |
-| Cleanup | `enabled`, `run_at`, `min_age_hours`, `nested`, from the next run or schedule check | — |
-| Release check | — | everything |
-| Notifications | `smtp` (email), at once | nothing: the legacy `enabled`, `backend`, `webhook_url`, `email` still parse but are ignored |
-| Network | `api_bind`, `metrics_bind`: the listeners move at once (the UI asks first when the new list wouldn't reach the page you're on) | — |
-| Tailscale | `identity_sign_in`, `allowed_users`, `socket`, `tailnet_only` (the API moves to the tailnet address, or back), at once | — |
-| Event hooks | everything, at once | — |
-| Plugins | everything, at once (a new `plugins_dir` is read on save) | — |
-
-Under `server`, the logging rows are the same (when the config file existed at
-startup). Download changes reach only the API's own download manager, not the
-`--download` background thread, and watcher, notification and network changes need a
-restart; `tailnet_only` applies only under `daemon`.
-The daily cleanup runs only under `daemon`; under `server`, `min_age_hours` and `nested`
-apply to manual runs.
+The [config reference](config-reference.md) marks every setting *live* or *restart*. A
+saved change that needs a restart is listed under **Restart to apply** until the next
+start. The daily cleanup runs only under `daemon`; under `server`, `min_age_hours` and
+`nested` apply to manual runs.
 
 Invalid values are refused with 400 and a JSON `error`, and nothing is saved. A
 watch folder must exist before the watcher can be enabled.

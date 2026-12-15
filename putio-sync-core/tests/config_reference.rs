@@ -85,6 +85,11 @@ const ENV: &[(&str, &str, &str)] = &[
 /// Variables that are read but set no key of `config.toml`: `(variable, what it does)`
 const OTHER_ENV: &[(&str, &str)] = &[
     (
+        "RUST_LOG",
+        "Log level (`error`, `warn`, `info`, `debug`, `trace`) or a filter. While it is set it \
+         replaces `[logging] level` and `module_filters`.",
+    ),
+    (
         "PUTIO_SYNC_CONFIG",
         "Path of the config file, in place of `~/.putiosync/config.toml`.",
     ),
@@ -900,7 +905,10 @@ fn generate() -> (String, Vec<Row>, Vec<String>) {
          elsewhere; *required* means a table that has this key must set it.\n\
          - **Environment** is a variable that overrides the key. It wins over the file.\n\
          - **Applies** says what a change needs: *live* is picked up while the daemon runs (a \
-         saved file or the Settings page), *restart* is read once at startup.\n\
+         saved file or the Settings page), *restart* is read once at startup. Under `server` \
+         (not `daemon`), changes to the watcher and the listeners also need a restart; \
+         [Live configuration changes](sync-and-watch.md#live-configuration-changes) says how a \
+         reload works.\n\
          - `[[name]]` is a table you can repeat, and `<name>` stands for a name you choose.\n\n",
     );
     let mut all = Vec::new();
@@ -1079,7 +1087,13 @@ fn every_environment_variable_is_accounted_for() {
     let known: BTreeSet<&str> = ENV
         .iter()
         .map(|(_, var, _)| *var)
-        .chain(OTHER_ENV.iter().map(|(var, _)| *var))
+        .chain(
+            OTHER_ENV
+                .iter()
+                .map(|(var, _)| *var)
+                // Not a `PUTIO_SYNC_*` name, so the source walk does not look for it
+                .filter(|var| var.starts_with("PUTIO_SYNC_")),
+        )
         .chain(NOT_INPUTS.iter().copied())
         .collect();
     let mut found = BTreeSet::new();

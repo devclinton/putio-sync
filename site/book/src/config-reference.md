@@ -7,7 +7,7 @@ Every setting `config.toml` takes, generated from the code, so it matches the bu
 
 - **Default** is what a missing key means. *unset* means the setting is off or decided elsewhere; *required* means a table that has this key must set it.
 - **Environment** is a variable that overrides the key. It wins over the file.
-- **Applies** says what a change needs: *live* is picked up while the daemon runs (a saved file or the Settings page), *restart* is read once at startup.
+- **Applies** says what a change needs: *live* is picked up while the daemon runs (a saved file or the Settings page), *restart* is read once at startup. Under `server` (not `daemon`), changes to the watcher and the listeners also need a restart; [Live configuration changes](sync-and-watch.md#live-configuration-changes) says how a reload works.
 - `[[name]]` is a table you can repeat, and `<name>` stands for a name you choose.
 
 ## `Top level`
@@ -67,7 +67,7 @@ Sync configuration
 | `local_path` | path | `"./putio-downloads"` |  | live | Local path where files will be synced |
 | `remote_parent_id` | whole number | `0` |  | live | Remote parent folder ID (None or Some(0) for root) |
 | `delete_after_download` | true or false | `false` |  | live | Delete files from Put.io after successful download |
-| `interval_secs` | whole number | `300` |  | live | Seconds between Put.io syncs by the daemon (default 300). Followed live; at least `MIN_SYNC_INTERVAL_SECS`. `daemon --download-interval` overrides it. |
+| `interval_secs` | whole number | `300` |  | live | Seconds between Put.io syncs by the daemon (default 300). Followed live; at least 10. `daemon --download-interval` overrides it. |
 
 ## `[download]`
 
@@ -632,6 +632,7 @@ These are read too, but set no key of `config.toml`.
 
 | Variable | What it does |
 |----------|--------------|
+| `RUST_LOG` | Log level (`error`, `warn`, `info`, `debug`, `trace`) or a filter. While it is set it replaces `[logging] level` and `module_filters`. |
 | `PUTIO_SYNC_CONFIG` | Path of the config file, in place of `~/.putiosync/config.toml`. |
 | `PUTIO_SYNC_PUTIO_TOKEN` | Put.io token for `putio-sync setup`, in place of the device link or standard input. |
 | `PUTIO_SYNC_ALLOW_LOCAL_FETCH` | Lets fetches kept to public addresses (plugin installs, the release check, usage stats) reach local ones. Cloud metadata addresses stay refused. |

@@ -1,6 +1,7 @@
 ## All features
 
 
+- **Providers**: Put.io, and Real-Debrid as an experimental second provider, alone or side by side ([details](real-debrid.md))
 - **Fast Downloads**: Concurrent downloads with configurable workers
 - **Bandwidth Schedules**: download limits by time of day and day of week, plus Pause or Slow for an hour from the Status page ([details](configuration.md#bandwidth-schedules))
 - **Download Verification**: each download is checked against Put.io's CRC32 (or size) before it is finished, bad copies are downloaded again, and a "Verify everything" run checks files already on disk ([details](configuration.md#download-verification))

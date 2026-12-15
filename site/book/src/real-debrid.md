@@ -42,7 +42,7 @@ The full lists are under [What works](#what-works) and
    hidden in logs, crash reports and `putio-sync config show`.
 4. Start it with `putio-sync daemon` (or `putio-sync server --download`).
 
-The provider is read once at startup. To go back to Put.io, remove the `[provider]`
+To go back to Put.io, remove the `[provider]`
 section, run `putio-sync login` again and restart.
 
 ### Beside Put.io
@@ -228,6 +228,7 @@ is not available):
 - Put.io's subtitle lookup and MP4 conversion
 - Clearing finished transfers from the list, and Re-add
 - Disk space numbers: Real-Debrid has no storage quota, so used and free space show as 0
+- The media server's `putio` root, which needs folders. With Real-Debrid as the default provider it is not shown; the local roots are still shared.
 
 Also not there yet:
 

@@ -1,8 +1,10 @@
 # Set up with Docker and Compose
 
 For any Linux machine or NAS that runs containers, such as Synology Container Manager,
-QNAP Container Station, Portainer or Dockge. On Unraid or TrueNAS, their own guides are
-simpler: [Unraid](unraid.md), [TrueNAS SCALE](truenas.md).
+QNAP Container Station, Portainer, Dockge or Runtipi. putio-sync isn't in the Umbrel,
+CasaOS or ZimaOS app stores yet: add it there as a custom app, with the same image and the
+Compose file below. On Unraid or TrueNAS, their own guides are simpler:
+[Unraid](unraid.md), [TrueNAS SCALE](truenas.md).
 
 **You'll need:** Docker with the Compose plugin (`docker compose version` works), and a Put.io
 account.
@@ -84,7 +86,9 @@ docker compose pull
 docker compose up -d
 ```
 
-Settings and history are in `./config`, so they're kept.
+Settings and history are in `./config`, so they're kept. Versions up to 0.2.x kept the
+state database in `/downloads`; the first start of a newer image moves it to `/config` by
+itself.
 
 ## Without Compose
 
@@ -105,7 +109,8 @@ command.
 
 ## Next
 
-- The media server needs host networking. See [Docker](../docker.md).
+- To show your downloads on a TV, see [Play downloads on your TV](media-server.md), which
+  covers host networking and the firewall.
 - Radarr and Sonarr in other containers need the downloads folder at the same path. See
   [path mapping](../radarr-and-sonarr.md).
 - Smaller, hardened images are listed under [Installation](../installation.md).

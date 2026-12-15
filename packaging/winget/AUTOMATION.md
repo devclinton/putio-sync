@@ -1,5 +1,8 @@
 # Winget Package Automation
 
+Status: the winget package is not available yet. The first submission is in review, so
+`winget install devclinton.putio-sync` does not work yet.
+
 This document describes the automated workflow for submitting putio-sync to the Windows Package Manager (Winget) repository.
 
 ## Overview
@@ -114,7 +117,7 @@ Microsoft maintainers review:
 
 Once approved and validated:
 - PR is merged to microsoft/winget-pkgs
-- Package becomes available via `winget install devclinton.putio-sync`
+- Package becomes available via `winget install devclinton.putio-sync` (not yet: the first submission is in review)
 - Updates typically appear within a few hours
 
 ## Monitoring Submissions

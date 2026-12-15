@@ -20,13 +20,13 @@ Pick the machine putio-sync will run on. Each guide takes you from nothing insta
 your first files downloaded from Put.io.
 
 - [Unraid](unraid.md): the Docker template on an Unraid server.
-- [TrueNAS SCALE](truenas.md): the community app.
+- [TrueNAS SCALE](truenas.md): a Custom App from the Compose file.
 - [Raspberry Pi](raspberry-pi.md): a Pi 4 or 5 with a 64-bit OS.
 - [Docker and Compose](docker.md): any Linux box or NAS that runs containers, such as
-  Synology or QNAP. CasaOS, ZimaOS and Umbrel install the same image from their app
-  stores.
-- [macOS](macos.md): Homebrew or the installer package.
-- [Windows](windows.md): the installer.
+  Synology or QNAP. CasaOS, ZimaOS and Umbrel run the same image as a custom app; they
+  have no putio-sync app store listing yet.
+- [macOS](macos.md): the installer package, or Homebrew.
+- [Windows](windows.md): the installer (not on winget yet).
 - [Linux](linux.md): snap, .deb or the standalone binary.
 
 All of them finish with [your first sync](first-sync.md), the setup wizard in the web UI.

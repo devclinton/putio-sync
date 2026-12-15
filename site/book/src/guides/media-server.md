@@ -11,10 +11,21 @@ or player that supports DLNA / UPnP, such as most smart TVs, VLC, Kodi or Infuse
 TVs find media servers with multicast, which a container's usual bridge network hides. Give
 the container the host's network:
 
-- **Docker Compose:** add `network_mode: host` to the service and remove its `ports:`.
-  See [Docker](../docker.md).
+- **Docker Compose:** add `network_mode: host` to the service and remove its `ports:`:
+
+  ```yaml
+  services:
+    putio-sync:
+      image: ghcr.io/devclinton/putio-sync:latest
+      network_mode: host    # needed so players can find the media server
+      volumes:
+        - ./config:/config
+        - /path/to/downloads:/downloads
+  ```
+
+  With `docker run`, add `--network host`.
 - **Unraid:** edit the container and set **Network Type** to **Host**.
-- **TrueNAS:** edit the app and turn on **Host Network** under the network settings.
+- **TrueNAS Custom App:** edit the YAML as for Compose: add `network_mode: host` and remove `ports:`.
 
 On macOS, Windows and Linux without a container, skip this step.
 
@@ -38,6 +49,8 @@ Seeking works.
 
 - Check **Settings › Media server**. "No LAN interface" means the container is still on a
   bridge network; see step 1.
+- Open the ports on the host's firewall, for your home network only: UDP 1900 (SSDP, how
+  players discover the server) and TCP 8200 (the DLNA port, `[dlna] port`).
 - Make sure the TV and putio-sync are on the same network, not a guest Wi-Fi.
 - Some network switches and mesh Wi-Fi systems drop multicast. Restarting the switch often
   brings it back; if it keeps happening, look for an IGMP snooping or multicast setting.

@@ -845,7 +845,7 @@ buffer_lines = 2000
 # ============================================================================
 # Served by both `daemon` and `server`. There is no authentication: anyone who
 # can reach the port can read the metrics. They carry no tokens, file names or
-# paths. Restart to change any of these. Each has an env override, which wins.
+# paths. These apply live. Each has an env override, which wins.
 [metrics]
 # Env: PUTIO_SYNC_METRICS_ENABLED (true, false, 1, 0). Default: true
 enabled = true
@@ -872,7 +872,7 @@ detail = "basic"
 # The daemon checks the Put.io transfer list and flags transfers that stopped
 # making progress (often at 97%+, when no peer has the last pieces). Stalled
 # transfers get a badge on the web UI's Transfers page and are counted in the
-# putio_sync_transfers_stalled metric. Restart to change these.
+# putio_sync_transfers_stalled metric. These apply live.
 [transfers]
 # Hours a downloading transfer may go without new bytes before it is stalled.
 # Default: 6
@@ -941,8 +941,8 @@ auto_install = false
 # `daemon` serves the JSON API and the web UI on one port (http://<host>:15432/).
 # `server` serves the same API and UI on `bind` too, unless its --bind/--port
 # flags say otherwise; it ignores `listen`. Plain HTTP: keep the port on a
-# trusted LAN. Restart to change any of these. Each has an env override, which
-# wins.
+# trusted LAN. Only `enabled`, `url` and `listen` need a restart; the rest apply
+# live. Each has an env override, which wins.
 [api]
 # Bearer token for the web UI and every API route except /health. REQUIRED for
 # the UI: without it every request is refused with 401 "API token not

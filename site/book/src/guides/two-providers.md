@@ -1,8 +1,6 @@
 # Use Put.io and Real-Debrid together
 
-> **Not yet tested on real hardware.** Real-Debrid support was written from Real-Debrid's
-> API documentation and has been run against stand-in servers only. Nobody has used it
-> with a real Real-Debrid account yet. Please report what you find.
+Real-Debrid support is experimental: see [Real-Debrid](../real-debrid.md) before you start.
 
 **You'll need:** putio-sync set up and syncing from Put.io ([your first sync](first-sync.md)),
 and a Real-Debrid account with premium.

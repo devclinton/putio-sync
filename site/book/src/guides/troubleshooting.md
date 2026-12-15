@@ -24,6 +24,9 @@ docker exec putio-sync putio-sync --config /config/config.toml doctor
 
 Open the **Logs** page. Filter by **Level** or **Search** for a file name.
 
+The same lines go to a file, `~/.putiosync/logs/putio-sync.log` by default (set by
+`[logging] file_path`). In Docker, run `docker logs <container>`.
+
 To see more detail for a while, set **Log level** to `debug`, choose **For how long**, then
 **Apply**. It goes back on its own. Choose **Download** to save the lines for a bug report.
 
@@ -32,6 +35,10 @@ To see more detail for a while, set **Log level** to `debug`, choose **For how l
 | What you see | Usually |
 |--------------|---------|
 | Nothing downloads, and the doctor says the Put.io sign-in failed | The token was revoked. Paste a new one in **Settings › Put.io** |
+| The first sign-in fails | The device link needs a Put.io app ID, or the pasted token is wrong. See [Linking with a code](../using.md#linking-with-a-code-putio-app-id) |
+| Downloads are held and the Status page says the folder has no `.putio-sync-folder` file | The folder guard sees an empty folder where a share may not be mounted. Mount the share. If it is the right folder, choose **Use this folder** on the Status page, or run `putio-sync folder confirm`. See [Download folder guard](../configuration.md#download-folder-guard) |
+| The doctor says Put.io can't be reached, or nothing syncs | Put.io is down or your network can't reach it. Check your connection, then open put.io in a browser. The doctor's **Put.io reachability** line shows the error |
+| The TV can't find the media server | See [If the TV can't find it](media-server.md#if-the-tv-cant-find-it) |
 | Downloads fail with a permission error | The user putio-sync runs as can't write the download folder. In a container, check its `user` and the host folder's owner |
 | A file you expected didn't download | A folder rule or blocked type left it out. See **Recently blocked** in **Settings › Rules and filters** |
 | Downloads stop, and the doctor warns about disk space | The disk is nearly full. Free space, or move the download folder |
