@@ -63,7 +63,8 @@ async fn nearly_full(app: &mut TestApp, local: &tempfile::TempDir) -> Vec<mockit
             .unwrap()
             .set_len(8 * GB as u64)
             .unwrap();
-        app.db()
+        let row = app
+            .db()
             .downloads()
             .insert(
                 id,
@@ -72,6 +73,11 @@ async fn nearly_full(app: &mut TestApp, local: &tempfile::TempDir) -> Vec<mockit
                 &path.to_string_lossy(),
                 DownloadStatus::Completed,
             )
+            .await
+            .unwrap();
+        app.db()
+            .downloads()
+            .set_verified(row, Some("0badc0de"), "crc32")
             .await
             .unwrap();
         mocks.push(

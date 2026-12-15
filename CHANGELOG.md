@@ -19,6 +19,29 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   ([specs/075-docs-and-assets/audit.md](specs/075-docs-and-assets/audit.md)).
   No doc pages change until the structure is approved.
 
+### Security
+
+- Updated the bundled SQLite to 3.54 (libsqlite3-sys 0.40) for RUSTSEC-2026-0459, where
+  a crafted database and `-wal` file pair could make queries return stale memory.
+
+### Fixed
+
+- A verify run no longer downloads over a file that was changed on disk after it was
+  downloaded, by a post-processing script for example. It reports the mismatch and
+  leaves the file alone.
+
+- Free up space and the storage budget no longer delete a Put.io file on the strength of
+  a same-size local file that was already on disk and never compared with it. Such a
+  file may be a different one, so its Put.io copy is kept. A file putio-sync downloaded
+  still counts, and so does an existing file whose checksum matched, which is now
+  recorded. Existing files that were skipped earlier stay off the list until a verify
+  run matches their checksum.
+
+- The right API token or a signed-in session now gets in while its IP is locked out
+  after failed attempts. Behind a reverse proxy or `tailscale serve` every client shares
+  one IP, so a client with a stale token could lock the owner out. Startup now warns
+  when `api.auth_token` is shorter than 24 characters.
+
 ## [0.6.1] - 2026-12-14
 
 ### Fixed
