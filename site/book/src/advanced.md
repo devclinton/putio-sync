@@ -66,6 +66,9 @@ only ever a candidate when all of these hold:
 
 - it has a completed download here of the same size, and the local copy still exists at
   that size
+- that local copy is known to be this file: putio-sync downloaded it, or a file that was
+  already there matched its checksum. A same-size file that was already there with
+  nothing to compare it to may be another file, so it never counts
 - it is not queued, downloading or paused
 - it, and no folder above it, is shared
 - it is not part of an unfinished transfer (its file, or the folder it saves to)
@@ -89,8 +92,8 @@ budget_used_percent = 90   # the budget: the share of the account that may be us
 `budget_used_percent`: about every 15 minutes it reads the account, and when more than
 the budget is used it deletes the oldest files until it is back under. It deletes, so it
 is off by default, and it only ever deletes a file that passes every rule above: a
-finished download is recorded for it and the local file is there with the same size.
-Each file is checked again right before its delete, each deletion is logged (`Deleted
+finished, checked download is recorded for it and the local file is there with the
+same size. Each file is checked again right before its delete, each deletion is logged (`Deleted
 Put.io file to free space`, `trigger=budget`), shows in History, and is listed under
 **Recent runs** as a `storage budget` run; hooks get `cleanup.deleted` with
 `reason: "storage_budget"`. When it is over budget and nothing may be deleted it says so
