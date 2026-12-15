@@ -151,17 +151,12 @@ pub async fn auth_status(
 ///
 /// POST /auth/login
 ///
-/// The limiter is checked first, so a rate-limited client gets 429 before anything is
-/// compared. A token that doesn't match counts as a failure.
+/// The right token is let in even while the client IP is rate limited (a shared proxy
+/// IP must not lock the owner out); any other token gets 429 then. A token that doesn't
+/// match counts as a failure.
 pub async fn login(State(state): State<AppState>, request: Request) -> Response {
     let ip = client_ip(&request);
-    if let Err(secs) = state.limiter.check(ip) {
-        warn!(ip = %ip, retry_after_seconds = secs, "Authentication rate limited");
-        return ApiError::TooManyRequests {
-            retry_after_seconds: secs,
-        }
-        .into_response();
-    }
+    let limited = state.limiter.check(ip).err();
 
     let Json(body) = match Json::<LoginRequest>::from_request(request, &state).await {
         Ok(body) => body,
@@ -175,6 +170,12 @@ pub async fn login(State(state): State<AppState>, request: Request) -> Response 
 
     if token_matches(&body.token, &expected) {
         StatusCode::NO_CONTENT.into_response()
+    } else if let Some(secs) = limited {
+        warn!(ip = %ip, retry_after_seconds = secs, "Authentication rate limited");
+        ApiError::TooManyRequests {
+            retry_after_seconds: secs,
+        }
+        .into_response()
     } else {
         let failures = state.limiter.record_failure(ip);
         warn!(ip = %ip, failures, "Authentication failed");
