@@ -14,6 +14,10 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Fixed
 
+- A verify run no longer downloads over a file that was changed on disk after it was
+  downloaded, by a post-processing script for example. It reports the mismatch and
+  leaves the file alone.
+
 - Free up space and the storage budget no longer delete a Put.io file on the strength of
   a same-size local file that was already on disk and never compared with it. Such a
   file may be a different one, so its Put.io copy is kept. A file putio-sync downloaded

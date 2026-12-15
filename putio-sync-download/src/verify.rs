@@ -172,6 +172,29 @@ enum Lookup {
 }
 
 /// One file's result
+/// Slack for the second-resolution SQLite timestamps and a file closed just after its row
+const RECORDED_SLACK: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Whether the file on disk was modified after its row was last recorded or verified
+async fn changed_since_recorded(row: &putio_sync_db::models::Download) -> bool {
+    let Ok(modified) = tokio::fs::metadata(&row.local_path)
+        .await
+        .and_then(|m| m.modified())
+    else {
+        return false;
+    };
+    let recorded = [Some(row.downloaded_at.as_str()), row.verified_at.as_deref()]
+        .into_iter()
+        .flatten()
+        .filter_map(|at| chrono::NaiveDateTime::parse_from_str(at, "%Y-%m-%d %H:%M:%S").ok())
+        .max();
+    let Some(recorded) = recorded else {
+        return false;
+    };
+    let recorded: std::time::SystemTime = recorded.and_utc().into();
+    modified > recorded + RECORDED_SLACK
+}
+
 enum Outcome {
     Verified(&'static str),
     Mismatch {
@@ -685,7 +708,15 @@ impl Run<'_> {
                     actual = actual.as_deref().unwrap_or(""),
                     "Verify run found a mismatch"
                 );
-                let queued = !self.report_only && self.requeue(row, &remote).await;
+                // A file changed here after it was recorded (a post-processing script, a
+                // tagger) differs from Put.io on purpose: report it, never download over it
+                let edited = changed_since_recorded(row).await;
+                let detail = if edited {
+                    format!("{detail}; changed here after it was downloaded, so not replaced")
+                } else {
+                    detail
+                };
+                let queued = !self.report_only && !edited && self.requeue(row, &remote).await;
                 self.problem(row, &name, "mismatch", &detail, queued).await;
                 events::emit(Payload::VerifyFailed(events::VerifyFailed {
                     file_id: row.file_id.clone(),
