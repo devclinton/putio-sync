@@ -196,6 +196,40 @@ async fn report_only_queues_nothing() {
 }
 
 #[tokio::test]
+async fn a_file_changed_here_after_download_is_reported_not_replaced() {
+    let mut s = setup(0).await;
+    let good = data(SIZE);
+    let path = s.downloaded(2, "tagged.mkv", SIZE, Some(&good)).await;
+    // A hook or plugin rewrites the file after it was recorded
+    let mut edited = good.clone();
+    edited[10] ^= 0xff;
+    std::fs::write(&path, &edited).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() + Duration::from_secs(60))
+        .unwrap();
+    s.listing(&[entry(2, "tagged.mkv", SIZE, &crc(&good))])
+        .await;
+
+    s.start(VerifyRequest::default()).await;
+    let run = s.finished().await;
+
+    assert_eq!(run.counts.mismatch, 1);
+    assert!(s.db.queue().get_by_file_id(2).await.unwrap().is_none());
+    assert_eq!(std::fs::read(&path).unwrap(), edited);
+    let problems = s.db.verify().open_problems(10).await.unwrap();
+    assert_eq!(problems.len(), 1);
+    assert!(!problems[0].queued);
+    assert!(problems[0]
+        .detail
+        .as_deref()
+        .unwrap()
+        .contains("changed here after it was downloaded"));
+}
+
+#[tokio::test]
 async fn a_saved_name_and_folder_are_kept_on_requeue() {
     let mut s = setup(0).await;
     std::fs::create_dir_all(s.dir.path().join("Movies")).unwrap();
