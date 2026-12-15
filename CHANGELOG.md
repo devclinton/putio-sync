@@ -12,6 +12,12 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- Release builds of the Linux binaries and the hardened Docker images work again. A
+  Dependabot bump had left `Dockerfile.dhi` pinned to an empty base-image digest, so the
+  0.6.0 release stopped before publishing; its changes ship in 0.6.1.
+
 ### Security
 
 - Updated lettre (SMTP notifications) to 0.11.26 for its published advisories, including
