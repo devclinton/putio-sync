@@ -1,7 +1,7 @@
 name: CI
 
 # The local gate (`make ci` -> scripts/ci-local.sh) is the source of truth.
-# Push/PR runs that same script on one Linux job; the OS matrix and beta
+# Push/PR runs that same script on two Linux jobs (the lite CLI builds in their own); the OS matrix and beta
 # toolchain only run when triggered manually: gh workflow run ci.yml -f full=true
 
 # Docs-only changes skip CI
@@ -44,16 +44,26 @@ jobs:
     name: Gate (Linux)
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    env:
+      # No debug info: faster compiling and linking and a smaller target dir. Panics
+      # still name the file and line.
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CI_GATE_PART: main
+      # Pull requests skip the release build; pushes to main still run it
+      CI_SKIP_RELEASE: ${{ github.event_name == 'pull_request' && '1' || '' }}
     steps:
-    # Clippy, the debug test build and the release build together outgrow the
-    # runner's free disk. Drop preinstalled SDKs this project never uses.
+    # Clippy, the test build and the release build together need about 40 GB. Current
+    # runners start with far more free, so clean up only when space is short.
     - name: Free disk space
       run: |
         df -h /
-        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-          /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-        sudo docker image prune --all --force > /dev/null || true
-        df -h /
+        avail=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
+        if [ "$avail" -lt 50 ]; then
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force > /dev/null || true
+          df -h /
+        fi
 
     - name: Checkout code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,9 +78,42 @@ jobs:
     - name: Cache cargo
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
+    # Runs the test binaries in parallel; scripts/ci-local.sh uses it when installed
+    - name: Cache cargo-nextest
+      id: cache_nextest
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cargo/bin/cargo-nextest
+        key: cargo-nextest-0.9.152
+
+    - name: Install cargo-nextest
+      if: steps.cache_nextest.outputs.cache-hit != 'true'
+      run: cargo install cargo-nextest --locked --version 0.9.152
+
     - name: Run local CI gate
       env:
         CHANGELOG_BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) || '' }}
+      run: bash scripts/ci-local.sh
+
+  # The lite CLI builds (four feature sets), beside the gate instead of after it
+  lite:
+    name: Gate (Linux, lite CLI)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CI_GATE_PART: lite
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Install pinned toolchain
+      run: rustup show active-toolchain || rustup toolchain install
+
+    - name: Cache cargo
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+    - name: Run the lite CLI part of the gate
       run: bash scripts/ci-local.sh
 
   matrix:
