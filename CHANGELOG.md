@@ -21,6 +21,11 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   recorded. Existing files that were skipped earlier stay off the list until a verify
   run matches their checksum.
 
+- The right API token or a signed-in session now gets in while its IP is locked out
+  after failed attempts. Behind a reverse proxy or `tailscale serve` every client shares
+  one IP, so a client with a stale token could lock the owner out. Startup now warns
+  when `api.auth_token` is shorter than 24 characters.
+
 ## [0.6.1] - 2026-12-14
 
 ### Fixed
