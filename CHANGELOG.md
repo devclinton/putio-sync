@@ -12,6 +12,14 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ## [Unreleased]
 
+### Added
+
+- `make screenshots` captures the web UI images for the site, the docs and the store
+  listings, now including the setup wizard and the Doctor page, and writes
+  `site/screenshots/manifest.json` saying what each image shows and where it is used.
+  The clock and the data are fixed, so a second run changes nothing unless the UI did;
+  `make screenshots-check` fails when an image would change.
+
 ## [0.6.1] - 2026-12-14
 
 ### Fixed

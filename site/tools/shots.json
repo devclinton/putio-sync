@@ -1,0 +1,23 @@
+[
+  { "page": "status", "mode": "app", "route": "/#/status", "ready": "main h1", "state": "Status with downloads running, one stalled transfer and Put.io storage at 93%" },
+  { "page": "active", "mode": "app", "route": "/#/active", "ready": "main h1", "state": "Active: a Sonarr season pack seeding, a Radarr movie queued, stalled and failed transfers" },
+  { "page": "transfers", "mode": "app", "route": "/#/transfers", "ready": "main h1", "state": "Put.io transfers: one downloading, one stalled at 97%, one failed" },
+  { "page": "putio", "mode": "app", "route": "/#/putio", "ready": "main h1", "state": "Put.io files at the top folder" },
+  { "page": "stats", "mode": "app", "route": "/#/stats", "ready": "main h1", "state": "Stats over about 120 days of seeded downloads" },
+  { "page": "settings", "mode": "app", "route": "/#/settings", "ready": "main h1", "state": "Settings with Sonarr connected and folder rules" },
+  { "page": "doctor", "mode": "app", "route": "/#/doctor", "ready": "main h1", "state": "Doctor findings: storage at 93%, failed and stalled transfers, a duplicate, an orphaned torrent, a stale partial, an unknown config key" },
+  { "page": "setup-language", "mode": "setup", "route": "/setup#code=mock-ui-token", "ready": "#setup-language-main", "state": "Setup wizard, first step: language" },
+  {
+    "page": "setup-profile", "mode": "setup", "route": "/setup#code=mock-ui-token",
+    "actions": [
+      { "wait": "#setup-language-main" },
+      { "click": ".setup-nav button[type=submit]" },
+      { "fill": [".setup input[type=password]", "mock-token"] },
+      { "click": ".setup button:text-is('Use token')" },
+      { "wait": ".setup .notice" },
+      { "click": ".setup-nav button[type=submit]" }
+    ],
+    "ready": ".setup form input",
+    "state": "Setup wizard, How you use it: questions after Put.io is connected as mock-user"
+  }
+]

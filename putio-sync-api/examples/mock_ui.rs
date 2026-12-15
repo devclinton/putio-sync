@@ -55,15 +55,20 @@
 //! Feature 040: History badges some rows Saved as copy (with the `(1)` path under the
 //! name), Resumed or Overwritten; Settings has "When a file already exists" set to Keep
 //! both, and `Movies` has an Overwrite rule.
+//! Feature 075: `MOCK_SETUP=1` serves the setup wizard (feature 013) instead of the app,
+//! over the same mocked Put.io. It prints `Open http://…/setup#code=mock-ui-token`; the
+//! API token unlocks the wizard, so the link is the same on every run. "Or paste a
+//! token" on the Put.io step accepts any token and connects as `mock-user`.
 
 use chrono::{Duration, Timelike, Utc};
-use putio_sync_api::{extract_download_config, router, AppState};
+use putio_sync_api::{extract_download_config, router, setup_router, AppState, SetupState};
 use putio_sync_client::{PutioApiClient, RetryPolicy};
 use putio_sync_core::cleanup::EmptyFolderCleanup;
 use putio_sync_core::config::{
     ArrConfig, ArrKind, ArrServer, AuthConfig, Config, ExistingFile, PrecheckOverride,
 };
 use putio_sync_core::rules::FolderRule;
+use putio_sync_core::setup::SetupReason;
 use putio_sync_core::stall::StallTracker;
 use putio_sync_db::models::{
     DownloadSource, DownloadStatus, HistoryAction, Origin, QueueStatus, SourceType,
@@ -324,6 +329,30 @@ async fn mock_putio(server: &mut mockito::ServerGuard) -> Vec<mockito::Mock> {
         &nfo,
         &torrent,
     ] {
+        mocks.push(json_mock(
+            "GET",
+            format!("/files/{}", f["id"]),
+            json!({ "status": "OK", "file": f }).to_string(),
+        ));
+    }
+
+    // The queued files (seed_pipeline) still exist on Put.io. Without
+    // these the Doctor's check of each queued file retries for minutes.
+    let mut queued: Vec<Value> = (5..=12_i64)
+        .map(|ep| {
+            file(
+                800 + ep,
+                &format!("Some.Show.S02E{ep:02}.1080p.mkv"),
+                EPISODE,
+                "VIDEO",
+                800,
+            )
+        })
+        .collect();
+    queued.push(file(701, "Planet.Earth.S01E01.mkv", EPISODE, "VIDEO", 700));
+    queued.push(file(601, "IMG_0001.jpg", 3_145_728, "IMAGE", 600));
+    queued.push(file(602, "IMG_0002.jpg", 3_145_728, "IMAGE", 600));
+    for f in &queued {
         mocks.push(json_mock(
             "GET",
             format!("/files/{}", f["id"]),
@@ -934,6 +963,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut putio = mockito::Server::new_async().await;
     let _mocks = mock_putio(&mut putio).await;
+    if std::env::var("MOCK_SETUP").is_ok_and(|v| v == "1") {
+        return serve_setup(port, &putio).await;
+    }
     // Sonarr answers the Settings card's connection test on the same mock server
     let _sonarr = putio
         .mock("GET", "/api/v3/system/status")
@@ -1245,6 +1277,37 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     axum::serve(
         listener,
         router(state).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+    .await?;
+    Ok(())
+}
+
+/// Feature 075: the setup wizard over the mocked Put.io, unlocked by [`API_TOKEN`] so
+/// the printed link is the same on every run
+async fn serve_setup(
+    port: u16,
+    putio: &mockito::ServerGuard,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let mut base = Config::default();
+    base.api.auth_token = Some(API_TOKEN.to_string());
+    let state = SetupState::new(
+        dir.path().join("config.toml"),
+        Some(base),
+        vec![SetupReason::NoConfig],
+    )
+    .with_putio_base_url(&putio.url());
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    let addr = listener.local_addr()?;
+    state.set_link_base(&format!("http://{addr}"));
+    println!("Open http://{addr}/setup#code={API_TOKEN} and sign in with token: {API_TOKEN}");
+    println!("Mocked Put.io at {}; press Ctrl+C to stop.", putio.url());
+    axum::serve(
+        listener,
+        setup_router(state).into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(async {
         let _ = tokio::signal::ctrl_c().await;

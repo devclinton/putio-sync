@@ -55,7 +55,8 @@ Both copies set `TemplateURL` to the unraid-templates raw URL.
    `npm run lint:apps -- putio-sync --check-images`, and test on umbrelOS (amd64 and
    arm64 if you can).
 3. Open a PR titled "Add putio-sync" using their template, with screenshots (from
-   `site/screenshots/`, made by `site/tools/screenshots.mjs`) and the
+   `site/screenshots/`, made by `make screenshots`; `manifest.json` there says what
+   each one shows) and the
    icon URL; Umbrel makes the gallery images. Set `submission` to the PR URL.
    `port: 15432` must not clash with another app; the linter checks it.
 

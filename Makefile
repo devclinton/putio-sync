@@ -1,5 +1,5 @@
 .PHONY: help build test clean fmt lint ci install run-cli dev release check doc i18n i18n-translate i18n-cli \
-	config-reference config-reference-check \
+	config-reference config-reference-check screenshots screenshots-check screenshot-tools \
 	dist-linux dist-macos docker-dhi release-patches \
 	docker-build docker-test docker-run docker-push docker-clean \
 	build-deb build-snap build-flatpak packages \
@@ -115,6 +115,15 @@ config-reference: ## Rewrite the docs' config reference page from the config str
 
 config-reference-check: ## Fail when the config reference page is out of date (also part of `cargo test`)
 	cargo test -p putio-sync-core --test config_reference
+
+screenshots: screenshot-tools ## Capture the web UI screenshots and their manifest into site/screenshots (feature 075)
+	node site/tools/screenshots.mjs
+
+screenshots-check: screenshot-tools ## Fail when the screenshots would change (writes nothing)
+	node site/tools/screenshots.mjs --check
+
+screenshot-tools:
+	@test -d site/tools/node_modules || (cd site/tools && npm ci && npx playwright install chromium)
 
 check: ## Quick check that the code compiles
 	@echo "Checking compilation..."
