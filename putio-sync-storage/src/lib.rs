@@ -422,7 +422,7 @@ impl StorageService {
         db: &Database,
     ) -> Result<HashMap<RemoteId, Vec<(i64, String)>>, StorageError> {
         let mut map: HashMap<RemoteId, Vec<(i64, String)>> = HashMap::new();
-        for (id, size, path) in db.downloads().completed().await? {
+        for (id, size, path) in db.downloads().freeable().await? {
             map.entry(id).or_default().push((size, path));
         }
         Ok(map)
