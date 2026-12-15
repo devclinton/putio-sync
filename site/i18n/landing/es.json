@@ -30,7 +30,7 @@
 "8b9d327223a6": "{0}Medios extras.⟦ 1⟧ Un servidor opcional {2} para televisores y {3}, subtítulos y traducción de subtítulos. {1}",
 "8e3df45a49db": "Copiado",
 "940835f0f768": "Corre donde {0} lo haga. Edite primero la ruta de descarga en el archivo.",
-"9d1591cad2cb": "{0} descargas terminadas {1} transfiere a su NAS o servidor, envía torrents a {2} y funciona como un cliente de descarga para {3} y {4}. Un pequeño binario con una interfaz de usuario web.",
+"9b7b0c4ae8b2": "{0} descargas terminadas {1} transfiere a un NAS, servidor o escritorio y los mantiene sincronizados. Envía archivos .torrent y magnet desde una carpeta de reloj a {2}, y funciona como un cliente de descarga para {3} y {4}.",
 "a5b002ffe352": "Servidor doméstico",
 "a774d8f96b64": "{0}Una interfaz de usuario web para todo.⟦ 1⟧ Asistente de configuración, estado, cola, {2} navegador, historial, estadísticas, registros y configuraciones, en el escritorio o teléfono, en 27 idiomas. {1}",
 "a7ce03afaad0": "La última versión es {0}{1}{2}. {3}Notas de la versión y todas las descargas{4}. Después de la instalación, abra {5} e introduzca el código de configuración del registro.",
@@ -52,6 +52,6 @@
 "f4c667a46ce4": "{0} y {1}",
 "f4f502f41c37": "Vaya a las instrucciones de instalación",
 "f58ba492f960": "{0} es un proyecto independiente y de código abierto y no está afiliado a {1}.",
-"faff84cdb2e1": "{0}: mantener un NAS sincronizado con {1}",
+"fb5a9adc5089": "{0}: sincronice {1} con su NAS o servidor, con un demonio y una interfaz de usuario web",
 "fd6c3ebf7bef": "Instalar"
 }

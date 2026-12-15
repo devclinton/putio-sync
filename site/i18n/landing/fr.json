@@ -30,7 +30,7 @@
 "8b9d327223a6": "{0}Extras médias.⟦ 1⟧ Un serveur {2} optionnel pour les téléviseurs et {3}, les sous-titres et la traduction des sous-titres. {1}",
 "8e3df45a49db": "Copié",
 "940835f0f768": "Fonctionne partout où {0} le fait. Modifiez d'abord le chemin de téléchargement dans le fichier.",
-"9d1591cad2cb": "{0} téléchargements terminés {1} transfère vers votre NAS ou serveur, envoie des torrents à {2}, et fonctionne comme un client de téléchargement pour {3} et {4}. Un petit binaire avec une interface utilisateur web.",
+"9b7b0c4ae8b2": "{0} téléchargements terminés {1} transferts vers un NAS, un serveur ou un bureau et les maintient synchronisés. Il envoie des fichiers .torrent et aimant d'un dossier de montre à {2}, et fonctionne comme un client de téléchargement pour {3} et {4}.",
 "a5b002ffe352": "Serveur à domicile",
 "a774d8f96b64": "{0}Une interface utilisateur web pour tout.⟦ 1⟧ Assistant de configuration, statut, file d'attente, {2} navigateur, historique, statistiques, journaux et paramètres, sur ordinateur de bureau ou téléphone, en 27 langues. {1}",
 "a7ce03afaad0": "La dernière version est {0}{1}{2}. {3}Notes de version et tous les téléchargements{4}. Après l'installation, ouvrez {5} et entrez le code de configuration à partir du journal.",
@@ -52,6 +52,6 @@
 "f4c667a46ce4": "{0} et {1}",
 "f4f502f41c37": "Allez aux instructions d'installation",
 "f58ba492f960": "{0} est un projet indépendant et open source et n'est pas affilié à {1}.",
-"faff84cdb2e1": "{0} : garder un NAS synchronisé avec {1}",
+"fb5a9adc5089": "{0} : synchronisez {1} avec votre NAS ou serveur, avec un démon et une interface utilisateur web",
 "fd6c3ebf7bef": "Installer"
 }
