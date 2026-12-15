@@ -214,8 +214,8 @@ The fields are those of `transfer.added`; `error` holds Put.io's message.
 
 A Put.io transfer has been downloading without new bytes for the stall threshold (feature 030,
 using feature 007's stall check, 6 hours by default). It is sent once per stall: a transfer
-that moves again and then stalls again sends it again. Stall state lives in memory, so after a
-restart the clock starts again.
+that moves again and then stalls again sends it again. Stall state is kept across restarts, so
+a restart neither resets the clock nor sends it again.
 
 | Field | Type | Notes |
 |-------|------|-------|
@@ -240,6 +240,50 @@ restart the clock starts again.
     "stalled_since": "2026-11-11T10:00:01.000Z",
     "size_bytes": 1400000000,
     "percent_done": 37
+  }
+}
+```
+
+### `transfer.given_up`
+
+The stalled-transfer policy acted on a transfer that went `[transfers] give_up_after_days`
+without new bytes (feature 074). It is sent once per action. A Radarr or Sonarr item is failed
+and its release blocklisted (`arr_failed`); any other transfer is added again, cancelled or
+only reported, as `stalled_action` says. When the action fails part-way, `action` is the one
+attempted and `error` says what went wrong. A network error sends nothing; the next check
+tries again.
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `transfer_id` | integer or string | provider transfer id (`rd:…` for Real-Debrid) |
+| `provider` | string | `putio`, `realdebrid`, ... |
+| `name` | string | transfer name |
+| `reason` | string | `availability N%`, `no peers` or `no progress` |
+| `stalled_since` | string | when it last made progress (RFC 3339) |
+| `stalled_for_secs` | integer | seconds since then |
+| `action` | string | `arr_failed`, `readded`, `cancelled` or `notified` |
+| `new_transfer_id` | integer, string or null | the new transfer, after a re-add |
+| `arr_category` | string or null | the category whose item was failed |
+| `error` | string or null | what went wrong, when the action failed part-way |
+
+```json
+{
+  "schema_version": 1,
+  "id": "4a1e2b3c-5d6f-4a7b-9c8d-0e1f2a3b4c5d",
+  "type": "transfer.given_up",
+  "occurred_at": "2026-11-18T10:00:05.000Z",
+  "source": { "app": "putio-sync", "version": "0.7.0", "host": "nas01" },
+  "data": {
+    "transfer_id": 98767,
+    "provider": "putio",
+    "name": "Some.Show.S01E02.1080p",
+    "reason": "availability 92%",
+    "stalled_since": "2026-11-11T10:00:01.000Z",
+    "stalled_for_secs": 604804,
+    "action": "arr_failed",
+    "new_transfer_id": null,
+    "arr_category": "tv",
+    "error": null
   }
 }
 ```

@@ -419,7 +419,7 @@ async fn email_settings_keep_the_masked_password() {
     let path = "/settings/notifications";
     let mut body = get_ok(&app, path).await;
     assert_eq!(body["smtp"]["enabled"], false);
-    assert_eq!(body["smtp"]["events"].as_array().unwrap().len(), 7);
+    assert_eq!(body["smtp"]["events"].as_array().unwrap().len(), 8);
     assert_eq!(body["smtp_status"]["sent"], 0);
     body["smtp"] = json!({
         "enabled": true,

@@ -2257,6 +2257,55 @@ fn has_real_name(item: &ArrItem) -> bool {
     item.name != item.hash && real_name(&item.name).is_some()
 }
 
+/// Feature 074: the daemon hands a stalled arr grab back through this, so the *arr
+/// blocklists the release and searches for another
+impl putio_sync_core::stall::StalledOwner for ArrService {
+    fn owner<'a>(
+        &'a self,
+        id: &'a RemoteId,
+    ) -> putio_sync_core::stall::BoxFuture<'a, Option<putio_sync_core::stall::Owner>> {
+        Box::pin(async move {
+            let item = match self.db.arr().get_by_transfer_id(id.clone()).await {
+                Ok(item) => item?,
+                Err(e) => {
+                    warn!(transfer_id = %id, error = %e, "Failed to look up the arr item of a transfer");
+                    return None;
+                }
+            };
+            (item.state == ArrState::Putio).then_some(putio_sync_core::stall::Owner {
+                category: item.category,
+            })
+        })
+    }
+
+    fn give_up<'a>(
+        &'a self,
+        id: &'a RemoteId,
+        message: &'a str,
+    ) -> putio_sync_core::stall::BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            let item = self
+                .db
+                .arr()
+                .get_by_transfer_id(id.clone())
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("no arr item has transfer {id}"))?;
+            // Fail first, so the release is blocklisted even if the cancel fails
+            self.fail(&item, message).await.map_err(|e| e.to_string())?;
+            self.client
+                .cancel_transfers(vec![id.clone()])
+                .await
+                .map_err(|e| {
+                    format!(
+                        "failed the item, but could not cancel the transfer: {}",
+                        error_chain(&e)
+                    )
+                })
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

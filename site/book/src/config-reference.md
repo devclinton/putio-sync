@@ -204,7 +204,7 @@ The email channel (feature 030), separate from the legacy fields above
 | `password` | string | `""` |  | live | Login password, shown as `MASK` |
 | `from` | string | `""` |  | live | Sender, `name@example.com` or `Name <name@example.com>` |
 | `to` | list of strings | `[]` |  | live | Recipients |
-| `events` | list of strings | `["download.finished", "download.failed", "transfer.failed", "transfer.stuck", "sync.completed", "storage.low", "doctor.problem"]` |  | live | Event types to send |
+| `events` | list of strings | `["download.finished", "download.failed", "transfer.failed", "transfer.stuck", "transfer.given_up", "sync.completed", "storage.low", "doctor.problem"]` |  | live | Event types to send |
 | `group_minutes` | whole number | `5` |  | live | Later events of one type within this time are sent as one summary; 0 sends each |
 
 ## `[api]`
@@ -268,6 +268,9 @@ Put.io transfer monitoring (stall detection)
 | `stall_threshold_hours` | whole number | `6` |  | live | Hours without new bytes before a downloading transfer is stalled |
 | `stall_check_interval_secs` | whole number | `600` |  | live | Seconds between checks of the Put.io transfer list |
 | `finished_retention_hours` | whole number | `24` |  | live | Hours a finished transfer stays in the Active page's Recently finished list (1–720) |
+| `give_up_after_days` | whole number | `7` |  | live | Days a transfer may stay stalled, counted from when its bytes last moved, before the stalled-transfer policy acts (feature 074). 0 turns the policy off: stalls are only reported. Otherwise 1–365. |
+| `stalled_action` | one of `"notify"`, `"readd"`, `"cancel"` | `"notify"` |  | live | What happens to a stalled transfer no Radarr or Sonarr item owns, after `give_up_after_days`: `notify`, `readd` or `cancel` |
+| `max_readds` | whole number | `1` |  | live | Re-adds of one torrent before the policy only notifies (0–5) |
 
 ## `[pipeline]`
 
@@ -394,6 +397,7 @@ Settings for one category (`[arr.categories.<name>]`, feature 071)
 | Key | Type | Default | Environment | Applies | Description |
 |-----|------|---------|-------------|---------|-------------|
 | `provider` | string | unset |  | restart | The provider this category's releases are added to, when several are in use. Unset is the default provider. |
+| `stalled` | one of `"hand_back"`, `"notify"` | `"hand_back"` |  | restart | What happens to this category's stalled transfers past `[transfers] give_up_after_days`: `hand_back` (fail the item so the release is blocklisted) or `notify` (feature 074) |
 
 ## `[doctor]`
 

@@ -95,6 +95,7 @@ fn it_says_what_it_cannot_do() {
         Capabilities {
             torrent_file: true,
             retry_transfer: true,
+            readd: true,
             search: true,
             ..Capabilities::default()
         }
@@ -107,6 +108,7 @@ fn it_says_what_it_cannot_do() {
         if [
             crate::Feature::TorrentFile,
             crate::Feature::RetryTransfer,
+            crate::Feature::Readd,
             crate::Feature::Search,
         ]
         .contains(&feature)
@@ -1179,6 +1181,44 @@ async fn only_a_failed_torrent_is_retried_and_a_failed_add_says_what_to_do() {
         error.contains(&format!("magnet:?xt=urn:btih:{HASH}")),
         "{error}"
     );
+}
+
+#[tokio::test]
+async fn readd_removes_a_downloading_torrent_and_adds_it_again_from_its_hash() {
+    const HASH: &str = "89ABCDEF0123456789abcdef0123456789abcdef";
+    let mut server = mockito::Server::new_async().await;
+    let busy = page("SLOW", "slow", "downloading", &[])
+        .replace(r#""hash":"h""#, &format!(r#""hash":"{HASH}""#));
+    get(&mut server, "/torrents/info/SLOW", busy).await;
+    let removed = server
+        .mock("DELETE", "/torrents/delete/SLOW")
+        .with_status(204)
+        .expect(1)
+        .create_async()
+        .await;
+    let added = server
+        .mock("POST", "/torrents/addMagnet")
+        .match_body(Matcher::UrlEncoded(
+            "magnet".into(),
+            format!("magnet:?xt=urn:btih:{}", HASH.to_ascii_lowercase()),
+        ))
+        .with_status(201)
+        .with_body(r#"{"id":"FRESH","uri":"u"}"#)
+        .expect(1)
+        .create_async()
+        .await;
+    get(
+        &mut server,
+        "/torrents/info/FRESH",
+        page("FRESH", "slow", "downloading", &[]),
+    )
+    .await;
+
+    let done = rd(&server).readd(id("rd:SLOW")).await.unwrap();
+    assert_eq!(done.old_id, id("rd:SLOW"));
+    assert_eq!(done.transfer.id, id("rd:FRESH"));
+    removed.assert_async().await;
+    added.assert_async().await;
 }
 
 #[tokio::test]

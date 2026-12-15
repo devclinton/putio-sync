@@ -12,6 +12,21 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ## [Unreleased]
 
+### Added
+
+- Stalled transfers are resolved instead of sitting forever (074). After
+  `[transfers] give_up_after_days` (default 7; 0 turns it off) without new bytes, a
+  transfer Radarr or Sonarr sent is handed back: its item is failed, so the app
+  blocklists that release and searches for another, and the transfer is cancelled. Set
+  `[arr.categories.<name>] stalled = "notify"` to only be told for a category. Other
+  transfers follow `[transfers] stalled_action`: `notify` (the default), `readd` (cancel
+  and add again from the magnet, at most `max_readds` times) or `cancel`. Re-add on
+  Real-Debrid is experimental, tested against stand-in servers only. Local files are
+  never touched.
+- A `transfer.given_up` event for hooks, plugins and notifications, and the
+  `putio_sync_transfers_given_up_total{action}` metric, once per stalled transfer acted
+  on.
+
 ### Security
 
 - Updated the bundled SQLite to 3.54 (libsqlite3-sys 0.40) for RUSTSEC-2026-0459, where
@@ -19,17 +34,19 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Fixed
 
+- A stalled transfer's age now survives a restart (074). The daemon keeps each watched
+  transfer's last progress in its database, so after the weekly restart the Transfers page
+  still shows how long a transfer has been stuck, and the "Transfer stalled" warning and
+  `transfer.stuck` event are not sent again for a stall already reported.
 - A verify run no longer downloads over a file that was changed on disk after it was
   downloaded, by a post-processing script for example. It reports the mismatch and
   leaves the file alone.
-
 - Free up space and the storage budget no longer delete a Put.io file on the strength of
   a same-size local file that was already on disk and never compared with it. Such a
   file may be a different one, so its Put.io copy is kept. A file putio-sync downloaded
   still counts, and so does an existing file whose checksum matched, which is now
   recorded. Existing files that were skipped earlier stay off the list until a verify
   run matches their checksum.
-
 - The right API token or a signed-in session now gets in while its IP is locked out
   after failed attempts. Behind a reverse proxy or `tailscale serve` every client shares
   one IP, so a client with a stale token could lock the owner out. Startup now warns

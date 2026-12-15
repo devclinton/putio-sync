@@ -6,8 +6,8 @@
 local notifier = {}
 
 local DEFAULT_EVENTS = {
-  "download.finished", "download.failed", "transfer.failed", "transfer.stuck", "sync.completed",
-  "storage.low", "doctor.problem",
+  "download.finished", "download.failed", "transfer.failed", "transfer.stuck", "transfer.given_up",
+  "sync.completed", "storage.low", "doctor.problem",
 }
 local SUMMARY = {
   ["download.finished"] = "downloads finished",
@@ -16,6 +16,7 @@ local SUMMARY = {
   ["transfer.finished"] = "transfers finished",
   ["transfer.failed"] = "transfers failed",
   ["transfer.stuck"] = "transfers stuck",
+  ["transfer.given_up"] = "stalled transfers given up",
   ["sync.completed"] = "sync runs failed",
   ["storage.low"] = "low storage warnings",
   ["doctor.problem"] = "doctor problems",
@@ -45,6 +46,21 @@ local function with_error(name, err)
   return name
 end
 
+-- What the stalled-transfer policy did, for transfer.given_up
+local GIVEN_UP = {
+  arr_failed = "handed back to the app",
+  readded = "added again",
+  cancelled = "cancelled",
+  notified = "still stalled",
+}
+
+local function given_up_text(d)
+  local days = math.floor((d.stalled_for_secs or 0) / 86400)
+  local text = string.format("%s: %s, stalled %d d (%s)", d.name or "?",
+    GIVEN_UP[d.action] or d.action or "?", days, d.reason or "stalled")
+  return with_error(text, d.error)
+end
+
 -- Title and text for an event, or nil to send nothing
 function notifier.message(event)
   local d, t = event.data or {}, event.type
@@ -61,6 +77,8 @@ function notifier.message(event)
   elseif t == "transfer.stuck" then
     return "Transfer stuck", string.format("%s: %s at %d%%", d.name, d.reason or "stalled",
       d.percent_done or 0)
+  elseif t == "transfer.given_up" then
+    return "Stalled transfer given up", given_up_text(d)
   elseif t == "sync.completed" then
     if d.result ~= "failure" then return nil end
     return "Sync failed", d.error or "The sync run failed"

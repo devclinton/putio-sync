@@ -30,9 +30,10 @@ use serde::Deserialize;
 use tracing::{debug, warn};
 
 use crate::error::{NOT_FOUND_MESSAGE, UNAUTHORIZED_MESSAGE};
+use crate::models::magnet_hash;
 use crate::{
     AccountInfo, Capabilities, ClientError, ClientResult, DiskInfo, Existing, FileEntry,
-    FilesListResponse, Ledger, NewTransfer, Provider, RemoteId, Transfer, TransferSource,
+    FilesListResponse, Ledger, NewTransfer, Provider, Readded, RemoteId, Transfer, TransferSource,
 };
 
 /// The name in `[provider] name`
@@ -58,6 +59,7 @@ pub const CAPABILITIES: Capabilities = Capabilities {
     mp4_conversion: false,
     search: true,
     retry_transfer: true,
+    readd: true,
     clean_transfers: false,
     transfer_callback: false,
     upload: false,
@@ -430,16 +432,6 @@ fn already_active(error: &ClientError) -> bool {
     error
         .to_string()
         .contains(&format!("Real-Debrid error {ALREADY_ACTIVE} "))
-}
-
-/// The hex info hash a magnet link names, lower case. A base32 hash is not read.
-fn magnet_hash(magnet: &str) -> Option<String> {
-    let (_, query) = magnet.split_once('?')?;
-    query
-        .split('&')
-        .filter_map(|pair| pair.strip_prefix("xt=urn:btih:"))
-        .find(|hash| hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
-        .map(str::to_ascii_lowercase)
 }
 
 /// Whether an answer says "not now": the rate limit, or the service being down
@@ -1152,6 +1144,31 @@ impl RealDebrid {
         Ok(got.download)
     }
 
+    /// Delete `torrent` and add it again from its info hash. Real-Debrid refuses a second
+    /// torrent of a hash the account holds, so the old one goes first; if the add then
+    /// fails, the error carries the magnet link to add by hand.
+    async fn readd_from_hash(&self, torrent: &str, info: &Torrent) -> ClientResult<Transfer> {
+        if info.hash.is_empty() {
+            return Err(ClientError::Refused(format!(
+                "Real-Debrid gave no info hash for \"{}\", so it cannot be added again",
+                info.filename
+            )));
+        }
+        let magnet = format!("magnet:?xt=urn:btih:{}", info.hash.to_ascii_lowercase());
+        self.delete_torrent(torrent).await?;
+        // An error here is the add itself refused: a torrent Real-Debrid took is an
+        // answer, even if it could not be started yet
+        self.add_transfer(NewTransfer::link(&magnet, None))
+            .await
+            .map_err(|e| {
+                ClientError::Refused(format!(
+                    "The torrent \"{}\" was removed, but adding it again failed \
+                     ({e}). Add it by hand: {magnet}",
+                    info.filename
+                ))
+            })
+    }
+
     async fn delete_torrent(&self, torrent: &str) -> ClientResult<()> {
         let gone = self
             .send(
@@ -1440,9 +1457,7 @@ impl Provider for RealDebrid {
     }
 
     /// A failed torrent is added again from its info hash, and the failed one removed
-    /// (FR-014). Real-Debrid refuses a second torrent of a hash the account holds, so
-    /// the failed one goes first; if the add then fails, the error carries the magnet
-    /// link to add by hand.
+    /// (FR-014). See [`RealDebrid::readd_from_hash`].
     fn retry(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<Transfer>> {
         Box::pin(async move {
             let Own::Torrent(torrent) = own(&id)? else {
@@ -1455,25 +1470,23 @@ impl Provider for RealDebrid {
                     info.filename
                 )));
             }
-            if info.hash.is_empty() {
-                return Err(ClientError::Refused(format!(
-                    "Real-Debrid gave no info hash for \"{}\", so it cannot be added again",
-                    info.filename
-                )));
-            }
-            let magnet = format!("magnet:?xt=urn:btih:{}", info.hash.to_ascii_lowercase());
-            self.delete_torrent(torrent).await?;
-            // An error here is the add itself refused: a torrent Real-Debrid took is an
-            // answer, even if it could not be started yet
-            self.add_transfer(NewTransfer::link(&magnet, None))
-                .await
-                .map_err(|e| {
-                    ClientError::Refused(format!(
-                        "The failed torrent \"{}\" was removed, but adding it again failed \
-                         ({e}). Add it by hand: {magnet}",
-                        info.filename
-                    ))
-                })
+            self.readd_from_hash(torrent, &info).await
+        })
+    }
+
+    /// A stalled torrent, in whatever state, is deleted and added again from its info
+    /// hash (074). No status check: the caller has decided it is stuck.
+    fn readd(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<Readded>> {
+        Box::pin(async move {
+            let Own::Torrent(torrent) = own(&id)? else {
+                return Err(not_found());
+            };
+            let info = self.info(torrent).await?;
+            let transfer = self.readd_from_hash(torrent, &info).await?;
+            Ok(Readded {
+                old_id: id,
+                transfer,
+            })
         })
     }
 

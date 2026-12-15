@@ -31,6 +31,7 @@ pub const FAKE_CAPABILITIES: Capabilities = Capabilities {
     mp4_conversion: false,
     search: true,
     retry_transfer: false,
+    readd: false,
     clean_transfers: false,
     transfer_callback: false,
     upload: false,

@@ -774,7 +774,7 @@ to = []              # such as ["me@example.com"]
 
 # Event types to send (see EVENTS.md).
 # Default: ["download.finished", "download.failed", "transfer.failed", "transfer.stuck",
-#           "sync.completed", "storage.low", "doctor.problem"]
+#           "transfer.given_up", "sync.completed", "storage.low", "doctor.problem"]
 # events = ["download.finished", "doctor.problem"]
 
 # Minutes to group repeats of one kind into a summary; 0 sends each event. Default: 5
@@ -880,6 +880,26 @@ stall_threshold_hours = 6
 
 # Seconds between checks of the transfer list. Default: 600
 stall_check_interval_secs = 600
+
+# Days a transfer may go without new bytes before the stalled action below runs.
+# Counted from when bytes last moved, so a transfer stalled 3 days acts in 4.
+# 0 turns the policy off (stalled transfers are only flagged). From 0 to 365.
+# Default: 7
+give_up_after_days = 7
+
+# What happens to a stalled transfer no Radarr/Sonarr item owns, after
+# give_up_after_days. Local files are never touched.
+#   "notify": send one transfer.given_up notification and leave it
+#   "readd":  cancel it and add it again from its magnet, at most max_readds times
+#   "cancel": cancel it on the provider
+# Falls back to "notify" when the provider can't do the action or the transfer
+# has no magnet. Radarr/Sonarr items use [arr.categories.<name>] stalled instead.
+# Default: "notify"
+stalled_action = "notify"
+
+# Re-adds per torrent before "readd" falls back to "notify". From 0 to 5.
+# Default: 1
+max_readds = 1
 
 # Hours a finished transfer stays in the Active page's "Recently finished" list.
 # From 1 to 720. Default: 24
@@ -1041,6 +1061,14 @@ enabled = false
 #
 # `category` from older versions is no longer needed. It still loads, is ignored,
 # and the UI warns when it differs from the app's client.
+
+# Optional: settings for one category the apps send ([arr.categories.<name>]).
+# `stalled` is what happens to its stalled transfers after [transfers]
+# give_up_after_days: "hand_back" fails the item in the app (blocklisted with
+# [[arr.servers]], so it searches for another release) and cancels the transfer;
+# "notify" only notifies. Default: "hand_back"
+# [arr.categories.tv]
+# stalled = "hand_back"
 
 # ============================================================================
 # Release check (fake releases)

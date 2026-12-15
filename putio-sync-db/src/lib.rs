@@ -47,6 +47,7 @@ pub mod queue;
 pub mod releases;
 pub mod schema;
 pub mod sources;
+pub mod stalls;
 pub mod stats;
 pub mod storage;
 pub mod stream_files;
@@ -74,6 +75,7 @@ pub use releases::{
     ReleasesRepository, ReportKind, ReportRow,
 };
 pub use sources::SourcesRepository;
+pub use stalls::{StallRow, StallsRepository};
 pub use stats::{ExtensionStats, StatsRepository};
 pub use storage::{NewRunFile, StorageRepository, StorageRun, StorageRunFile, UsageSample};
 pub use stream_files::{StreamFile, StreamFilesRepository};
@@ -283,6 +285,11 @@ impl Database {
     /// (feature 071)
     pub fn ledger(&self) -> std::sync::Arc<DbLedger> {
         std::sync::Arc::new(DbLedger::new(self.pool.clone()))
+    }
+
+    /// Get the stalled-transfer records repository (feature 074)
+    pub fn stalls(&self) -> StallsRepository<'_> {
+        StallsRepository::new(&self.pool)
     }
 
     /// Get the transfer file choices repository (feature 070)
@@ -650,6 +657,11 @@ impl Database {
             (
                 schema::CREATE_PROVIDER_FILE_MARKS_TABLE,
                 "Failed to create provider_file_marks table",
+            ),
+            // Stalled-transfer record (feature 074)
+            (
+                schema::CREATE_TRANSFER_STALLS_TABLE,
+                "Failed to create transfer_stalls table",
             ),
             // UI usage and error counts (feature 072)
             (

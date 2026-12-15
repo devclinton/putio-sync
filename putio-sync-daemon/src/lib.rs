@@ -33,6 +33,7 @@
 
 pub mod daemon;
 pub mod error;
+pub mod give_up;
 pub mod schedule;
 
 // Re-export commonly used types

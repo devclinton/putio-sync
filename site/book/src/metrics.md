@@ -115,6 +115,7 @@ H = histogram.
 | `putio_sync_disk_free_bytes` | gauge | — | Free space for the download folder; absent if unreadable |
 | `putio_sync_disk_total_bytes` | gauge | — | Size of the download folder's filesystem; absent if unreadable |
 | `putio_sync_transfers_stalled` | gauge | — | Put.io transfers with no new bytes for `[transfers] stall_threshold_hours` (`daemon` only) |
+| `putio_sync_transfers_given_up_total` | counter | `action` (arr_failed, readded, cancelled, notified, failed) | Stalled transfers acted on after `[transfers] give_up_after_days`; `failed` is an action the provider or app refused (`daemon` only) |
 | `putio_sync_pipeline_items` | gauge | `stage` (putio, nas), `state` | Items on the Active page by stage and state (`daemon` only) |
 | `putio_sync_pipeline_actions_total` | counter | `action` (pause, hold, resume) | Pause and resume actions on Active items |
 | `putio_sync_subtitles_saved_total` | counter | `source` (putio_embedded, putio_folder, opensubtitles, os_hash, os_ids, os_name, transcribed), `language` | Subtitles saved next to videos |

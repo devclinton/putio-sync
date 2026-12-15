@@ -2133,3 +2133,90 @@ async fn bare_magnet_is_named_by_hash_until_putio_knows_the_name() {
         "Show.S01E01"
     );
 }
+
+// Feature 074: a stalled arr grab is handed back
+
+fn sonarr_server(url: String) -> ArrServer {
+    ArrServer {
+        kind: ArrKind::Sonarr,
+        url,
+        api_key: Some("key".to_string()),
+        name: None,
+        category: Some("sonarr".to_string()),
+    }
+}
+
+#[tokio::test]
+async fn stalled_owner_is_the_item_category() {
+    use putio_sync_core::stall::StalledOwner;
+    let mut h = Harness::new().await;
+    let service = h.service(vec![]);
+    h.added(&service).await;
+    let owner = service.owner(&TRANSFER.into()).await.unwrap();
+    assert_eq!(owner.category, "sonarr");
+    assert!(service.owner(&(TRANSFER + 1).into()).await.is_none());
+}
+
+#[tokio::test]
+async fn give_up_fails_the_item_and_cancels_the_transfer() {
+    use putio_sync_core::stall::StalledOwner;
+    let mut h = Harness::new().await;
+    let service = h.service(vec![]);
+    h.added(&service).await;
+    let cancel = h
+        .putio
+        .mock("POST", "/transfers/cancel")
+        .match_body(Matcher::Regex(TRANSFER.to_string()))
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(r#"{"status":"OK"}"#)
+        .expect(1)
+        .create_async()
+        .await;
+    service
+        .give_up(&TRANSFER.into(), "stalled (no peers) for 7 d")
+        .await
+        .unwrap();
+    let (state, error, blocklist) = state(&h.db).await;
+    assert_eq!(state, ArrState::Failed);
+    assert_eq!(error.as_deref(), Some("stalled (no peers) for 7 d"));
+    // No application to blocklist with
+    assert_eq!(blocklist, BlocklistState::None);
+    cancel.assert_async().await;
+    // A failed item no longer owns the transfer
+    assert!(service.owner(&TRANSFER.into()).await.is_none());
+}
+
+#[tokio::test]
+async fn give_up_queues_the_blocklist_even_when_the_app_is_unreachable() {
+    use putio_sync_core::stall::StalledOwner;
+    let mut h = Harness::new().await;
+    // Nothing listens here; the blocklist call is left to the blocklist pass
+    let service = h.service(vec![sonarr_server("http://127.0.0.1:9".to_string())]);
+    h.added(&service).await;
+    h.json("POST", "/transfers/cancel", r#"{"status":"OK"}"#.into())
+        .await;
+    service.give_up(&TRANSFER.into(), "stalled").await.unwrap();
+    assert_eq!(state(&h.db).await.2, BlocklistState::Pending);
+}
+
+#[tokio::test]
+async fn give_up_fails_the_item_even_when_the_cancel_fails() {
+    use putio_sync_core::stall::StalledOwner;
+    let mut h = Harness::new().await;
+    let service = h.service(vec![]);
+    h.added(&service).await;
+    h.putio
+        .mock("POST", "/transfers/cancel")
+        .with_status(400)
+        .with_header("content-type", "application/json")
+        .with_body(r#"{"error_type":"BadRequest","error_message":"nope","status":"ERROR"}"#)
+        .create_async()
+        .await;
+    let err = service
+        .give_up(&TRANSFER.into(), "stalled")
+        .await
+        .unwrap_err();
+    assert!(err.contains("cancel"), "{err}");
+    assert_eq!(state(&h.db).await.0, ArrState::Failed);
+}

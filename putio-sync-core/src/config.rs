@@ -557,6 +557,10 @@ pub struct ArrCategory {
     /// Unset is the default provider.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
+    /// What happens to this category's stalled transfers past `[transfers]
+    /// give_up_after_days`: `hand_back` (fail the item so the release is blocklisted) or
+    /// `notify` (feature 074)
+    pub stalled: ArrStalled,
 }
 
 impl Default for ArrConfig {
@@ -773,6 +777,15 @@ pub struct TransfersConfig {
     pub stall_check_interval_secs: u64,
     /// Hours a finished transfer stays in the Active page's Recently finished list (1–720)
     pub finished_retention_hours: u64,
+    /// Days a transfer may stay stalled, counted from when its bytes last moved, before
+    /// the stalled-transfer policy acts (feature 074). 0 turns the policy off: stalls are
+    /// only reported. Otherwise 1–365.
+    pub give_up_after_days: u32,
+    /// What happens to a stalled transfer no Radarr or Sonarr item owns, after
+    /// `give_up_after_days`: `notify`, `readd` or `cancel`
+    pub stalled_action: StalledAction,
+    /// Re-adds of one torrent before the policy only notifies (0–5)
+    pub max_readds: u32,
 }
 
 impl Default for TransfersConfig {
@@ -781,8 +794,36 @@ impl Default for TransfersConfig {
             stall_threshold_hours: 6,
             stall_check_interval_secs: 600,
             finished_retention_hours: 24,
+            give_up_after_days: 7,
+            stalled_action: StalledAction::default(),
+            max_readds: 1,
         }
     }
+}
+
+/// `[transfers] stalled_action` (feature 074)
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum StalledAction {
+    /// Send a notification and leave the transfer
+    #[default]
+    Notify,
+    /// Cancel the transfer and add it again from its magnet
+    Readd,
+    /// Cancel the transfer
+    Cancel,
+}
+
+/// `[arr.categories.<name>] stalled`: what happens to a stalled transfer Radarr or Sonarr
+/// sent in that category (feature 074)
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ArrStalled {
+    /// Fail the arr item so the release is blocklisted and another one searched for
+    #[default]
+    HandBack,
+    /// Send a notification and leave the transfer
+    Notify,
 }
 
 /// `[pipeline]`: how the steps after a download run (feature 038)
@@ -857,16 +898,34 @@ impl PipelineConfig {
     }
 }
 
+/// Largest `[transfers] give_up_after_days` (a year)
+pub const MAX_GIVE_UP_AFTER_DAYS: u32 = 365;
+
+/// Largest `[transfers] max_readds`
+pub const MAX_READDS: u32 = 5;
+
 /// Largest `[transfers] finished_retention_hours` (30 days)
 pub const MAX_FINISHED_RETENTION_HOURS: u64 = 720;
 
 impl TransfersConfig {
-    /// Check `finished_retention_hours`
+    /// Check `finished_retention_hours`, `give_up_after_days` and `max_readds`
     pub fn validate(&self) -> CoreResult<()> {
         if !(1..=MAX_FINISHED_RETENTION_HOURS).contains(&self.finished_retention_hours) {
             return Err(CoreError::ConfigError(format!(
                 "transfers finished_retention_hours must be from 1 to {}, got {}",
                 MAX_FINISHED_RETENTION_HOURS, self.finished_retention_hours
+            )));
+        }
+        if self.give_up_after_days > MAX_GIVE_UP_AFTER_DAYS {
+            return Err(CoreError::ConfigError(format!(
+                "transfers give_up_after_days must be 0 (off) or from 1 to {}, got {}",
+                MAX_GIVE_UP_AFTER_DAYS, self.give_up_after_days
+            )));
+        }
+        if self.max_readds > MAX_READDS {
+            return Err(CoreError::ConfigError(format!(
+                "transfers max_readds must be from 0 to {}, got {}",
+                MAX_READDS, self.max_readds
             )));
         }
         Ok(())
@@ -3561,6 +3620,88 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn stalled_policy_defaults() {
+        let config: super::Config = toml::from_str("").unwrap();
+        assert_eq!(config.transfers.give_up_after_days, 7);
+        assert_eq!(
+            config.transfers.stalled_action,
+            super::StalledAction::Notify
+        );
+        assert_eq!(config.transfers.max_readds, 1);
+        assert!(config.transfers.validate().is_ok());
+
+        let config: super::Config = toml::from_str(
+            "[transfers]\ngive_up_after_days = 0\nstalled_action = \"readd\"\nmax_readds = 5\n\n\
+             [arr.categories.tv]\nstalled = \"notify\"\n\n[arr.categories.movies]\n",
+        )
+        .unwrap();
+        assert_eq!(config.transfers.give_up_after_days, 0);
+        assert_eq!(config.transfers.stalled_action, super::StalledAction::Readd);
+        assert_eq!(config.transfers.max_readds, 5);
+        assert_eq!(
+            config.arr.categories["tv"].stalled,
+            super::ArrStalled::Notify
+        );
+        assert_eq!(
+            config.arr.categories["movies"].stalled,
+            super::ArrStalled::HandBack
+        );
+        let cancel: super::Config =
+            toml::from_str("[transfers]\nstalled_action = \"cancel\"\n").unwrap();
+        assert_eq!(
+            cancel.transfers.stalled_action,
+            super::StalledAction::Cancel
+        );
+        let hand_back: super::Config =
+            toml::from_str("[arr.categories.tv]\nstalled = \"hand_back\"\n").unwrap();
+        assert_eq!(
+            hand_back.arr.categories["tv"].stalled,
+            super::ArrStalled::HandBack
+        );
+    }
+
+    #[test]
+    fn stalled_policy_ranges_and_names() {
+        for (days, ok) in [(0, true), (1, true), (365, true), (366, false)] {
+            let transfers = super::TransfersConfig {
+                give_up_after_days: days,
+                ..Default::default()
+            };
+            match transfers.validate() {
+                Ok(()) => assert!(ok, "{days} should be refused"),
+                Err(e) => {
+                    assert!(!ok, "{days} should be accepted");
+                    assert!(
+                        e.to_string()
+                            .contains("give_up_after_days must be 0 (off) or from 1 to 365"),
+                        "{e}"
+                    );
+                }
+            }
+        }
+        for (readds, ok) in [(0, true), (5, true), (6, false)] {
+            let transfers = super::TransfersConfig {
+                max_readds: readds,
+                ..Default::default()
+            };
+            match transfers.validate() {
+                Ok(()) => assert!(ok, "{readds} should be refused"),
+                Err(e) => {
+                    assert!(!ok, "{readds} should be accepted");
+                    assert!(
+                        e.to_string().contains("max_readds must be from 0 to 5"),
+                        "{e}"
+                    );
+                }
+            }
+        }
+        let bad = toml::from_str::<super::Config>("[transfers]\nstalled_action = \"delete\"\n");
+        assert!(bad.unwrap_err().to_string().contains("notify"));
+        let bad = toml::from_str::<super::Config>("[arr.categories.tv]\nstalled = \"readd\"\n");
+        assert!(bad.unwrap_err().to_string().contains("hand_back"));
     }
 
     #[test]

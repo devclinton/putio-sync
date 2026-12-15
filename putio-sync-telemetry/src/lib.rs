@@ -114,6 +114,7 @@ pub struct Telemetry {
     // Label-less vec: absent until the first successful run
     pub(crate) empty_folder_last_success: GaugeVec,
     pub(crate) transfers_stalled: IntGauge,
+    pub(crate) transfers_given_up: IntCounterVec,
     pub(crate) setup_required: IntGauge,
     // Feature 039
     pub(crate) pipeline_items: IntGaugeVec,
@@ -351,6 +352,14 @@ impl Telemetry {
                 "transfers_stalled",
                 "Put.io transfers with no progress for the stall threshold, at the last check.",
             ))
+            .unwrap(),
+            transfers_given_up: IntCounterVec::new(
+                opts(
+                    "transfers_given_up_total",
+                    "Stalled transfers the stalled-transfer policy acted on, by action.",
+                ),
+                &["action"],
+            )
             .unwrap(),
             setup_required: IntGauge::with_opts(opts(
                 "setup_required",
@@ -1062,6 +1071,7 @@ impl Telemetry {
             Box::new(self.empty_folder_delete_failures.clone()),
             Box::new(self.empty_folder_last_success.clone()),
             Box::new(self.transfers_stalled.clone()),
+            Box::new(self.transfers_given_up.clone()),
             Box::new(self.setup_required.clone()),
             Box::new(self.pipeline_items.clone()),
             Box::new(self.pipeline_actions.clone()),
@@ -1199,6 +1209,7 @@ impl Telemetry {
             }
         }
         verify::zero_init(self);
+        transfers::zero_init(self);
         for via in tailscale::VIAS {
             for result in tailscale::RESULTS {
                 self.tailscale_identity.with_label_values(&[via, result]);
