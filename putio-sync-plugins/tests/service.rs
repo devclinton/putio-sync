@@ -112,6 +112,22 @@ async fn events_reach_the_plugin_and_the_store_survives_a_reload() {
     wait_for("four ids", || stored_ids(data.path()).len() == 4).await;
     assert_eq!(stored_ids(data.path()), sent);
 
+    // The plugin writes its store during the call; the worker records the run only after
+    // the call returns, so the fourth run can lag the fourth stored id.
+    let finished_runs = || {
+        plugins
+            .status()
+            .iter()
+            .find(|p| p.name == "recorder")
+            .map_or(0, |p| {
+                p.runs
+                    .iter()
+                    .filter(|r| r.event_type == "download.finished")
+                    .count()
+            })
+    };
+    wait_for("four recorded runs", || finished_runs() >= 4).await;
+
     let status = plugins.status();
     let me = status.iter().find(|p| p.name == "recorder").unwrap();
     assert_eq!(me.state, PluginState::Enabled);
