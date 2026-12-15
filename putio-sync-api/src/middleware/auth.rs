@@ -41,9 +41,11 @@ pub const TAILSCALE_USER_NAME: &str = "Tailscale-User-Name";
 ///
 /// This middleware checks for valid authentication tokens in requests.
 ///
-/// - Refuses with 429 while the client IP is rate limited, before comparing anything
 /// - Refuses with 401 when `api.auth_token` is not configured
-/// - Otherwise validates the Authorization header ("Bearer <token>", or the raw token)
+/// - Lets in the right token ("Bearer <token>", or the raw token) or a live session
+///   cookie, even while the client IP is rate limited
+/// - Otherwise refuses with 429 while the IP is rate limited; Basic is checked against
+///   the limiter before its password hash
 ///
 /// Only a token that doesn't match counts toward the limiter. A request without one
 /// (or when no token is configured) gets its 401 without being counted.
@@ -64,12 +66,6 @@ pub async fn require_auth(
     next: Next,
 ) -> Result<Response, ApiError> {
     let ip = client_ip(&request);
-    if let Err(secs) = state.limiter.check(ip) {
-        warn!(ip = %ip, retry_after_seconds = secs, "Authentication rate limited");
-        return Err(ApiError::TooManyRequests {
-            retry_after_seconds: secs,
-        });
-    }
 
     // With no token and no other way in configured there is nothing to guess, so the
     // refusal is not counted
@@ -157,6 +153,19 @@ pub async fn require_auth(
             }
         }
         return Ok(next.run(request).await);
+    }
+
+    // The right token and a live session got in above even while the IP is limited:
+    // behind a proxy or `tailscale serve` every client shares one IP, and a stale
+    // password elsewhere must not lock the owner out. Everything else waits, except a
+    // wrong Basic password, which its reservation already checked and counted
+    if !counted {
+        if let Err(secs) = state.limiter.check(ip) {
+            warn!(ip = %ip, retry_after_seconds = secs, "Authentication rate limited");
+            return Err(ApiError::TooManyRequests {
+                retry_after_seconds: secs,
+            });
+        }
     }
 
     // Tailscale sign-in: after the token, so scripts never wait on tailscaled
