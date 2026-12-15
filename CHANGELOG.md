@@ -12,6 +12,13 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Audited the docs for stale, missing and repeated content, and proposed one
+  owning page per topic
+  ([specs/075-docs-and-assets/audit.md](specs/075-docs-and-assets/audit.md)).
+  No doc pages change until the structure is approved.
+
 ## [0.6.1] - 2026-12-14
 
 ### Fixed
