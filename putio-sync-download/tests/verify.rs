@@ -9,7 +9,7 @@ use std::time::Duration;
 use mockito::{Matcher, Mock, ServerGuard};
 use putio_sync_client::PutioApiClient;
 use putio_sync_core::events::{self, Event, Payload};
-use putio_sync_db::models::QueueStatus;
+use putio_sync_db::models::{DownloadStatus, QueueStatus};
 use putio_sync_db::Database;
 use putio_sync_download::{DownloadConfig, DownloadManager, VerifySettings};
 use tokio::sync::broadcast;
@@ -491,4 +491,44 @@ async fn redownload_flag_overwrites_a_bad_local_copy_without_reading_it() {
     assert_eq!(std::fs::read(s.path("movie.mkv")).unwrap(), good());
     let history = s.db.history().query(None, 50, 0, None).await.unwrap();
     assert_eq!(history[0].outcome.as_deref(), Some("overwritten"));
+}
+
+#[tokio::test]
+async fn a_redownload_over_a_recorded_file_updates_its_row() {
+    let mut s = setup(verify_on(2), false).await;
+    let _file = s.file_details(3408, Some(&crc(&good()))).await;
+    let (_mock, _hits) = s.bodies(3408, vec![good()]).await;
+    let path = s.path("movie.mkv");
+    std::fs::write(&path, bad()).unwrap();
+    // The bad copy's row, from before a verify run queued it again
+    let old =
+        s.db.downloads()
+            .insert_with_retry_count(
+                3408,
+                "movie.mkv",
+                SIZE as i64,
+                path.to_str().unwrap(),
+                DownloadStatus::Completed,
+                0,
+            )
+            .await
+            .unwrap();
+    s.db.queue()
+        .add_redownload(3408, "movie.mkv", SIZE as i64, "", "", None)
+        .await
+        .unwrap();
+
+    assert!(s.manager.process_queue().await.unwrap());
+
+    assert_eq!(std::fs::read(&path).unwrap(), good());
+    let row =
+        s.db.downloads()
+            .find_by_file_id(3408)
+            .await
+            .unwrap()
+            .unwrap();
+    assert_eq!(row.id, old, "the row is updated, not added");
+    assert_eq!(row.status, "completed");
+    assert_eq!(row.verify.as_deref(), Some("crc32"));
+    assert_eq!(row.crc32.as_deref(), Some(crc(&good()).as_str()));
 }
