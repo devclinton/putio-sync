@@ -6,11 +6,12 @@
 //! - API server (when enabled)
 
 use crate::error::DaemonResult;
+use crate::give_up::GiveUpSettings;
 use putio_sync_client::RemoteId;
 use putio_sync_client::{Provider, PutioApiClient};
 use putio_sync_core::cleanup::EmptyFolderCleanup;
 use putio_sync_core::config::PrecheckConfig;
-use putio_sync_core::stall::{StallChange, StallTracker};
+use putio_sync_core::stall::{StallChange, StallTracker, StalledOwner};
 use putio_sync_db::Database;
 use putio_sync_dlna::MediaServer;
 use putio_sync_doctor::Doctor;
@@ -69,6 +70,8 @@ pub struct DaemonConfig {
     /// The release check for watch files (042), from `Config::resolve_precheck`. `None`
     /// uploads them unchecked.
     pub precheck: Option<PrecheckConfig>,
+    /// What happens to a transfer stalled for `give_up_after_days` (feature 074)
+    pub give_up: GiveUpSettings,
 }
 
 /// Days the release checks and reports are kept (042 research R10)
@@ -112,6 +115,7 @@ impl Default for DaemonConfig {
             stall_check_interval: 600,
             finished_retention_hours: 24,
             precheck: None,
+            give_up: GiveUpSettings::default(),
         }
     }
 }
@@ -162,6 +166,8 @@ pub struct PutioDaemon {
     storage: Option<Arc<StorageService>>,
     /// Stalled-transfer verdicts, fed by the stall check task and read by the API
     stall_tracker: Arc<StallTracker>,
+    /// The arr service, which owns the transfers Radarr and Sonarr sent (feature 074)
+    stalled_owner: Option<Arc<dyn StalledOwner>>,
     /// Scheduled health checks (shared with the API)
     doctor: Option<Arc<Doctor>>,
     /// The processing pipeline (feature 038), fed by the pipeline loop (shared with the API)
@@ -232,6 +238,7 @@ impl DaemonHandle {
                 Duration::from_secs(config.transfers.stall_threshold_hours.saturating_mul(3600));
             daemon.stall_check_interval = config.transfers.stall_check_interval_secs;
             daemon.finished_retention_hours = config.transfers.finished_retention_hours;
+            daemon.give_up = GiveUpSettings::from_config(config);
             self.stall_tracker.set_threshold(daemon.stall_threshold);
             daemon.download_interval
         };
@@ -249,6 +256,7 @@ impl PutioDaemon {
     pub fn new(config: DaemonConfig) -> Self {
         Self {
             stall_tracker: Arc::new(StallTracker::new(config.stall_threshold)),
+            stalled_owner: None,
             sync_interval: Arc::new(watch::channel(config.download_interval).0),
             config: Arc::new(RwLock::new(config)),
             client: None,
@@ -331,6 +339,14 @@ impl PutioDaemon {
     /// Call `notify_one` on this to stop [`Self::start`] the way Ctrl+C does
     pub fn stop_handle(&self) -> Arc<tokio::sync::Notify> {
         self.stop.clone()
+    }
+
+    /// Hand stalled transfers that `owner` owns (Radarr and Sonarr grabs) back to it
+    /// (feature 074). Without one, every transfer follows `[transfers] stalled_action`.
+    /// Call it before [`Self::start`].
+    pub fn with_stalled_owner(mut self, owner: Arc<dyn StalledOwner>) -> Self {
+        self.stalled_owner = Some(owner);
+        self
     }
 
     /// Stop `media_server` when the daemon shuts down, so it announces that it is leaving.
@@ -584,8 +600,18 @@ impl PutioDaemon {
             let config = self.config.clone();
             let wake = self.reconfigured.subscribe();
             let database = self.database.clone();
+            let owner = self.stalled_owner.clone();
             tokio::spawn(async move {
-                Self::run_stall_loop(client, stall_dm, tracker, database, config, wake).await;
+                Self::run_stall_loop(StallLoop {
+                    client,
+                    download_manager: stall_dm,
+                    tracker,
+                    database,
+                    owner,
+                    config,
+                    wake,
+                })
+                .await;
             })
         });
 
@@ -750,15 +776,18 @@ impl PutioDaemon {
 
     /// Check the Put.io transfer list for stalls every `interval_secs`. With a local
     /// download manager the list comes from its shared snapshot (at most
-    /// [`PIPELINE_MAX_AGE`] old), so this adds no Put.io call of its own.
-    async fn run_stall_loop(
-        client: Arc<dyn Provider>,
-        download_manager: Option<Arc<DownloadManager>>,
-        tracker: Arc<StallTracker>,
-        database: Option<Arc<Database>>,
-        config: Arc<RwLock<DaemonConfig>>,
-        mut wake: watch::Receiver<u64>,
-    ) {
+    /// [`PIPELINE_MAX_AGE`] old), so this adds no Put.io call of its own. After each
+    /// check on a fresh list, the stalled-transfer policy runs (feature 074).
+    async fn run_stall_loop(parts: StallLoop) {
+        let StallLoop {
+            client,
+            download_manager,
+            tracker,
+            database,
+            owner,
+            config,
+            mut wake,
+        } = parts;
         let interval_secs = config.read().await.stall_check_interval;
         info!(interval_secs, "Stall check task started");
         let mut first = true;
@@ -767,34 +796,39 @@ impl PutioDaemon {
             if !std::mem::take(&mut first) {
                 wait_for(&config, &mut wake, |c| c.stall_check_interval, |_| false).await;
             }
-            let result = match &download_manager {
+            let transfers = match &download_manager {
                 Some(dm) => match dm.transfers_snapshot(PIPELINE_MAX_AGE).await {
                     Ok(snapshot) if snapshot.stale => {
                         // Put.io failed: the old list would only repeat old verdicts
                         debug!("Stall check skipped: Put.io is unreachable");
                         continue;
                     }
-                    Ok(snapshot) => Ok(observe_stalls(
-                        &snapshot.transfers,
-                        &tracker,
-                        SystemTime::now(),
-                    )),
+                    Ok(snapshot) => snapshot.transfers.to_vec(),
                     Err(e) => {
                         warn!(error = %e, "Stall check failed; keeping previous verdicts");
                         continue;
                     }
                 },
-                None => check_stalls(&*client, &tracker, SystemTime::now()).await,
-            };
-            match result {
-                // Only a fresh list reaches here: a stale one or an error writes nothing
-                Ok(_) => {
-                    if let Some(db) = &database {
-                        save_stalls(db, &tracker).await;
+                None => match client.list_transfers().await {
+                    Ok(transfers) => transfers,
+                    Err(e) => {
+                        warn!(error = %e, "Stall check failed; keeping previous verdicts");
+                        continue;
                     }
-                }
-                Err(e) => warn!(error = %e, "Stall check failed; keeping previous verdicts"),
-            }
+                },
+            };
+            // Only a fresh list reaches here: a stale one or an error writes nothing
+            let settings = config.read().await.give_up.clone();
+            check_and_give_up(
+                &*client,
+                &transfers,
+                &tracker,
+                database.as_deref(),
+                owner.as_deref(),
+                &settings,
+                SystemTime::now(),
+            )
+            .await;
         }
     }
 
@@ -1242,6 +1276,39 @@ pub async fn save_stalls(db: &Database, tracker: &StallTracker) {
         };
         if let Err(e) = result {
             warn!(transfer_id = id.log(), error = %e, "Could not save stall record");
+        }
+    }
+}
+
+/// What the stall check task runs on
+struct StallLoop {
+    client: Arc<dyn Provider>,
+    download_manager: Option<Arc<DownloadManager>>,
+    tracker: Arc<StallTracker>,
+    database: Option<Arc<Database>>,
+    owner: Option<Arc<dyn StalledOwner>>,
+    config: Arc<RwLock<DaemonConfig>>,
+    wake: watch::Receiver<u64>,
+}
+
+/// One stall check on a fresh transfer list: update `tracker`, save it, run the
+/// stalled-transfer policy (feature 074), and save what the policy recorded.
+pub async fn check_and_give_up(
+    provider: &dyn Provider,
+    transfers: &[putio_sync_client::Transfer],
+    tracker: &StallTracker,
+    database: Option<&Database>,
+    owner: Option<&dyn StalledOwner>,
+    settings: &GiveUpSettings,
+    now: SystemTime,
+) {
+    observe_stalls(transfers, tracker, now);
+    if let Some(db) = database {
+        save_stalls(db, tracker).await;
+    }
+    if crate::give_up::apply_policy(provider, tracker, owner, settings, transfers, now).await > 0 {
+        if let Some(db) = database {
+            save_stalls(db, tracker).await;
         }
     }
 }

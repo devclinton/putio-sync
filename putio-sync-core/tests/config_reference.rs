@@ -825,6 +825,10 @@ fn defaults() -> toml::Table {
         value(&|| toml::Value::try_from(putio_sync_core::profile::ProfileConfig::default())),
     );
     at(
+        "arr.categories.<name>",
+        value(&|| toml::Value::try_from(c::ArrCategory::default())),
+    );
+    at(
         "providers.<name>",
         value(&|| toml::Value::try_from(putio_sync_core::provider::ProviderSection::default())),
     );

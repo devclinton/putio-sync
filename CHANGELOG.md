@@ -12,6 +12,21 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ## [Unreleased]
 
+### Added
+
+- Stalled transfers are resolved instead of sitting forever (074). After
+  `[transfers] give_up_after_days` (default 7; 0 turns it off) without new bytes, a
+  transfer Radarr or Sonarr sent is handed back: its item is failed, so the app
+  blocklists that release and searches for another, and the transfer is cancelled. Set
+  `[arr.categories.<name>] stalled = "notify"` to only be told for a category. Other
+  transfers follow `[transfers] stalled_action`: `notify` (the default), `readd` (cancel
+  and add again from the magnet, at most `max_readds` times) or `cancel`. Re-add on
+  Real-Debrid is experimental, tested against stand-in servers only. Local files are
+  never touched.
+- A `transfer.given_up` event for hooks, plugins and notifications, and the
+  `putio_sync_transfers_given_up_total{action}` metric, once per stalled transfer acted
+  on.
+
 ### Fixed
 
 - A stalled transfer's age now survives a restart (074). The daemon keeps each watched

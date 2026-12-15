@@ -71,6 +71,25 @@ impl ClientError {
         matches!(self, ClientError::NotAvailable { .. })
     }
 
+    /// Asking again later may work: the request never got an answer (connection, timeout),
+    /// or the provider said it is busy (429, 5xx). [`ClientError::Refused`], a missing
+    /// feature, a 4xx answer and a bad token are not: they stay as they are until
+    /// something changes.
+    pub fn is_transient(&self) -> bool {
+        match self {
+            ClientError::HttpError(e) => {
+                e.is_timeout() || e.is_connect() || e.is_request() || e.is_body()
+            }
+            ClientError::ApiError(msg) => {
+                msg.starts_with("Rate limit exceeded")
+                    || msg
+                        .strip_prefix("API error (")
+                        .is_some_and(|rest| rest.starts_with('5') || rest.starts_with("429"))
+            }
+            _ => false,
+        }
+    }
+
     /// Create an AuthError with a helpful suggestion
     pub fn auth_error_with_suggestion(msg: &str) -> Self {
         ClientError::AuthError(format!(
@@ -122,6 +141,39 @@ mod tests {
         assert!(ClientError::ApiError(UNAUTHORIZED_MESSAGE.to_string()).is_unauthorized());
         assert!(!ClientError::ApiError(NOT_FOUND_MESSAGE.to_string()).is_unauthorized());
         assert!(!ClientError::AuthError(UNAUTHORIZED_MESSAGE.to_string()).is_unauthorized());
+    }
+
+    #[tokio::test]
+    async fn is_transient_covers_network_and_busy_but_not_a_refusal() {
+        // Nothing listens on port 1: a connect error
+        let connect = reqwest::Client::new()
+            .get("http://127.0.0.1:1/")
+            .send()
+            .await
+            .expect_err("nothing listens");
+        assert!(ClientError::HttpError(connect).is_transient());
+        for busy in [
+            "Rate limit exceeded. Please try again later.",
+            "API error (503 Service Unavailable): busy",
+            "API error (500 Internal Server Error): x",
+            "API error (429 Too Many Requests): slow down",
+        ] {
+            assert!(ClientError::ApiError(busy.into()).is_transient(), "{busy}");
+        }
+        for definite in [
+            ClientError::ApiError(NOT_FOUND_MESSAGE.into()),
+            ClientError::ApiError(UNAUTHORIZED_MESSAGE.into()),
+            ClientError::ApiError("API error (400 Bad Request): no".into()),
+            ClientError::Refused("no magnet".into()),
+            ClientError::AuthError("x".into()),
+            ClientError::InternalError("x".into()),
+            ClientError::NotAvailable {
+                provider: "p",
+                feature: "f",
+            },
+        ] {
+            assert!(!definite.is_transient(), "{definite}");
+        }
     }
 
     #[test]

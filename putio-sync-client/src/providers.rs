@@ -260,6 +260,13 @@ impl Provider for Providers {
         }
     }
 
+    fn readd(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<crate::Readded>> {
+        match owner(self, &id) {
+            Ok(member) => member.readd(id),
+            Err(e) => Box::pin(async move { Err(e) }),
+        }
+    }
+
     /// Every member that can search, joined. A member whose search fails is left out
     /// with a warning; the search fails only when none answers.
     fn search<'a>(
@@ -402,6 +409,48 @@ mod tests {
             .unwrap();
         gone.assert_async().await;
         assert_eq!(other.deleted(), [fake_id("a")]);
+    }
+
+    #[tokio::test]
+    async fn readd_goes_to_the_provider_that_holds_the_transfer() {
+        let mut server = Server::new_async().await;
+        let info = server
+            .mock("GET", "/transfers/7")
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"status":"OK","transfer":{"id":7,"name":"f","source":"magnet:?xt=urn:btih:abc","save_parent_id":0,"status":"DOWNLOADING","created_at":"2026-01-01T00:00:00Z"}}"#)
+            .expect(1)
+            .create_async()
+            .await;
+        let cancel = server
+            .mock("POST", "/transfers/cancel")
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"status":"OK"}"#)
+            .expect(1)
+            .create_async()
+            .await;
+        let add = server
+            .mock("POST", "/transfers/add")
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"status":"OK","transfer":{"id":9,"name":"f","status":"DOWNLOADING","created_at":"2026-01-01T00:00:00Z","save_parent_id":0}}"#)
+            .expect(1)
+            .create_async()
+            .await;
+        let set = Providers::new(putio(&server).await, vec![fake()]).unwrap();
+
+        let done = set.readd(7.into()).await.unwrap();
+        assert_eq!(done.old_id, RemoteId::from(7));
+        assert_eq!(done.transfer.id, RemoteId::from(9));
+        info.assert_async().await;
+        cancel.assert_async().await;
+        add.assert_async().await;
+
+        // The fake lacks it, so its default answers; an id of no member is refused
+        let error = set.readd(fake_id("a")).await.unwrap_err();
+        assert!(error.is_not_available(), "{error}");
+        assert!(error.to_string().contains("fake"), "{error}");
+        let stray = RemoteId::text("rd", "X").unwrap();
+        let error = set.readd(stray).await.unwrap_err().to_string();
+        assert!(error.contains("not in use"), "{error}");
     }
 
     #[tokio::test]

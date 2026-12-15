@@ -8,11 +8,12 @@ use crate::events::EventType;
 pub use crate::hooks::MASK;
 
 /// Events sent when `events` is not set: the same as the bundled notifiers
-pub const DEFAULT_EVENTS: [&str; 7] = [
+pub const DEFAULT_EVENTS: [&str; 8] = [
     "download.finished",
     "download.failed",
     "transfer.failed",
     "transfer.stuck",
+    "transfer.given_up",
     "sync.completed",
     "storage.low",
     "doctor.problem",

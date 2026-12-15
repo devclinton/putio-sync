@@ -42,6 +42,8 @@ pub enum EventType {
     TransferFailed,
     /// A Put.io transfer stopped moving for the stall threshold (feature 030)
     TransferStuck,
+    /// The stalled-transfer policy acted on a transfer (feature 074)
+    TransferGivenUp,
     /// A sync run ended
     SyncCompleted,
     /// Put.io storage fell below the warning level
@@ -110,13 +112,14 @@ pub enum EventType {
 
 impl EventType {
     /// Every type, in documentation order.
-    pub const ALL: [EventType; 38] = [
+    pub const ALL: [EventType; 39] = [
         EventType::DownloadFinished,
         EventType::DownloadFailed,
         EventType::TransferAdded,
         EventType::TransferFinished,
         EventType::TransferFailed,
         EventType::TransferStuck,
+        EventType::TransferGivenUp,
         EventType::SyncCompleted,
         EventType::StorageLow,
         EventType::VerifyPassed,
@@ -160,6 +163,7 @@ impl EventType {
             EventType::TransferFinished => "transfer.finished",
             EventType::TransferFailed => "transfer.failed",
             EventType::TransferStuck => "transfer.stuck",
+            EventType::TransferGivenUp => "transfer.given_up",
             EventType::SyncCompleted => "sync.completed",
             EventType::StorageLow => "storage.low",
             EventType::VerifyPassed => "verify.passed",
@@ -338,6 +342,9 @@ pub enum Payload {
     /// `transfer.stuck`
     #[serde(rename = "transfer.stuck")]
     TransferStuck(TransferStuck),
+    /// `transfer.given_up`
+    #[serde(rename = "transfer.given_up")]
+    TransferGivenUp(TransferGivenUp),
     /// `sync.completed`
     #[serde(rename = "sync.completed")]
     SyncCompleted(SyncCompleted),
@@ -446,6 +453,7 @@ impl Payload {
             Payload::TransferFinished(_) => EventType::TransferFinished,
             Payload::TransferFailed(_) => EventType::TransferFailed,
             Payload::TransferStuck(_) => EventType::TransferStuck,
+            Payload::TransferGivenUp(_) => EventType::TransferGivenUp,
             Payload::SyncCompleted(_) => EventType::SyncCompleted,
             Payload::StorageLow(_) => EventType::StorageLow,
             Payload::VerifyPassed(_) => EventType::VerifyPassed,
@@ -592,6 +600,34 @@ pub struct TransferStuck {
     pub size_bytes: Option<i64>,
     /// Put.io's percent done
     pub percent_done: i64,
+}
+
+/// `transfer.given_up`: sent once when the stalled-transfer policy acts on a transfer
+/// (feature 074)
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TransferGivenUp {
+    /// Provider transfer id
+    pub transfer_id: RemoteId,
+    /// The provider that holds the transfer: `putio`, `realdebrid`, ...
+    pub provider: String,
+    /// Transfer name
+    pub name: String,
+    /// Why it counts as stalled: `availability N%`, `no peers` or `no progress`
+    pub reason: String,
+    /// When it last made progress
+    #[serde(serialize_with = "millis")]
+    pub stalled_since: DateTime<Utc>,
+    /// Seconds since then
+    pub stalled_for_secs: u64,
+    /// `arr_failed`, `readded`, `cancelled` or `notified`; the action attempted when
+    /// `error` is set
+    pub action: String,
+    /// The new transfer's id, after a re-add
+    pub new_transfer_id: Option<RemoteId>,
+    /// The arr category whose item was failed
+    pub arr_category: Option<String>,
+    /// What went wrong, when the action failed part-way
+    pub error: Option<String>,
 }
 
 /// `sync.completed`
@@ -1096,6 +1132,18 @@ pub fn samples() -> Vec<Payload> {
             stalled_since: Utc::now(),
             size_bytes: Some(1_400_000_000),
             percent_done: 37,
+        }),
+        Payload::TransferGivenUp(TransferGivenUp {
+            transfer_id: 992.into(),
+            provider: "putio".to_string(),
+            name: "Some.Show.S01E02.1080p".to_string(),
+            reason: "no peers".to_string(),
+            stalled_since: Utc::now(),
+            stalled_for_secs: 604_800,
+            action: "readded".to_string(),
+            new_transfer_id: Some(993.into()),
+            arr_category: None,
+            error: None,
         }),
         Payload::SyncCompleted(SyncCompleted {
             trigger: "schedule".to_string(),

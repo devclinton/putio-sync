@@ -63,6 +63,7 @@ const BASIC_FAMILIES: &[&str] = &[
     "putio_sync_verify_read_bytes_total",
     "putio_sync_verify_run_active",
     "putio_sync_transfers_stalled",
+    "putio_sync_transfers_given_up_total",
     "putio_sync_setup_required",
     "putio_sync_pipeline_items",
     "putio_sync_pipeline_actions_total",
@@ -363,7 +364,11 @@ fn closed_set(label: &str) -> Vec<&'static str> {
             v.extend(strs(PipelineState::ALL, PipelineState::as_str));
             v
         }
-        "action" => strs(PipelineAction::ALL, PipelineAction::as_str),
+        "action" => {
+            let mut v = strs(PipelineAction::ALL, PipelineAction::as_str);
+            v.extend(putio_sync_telemetry::transfers::GIVEN_UP_ACTIONS);
+            v
+        }
         "trigger" => {
             let mut v = strs(CleanupTrigger::ALL, CleanupTrigger::as_str);
             v.extend(putio_sync_telemetry::verify::TRIGGERS);

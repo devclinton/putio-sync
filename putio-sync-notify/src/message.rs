@@ -62,6 +62,7 @@ pub fn message(event: &Event) -> Option<Message> {
             "Transfer stuck",
             format!("{}: {} at {}%", t.name, t.reason, t.percent_done),
         ),
+        Payload::TransferGivenUp(g) => ("Stalled transfer given up", given_up_text(g)),
         Payload::SyncCompleted(s) if s.result == "failure" => (
             "Sync failed",
             s.error
@@ -96,6 +97,25 @@ pub fn message(event: &Event) -> Option<Message> {
     })
 }
 
+/// `Some.Show: added again, stalled 7 d (no peers)`, with the error when the action failed
+fn given_up_text(g: &putio_sync_core::events::TransferGivenUp) -> String {
+    let done = match g.action.as_str() {
+        "arr_failed" => "handed back to the app",
+        "readded" => "added again",
+        "cancelled" => "cancelled",
+        "notified" => "still stalled",
+        other => other,
+    };
+    let text = format!(
+        "{}: {}, stalled {} d ({})",
+        g.name,
+        done,
+        g.stalled_for_secs / 86_400,
+        g.reason
+    );
+    with_error(&text, g.error.as_deref())
+}
+
 /// The name a summary lists for `event`
 fn name_of(event: &Event) -> Option<String> {
     let name = match &event.payload {
@@ -105,6 +125,7 @@ fn name_of(event: &Event) -> Option<String> {
             &t.name
         }
         Payload::TransferStuck(t) => &t.name,
+        Payload::TransferGivenUp(g) => &g.name,
         Payload::DoctorProblem(d) => &d.title,
         Payload::VerifyFailed(v) => &v.name,
         Payload::PipelineStepFailed(p) => &p.name,
@@ -122,6 +143,7 @@ fn summary_noun(t: EventType) -> &'static str {
         EventType::TransferFinished => "transfers finished",
         EventType::TransferFailed => "transfers failed",
         EventType::TransferStuck => "transfers stuck",
+        EventType::TransferGivenUp => "stalled transfers given up",
         EventType::SyncCompleted => "sync runs failed",
         EventType::StorageLow => "low storage warnings",
         EventType::DoctorProblem => "doctor problems",
@@ -260,6 +282,13 @@ mod tests {
             Some((
                 "Transfer stuck".into(),
                 "Some.Show.S01E02.1080p: no peers at 37%".into()
+            ))
+        );
+        assert_eq!(
+            text(EventType::TransferGivenUp),
+            Some((
+                "Stalled transfer given up".into(),
+                "Some.Show.S01E02.1080p: added again, stalled 7 d (no peers)".into()
             ))
         );
         assert_eq!(

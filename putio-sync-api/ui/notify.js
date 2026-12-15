@@ -12,6 +12,7 @@ export const EVENTS = [
   ["transfer.finished", "Transfer finished"],
   ["transfer.failed", "Transfer failed"],
   ["transfer.stuck", "Transfer stuck"],
+  ["transfer.given_up", "Stalled transfer given up"],
   ["sync.completed", "Sync failed"],
   ["storage.low", "Put.io storage low"],
   ["verify.failed", "Verification failed"],

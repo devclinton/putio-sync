@@ -106,12 +106,12 @@ pub use probe::AccountProbe;
 pub use provider::{
     choose, default_of, each, link_to_keep, member, named, owner, putio_for, putio_for_id, require,
     require_for, require_putio, target, Capabilities, Feature, InvalidRemoteId, NewTransfer,
-    Provider, Quota, RemoteId, TransferSource, Usage,
+    Provider, Quota, Readded, RemoteId, TransferSource, Usage,
 };
 pub use providers::Providers;
 pub use registry::{
     connect, provider_info, provider_names, Credentials, ProviderInfo, DEFAULT_PROVIDER, PROVIDERS,
 };
 pub use subtitles::{PutioSubtitle, SubtitleList};
-pub use transfers::{ReaddError, Readded};
+pub use transfers::{PutioReadded, ReaddError};
 pub use walk::{FileWalk, WalkError, WalkedFile};

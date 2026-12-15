@@ -17,6 +17,7 @@
         "transfer.finished",
         "transfer.failed",
         "transfer.stuck",
+        "transfer.given_up",
         "sync.completed",
         "storage.low",
         "verify.passed",
@@ -70,6 +71,7 @@
     { "properties": { "type": { "const": "transfer.finished" }, "data": { "$ref": "#/$defs/transfer" } } },
     { "properties": { "type": { "const": "transfer.failed" }, "data": { "$ref": "#/$defs/transfer" } } },
     { "properties": { "type": { "const": "transfer.stuck" }, "data": { "$ref": "#/$defs/transfer_stuck" } } },
+    { "properties": { "type": { "const": "transfer.given_up" }, "data": { "$ref": "#/$defs/transfer_given_up" } } },
     { "properties": { "type": { "const": "sync.completed" }, "data": { "$ref": "#/$defs/sync_completed" } } },
     { "properties": { "type": { "const": "storage.low" }, "data": { "$ref": "#/$defs/storage_low" } } },
     { "properties": { "type": { "const": "verify.passed" }, "data": { "$ref": "#/$defs/verify_passed" } } },
@@ -220,6 +222,22 @@
         "stalled_since": { "type": "string", "format": "date-time" },
         "size_bytes": { "type": ["integer", "null"] },
         "percent_done": { "type": "integer" }
+      }
+    },
+    "transfer_given_up": {
+      "type": "object",
+      "required": ["transfer_id", "provider", "name", "reason", "stalled_since", "stalled_for_secs", "action", "new_transfer_id", "arr_category", "error"],
+      "properties": {
+        "transfer_id": { "type": ["integer", "string"] },
+        "provider": { "type": "string" },
+        "name": { "type": "string" },
+        "reason": { "type": "string", "description": "availability N%, no peers or no progress." },
+        "stalled_since": { "type": "string", "format": "date-time" },
+        "stalled_for_secs": { "type": "integer" },
+        "action": { "enum": ["arr_failed", "readded", "cancelled", "notified"] },
+        "new_transfer_id": { "type": ["integer", "string", "null"] },
+        "arr_category": { "type": ["string", "null"] },
+        "error": { "type": ["string", "null"] }
       }
     },
     "doctor_problem": {

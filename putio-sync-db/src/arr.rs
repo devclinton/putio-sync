@@ -245,6 +245,21 @@ impl<'a> ArrRepository<'a> {
         Ok(row.as_ref().map(item_from_row))
     }
 
+    /// The item whose provider transfer is `transfer_id` (feature 074)
+    pub async fn get_by_transfer_id(
+        &self,
+        transfer_id: impl Into<RemoteId>,
+    ) -> DbResult<Option<ArrItem>> {
+        let transfer_id: RemoteId = transfer_id.into();
+        let sql = format!("SELECT {COLUMNS} FROM arr_items WHERE transfer_id = ? LIMIT 1");
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(&transfer_id)
+            .fetch_optional(self.pool)
+            .await
+            .map_err(tracked(DbOp::Other, "Failed to get arr item by transfer"))?;
+        Ok(row.as_ref().map(item_from_row))
+    }
+
     /// Which of `file_ids` belong to an item, for the UI's "fail and blocklist" (042 US6)
     pub async fn arr_file_ids(&self, file_ids: &[RemoteId]) -> DbResult<Vec<RemoteId>> {
         if file_ids.is_empty() {

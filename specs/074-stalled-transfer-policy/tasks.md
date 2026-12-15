@@ -124,7 +124,7 @@ there is no repeated stall line after one.
 
 ## Phase 4: Foundational for PR 2 (blocks US1, US3 and US5)
 
-- [ ] T011 [P] Write the failing tests in `putio-sync-core/tests/config_reload.rs` and the
+- [X] T011 [P] Write the failing tests in `putio-sync-core/tests/config_reload.rs` and the
   config tests module in `putio-sync-core/src/config.rs`:
   - `transfers.give_up_after_days` defaults to 7 and accepts "0 (off) or 1–365".
   - `transfers.stalled_action` defaults to `notify` and accepts `notify`, `readd` or
@@ -134,13 +134,13 @@ there is no repeated stall line after one.
     `notify`.
   - An out-of-range value is refused with a plain message.
   - A change reaches the daemon without a restart.
-- [ ] T012 Add the fields to `TransfersConfig` and `ArrCategory` in
+- [X] T012 Add the fields to `TransfersConfig` and `ArrCategory` in
   `putio-sync-core/src/config.rs`, with the `StalledAction` and `ArrStalled` enums
   (serde lowercase/snake_case) and validation, and make T011 pass. Document all four keys
   with their defaults in `config.example.toml`, and check that
   `putio-sync-core/tests/config_reference.rs` and `docs_toml.rs` still pass. Regenerate the
   config reference if a test says to.
-- [ ] T013 [P] Write the failing unit tests for `decide` in `putio-sync-core/src/stall.rs`.
+- [X] T013 [P] Write the failing unit tests for `decide` in `putio-sync-core/src/stall.rs`.
   Cover every row:
   - Not stalled.
   - Policy off (`give_up_after_days = 0`).
@@ -155,12 +155,12 @@ there is no repeated stall line after one.
   - Re-add without a hash falls back with `fallback = no_magnet`.
   - `readds >= max_readds` falls back with `fallback = max_readds`.
   - Cancel on a provider without cancel falls back to `Notify`.
-- [ ] T014 Implement `StallPolicy`, `Action`, `Decision`, `Fallback`, `Owner`, the
+- [X] T014 Implement `StallPolicy`, `Action`, `Decision`, `Fallback`, `Owner`, the
   `StalledOwner` trait (`owner(&RemoteId) -> Option<Owner>` and `give_up(&RemoteId,
   &str) -> BoxFuture<Result<(), String>>`) and `decide(...)` in
   `putio-sync-core/src/stall.rs`, and make T013 pass. Add
   `StallPolicy::from(&TransfersConfig)`.
-- [ ] T015 [P] Write the failing tests in `putio-sync-client/src/provider.rs` and
+- [X] T015 [P] Write the failing tests in `putio-sync-client/src/provider.rs` and
   `putio-sync-client/src/realdebrid.rs` tests:
   - `Feature::Readd` is in `Feature::ALL` and in `Capabilities` (yes for Put.io and
     Real-Debrid).
@@ -172,7 +172,7 @@ there is no repeated stall line after one.
   - Real-Debrid `retry` still refuses a torrent that has not failed.
   - The multi-provider wrapper in `putio-sync-client/src/providers.rs` routes `readd` by
     owner.
-- [ ] T016 Implement `Feature::Readd` and `Provider::readd(id) -> ClientResult<Readded>`
+- [X] T016 Implement `Feature::Readd` and `Provider::readd(id) -> ClientResult<Readded>`
   (`Readded { old_id: RemoteId, transfer: Transfer }`) in
   `putio-sync-client/src/provider.rs`:
   - Put.io wraps `PutioApiClient::readd_transfer` (`putio-sync-client/src/transfers.rs`).
@@ -182,13 +182,13 @@ there is no repeated stall line after one.
     `readd`.
   - The wrapper in `putio-sync-client/src/providers.rs` routes by owner.
   - Make T015 pass.
-- [ ] T017 [P] Add `transfer.given_up` to `putio-sync-core/src/events.rs`:
+- [X] T017 [P] Add `transfer.given_up` to `putio-sync-core/src/events.rs`:
   - `EventType::TransferGivenUp`, `Payload::TransferGivenUp(TransferGivenUp)` with the
     fields in contracts/interfaces.md, and the name `"transfer.given_up"`.
   - Document it in `EVENTS.md`, keeping `putio-sync-core/tests/events_doc.rs` passing.
   - Add its message in `putio-sync-notify/src/message.rs` (title, item name and text by
     action), with a unit test.
-- [ ] T018 [P] Add the counter `putio_sync_transfers_given_up_total{action}` in
+- [X] T018 [P] Add the counter `putio_sync_transfers_given_up_total{action}` in
   `putio-sync-telemetry/src/transfers.rs`, with `action` limited to `arr_failed`,
   `readded`, `cancelled`, `notified` and `failed`, plus `transfers::given_up(action)`. Add
   a test that the label set is bounded.
@@ -205,7 +205,7 @@ transfer and move time past the threshold and the give-up time. The transfer is
 cancelled, the item `failed` with "stalled … for 7 d", and Sonarr receives the blocklist
 call.
 
-- [ ] T019 [P] [US1] Write the failing tests in `putio-sync-arr/tests/service.rs`:
+- [X] T019 [P] [US1] Write the failing tests in `putio-sync-arr/tests/service.rs`:
   - `owner` returns the category for an item's `transfer_id` and `None` otherwise.
   - `give_up` sets the item `failed` with the message.
   - It sets blocklist `pending` when the category has a blocklist server and `none`
@@ -213,11 +213,11 @@ call.
   - It cancels the transfer on the provider.
   - When the provider cancel fails, the item is still failed and the error is returned.
   - An unreachable arr leaves blocklist `pending` for the existing blocklist pass.
-- [ ] T020 [US1] Implement `StalledOwner for ArrService` in
+- [X] T020 [US1] Implement `StalledOwner for ArrService` in
   `putio-sync-arr/src/service.rs`, reusing `db.arr().set_state(.., ArrState::Failed, ..,
   blocklist)`, `blocklist_server(category)` and the cancel used by `remove`. Make T019
   pass.
-- [ ] T021 [US1] Write the failing daemon test in `putio-sync-daemon/tests/stall_policy.rs`:
+- [X] T021 [US1] Write the failing daemon test in `putio-sync-daemon/tests/stall_policy.rs`:
   - Use a fake `StalledOwner` that owns transfer A in category `tv`.
   - With A stalled past give-up, one check calls `give_up` once.
   - The row records `action = arr_failed`.
@@ -226,7 +226,7 @@ call.
   - A second check does nothing.
   - With `[arr.categories.tv] stalled = "notify"`, nothing is cancelled and the action is
     `notified`.
-- [ ] T022 [US1] Add the policy step to `run_stall_loop` in
+- [X] T022 [US1] Add the policy step to `run_stall_loop` in
   `putio-sync-daemon/src/daemon.rs`:
   - Build `StallPolicy` from the live config at the start of every check, so a change
     applies without a restart (FR-011).
@@ -246,7 +246,7 @@ call.
     unreachable").
   - The daemon takes the owner through `Daemon::with_stalled_owner(Arc<dyn StalledOwner>)`.
   - Make T021 pass.
-- [ ] T023 [US1] Wire `ArrService` as the `StalledOwner` in
+- [X] T023 [US1] Wire `ArrService` as the `StalledOwner` in
   `putio-sync-cli/src/commands/daemon.rs`, next to where `set_gate` and
   `with_stall_tracker` are wired. When arr is disabled, no owner is passed and every
   transfer is non-arr.
@@ -263,7 +263,7 @@ nothing else is cancelled.
 **Independent test**: with `stalled_action = "readd"` and `max_readds = 1`, a frozen
 transfer is re-added once. When the new transfer freezes, it only gets a notification.
 
-- [ ] T024 [P] [US3] Extend `putio-sync-daemon/tests/stall_policy.rs` with failing cases:
+- [X] T024 [P] [US3] Extend `putio-sync-daemon/tests/stall_policy.rs` with failing cases:
   - `readd`: cancelled and added once. The new id's row has `readds = 1` and is not
     stalled. The event has `new_transfer_id`. When the new transfer freezes past give-up,
     the action is `notified` with `fallback = max_readds`.
@@ -278,12 +278,12 @@ transfer is re-added once. When the new transfer freezes, it only gets a notific
     fresh check acts (FR-003).
   - A network error on the cancel: nothing recorded, no event; the next check retries and
     succeeds.
-- [ ] T025 [US3] Implement the re-add, cancel and notify arms in
+- [X] T025 [US3] Implement the re-add, cancel and notify arms in
   `putio-sync-daemon/src/daemon.rs`:
   - On re-add, write the new id's row with `readds + 1`, `stalled = 0` and
     `changed_at = now` before the next check (research R2).
   - Make T024 pass.
-- [ ] T026 [US3] Write a test that no local file is touched by any action, in
+- [X] T026 [US3] Write a test that no local file is touched by any action, in
   `putio-sync-daemon/tests/stall_policy.rs`: snapshot a temp download dir (names, sizes,
   mtimes) before and after each action arm (FR-008, SC-006).
 
@@ -299,12 +299,12 @@ transfer is re-added once. When the new transfer freezes, it only gets a notific
 The log has exactly one "Transfer stalled" line and one "Stalled transfer given up" line,
 one event is sent, and the counter rises by 1.
 
-- [ ] T027 [US5] Write a log-capture test in `putio-sync-daemon/tests/stall_policy.rs`,
+- [X] T027 [US5] Write a log-capture test in `putio-sync-daemon/tests/stall_policy.rs`,
   using the `tracing` test subscriber already in use in the workspace:
   - Over 10 checks there is exactly one WARN `Transfer stalled` and one WARN `Stalled
     transfer given up`, and the rest are DEBUG.
   - After a restart (a new daemon on the same database), there is no new WARN.
-- [ ] T028 [US5] Add a CHANGELOG entry for PR 2 under Unreleased in `CHANGELOG.md`:
+- [X] T028 [US5] Add a CHANGELOG entry for PR 2 under Unreleased in `CHANGELOG.md`:
   - Arr grabs stalled for `give_up_after_days` are handed back to Radarr or Sonarr.
   - The `stalled_action`, `max_readds` and `[arr.categories.*] stalled` settings.
   - The `transfer.given_up` event and the metric.
@@ -312,6 +312,20 @@ one event is sent, and the counter rises by 1.
   - Then run `make ci`, open the PR 2 draft, and run `cargo clean`.
 
 **Checkpoint**: PR 2 complete.
+
+Notes from building PR 2:
+
+- `StalledOwner::owner` is async (it returns a `BoxFuture`), because finding the item
+  needs the database.
+- The "cancel unsupported" fallback cannot happen: every provider must implement
+  `cancel_transfers`, so `Fallback` has no such case.
+- The policy step lives in `putio-sync-daemon/src/give_up.rs` and runs through
+  `daemon::check_and_give_up`, which the tests call directly. The stale-snapshot case
+  is the loop's existing skip: a stale list `continue`s before the step, so there is
+  no separate test for it.
+- The CLI takes the arr service from the API state and passes it with
+  `with_stalled_owner`, so the owner exists wherever the arr service does (a local
+  download manager and a database).
 
 ---
 

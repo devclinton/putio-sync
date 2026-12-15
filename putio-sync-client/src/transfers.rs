@@ -298,7 +298,7 @@ impl PutioApiClient {
     /// # Arguments
     ///
     /// * `transfer_id` - ID of the transfer to re-add
-    pub async fn readd_transfer(&self, transfer_id: i64) -> Result<Readded, ReaddError> {
+    pub async fn readd_transfer(&self, transfer_id: i64) -> Result<PutioReadded, ReaddError> {
         let old = self.get_transfer_info(transfer_id).await?.transfer;
         let magnet = old
             .magnet()
@@ -335,7 +335,7 @@ impl PutioApiClient {
             save_parent_id = old.save_parent_id.log(),
             "Re-added transfer"
         );
-        Ok(Readded {
+        Ok(PutioReadded {
             cancelled_id: transfer_id,
             transfer: added,
         })
@@ -344,8 +344,10 @@ impl PutioApiClient {
 
 /// A transfer cancelled and added again by [`PutioApiClient::readd_transfer`]
 #[derive(Debug, Clone)]
-pub struct Readded {
+pub struct PutioReadded {
+    /// The id of the transfer that was cancelled
     pub cancelled_id: i64,
+    /// The new transfer
     pub transfer: Transfer,
 }
 

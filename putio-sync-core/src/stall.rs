@@ -13,6 +13,12 @@
 //! A transfer that becomes stalled sends one `transfer.stuck` event (feature 030); it
 //! sends another only after it moves and stalls again.
 
+mod policy;
+
+pub use policy::{
+    decide, Action, BoxFuture, Decision, Fallback, Owner, Plan, StallPolicy, StalledOwner,
+};
+
 use crate::events::{self, Payload, TransferStuck};
 use putio_sync_client::{RemoteId, Transfer};
 use std::collections::{HashMap, HashSet};
@@ -352,6 +358,68 @@ impl StallTracker {
                 .map(|r| StallChange::Upsert(r.row(id)))
         }));
         changes
+    }
+
+    /// The rows of the transfers stalled at the last [`observe`](Self::observe), for the
+    /// policy step and the API
+    pub fn stalled_rows(&self) -> Vec<StallRow> {
+        let state = self.lock();
+        let mut rows: Vec<StallRow> = state
+            .records
+            .iter()
+            .filter(|(_, r)| r.stall.is_some())
+            .map(|(id, r)| r.row(id))
+            .collect();
+        rows.sort_by_key(|a| a.changed_at);
+        rows
+    }
+
+    /// The row of transfer `id`, if it is tracked
+    pub fn row(&self, id: &RemoteId) -> Option<StallRow> {
+        self.lock().records.get(id).map(|r| r.row(id))
+    }
+
+    /// Exempt transfer `id` from the policy, or end the exemption. `false` when the
+    /// transfer is not stalled.
+    pub fn set_keep_waiting(&self, id: &RemoteId, keep_waiting: bool) -> bool {
+        let mut state = self.lock();
+        let Some(record) = state.records.get_mut(id).filter(|r| r.stall.is_some()) else {
+            return false;
+        };
+        if record.keep_waiting != keep_waiting {
+            record.keep_waiting = keep_waiting;
+            state.dirty.insert(id.clone());
+        }
+        true
+    }
+
+    /// Note that `action` (`readded`, `failed:readd`, ...) ran for transfer `id` at `at`,
+    /// so the policy does not run again for this stall
+    pub fn record_action(&self, id: &RemoteId, action: &str, at: SystemTime) {
+        let mut state = self.lock();
+        if let Some(record) = state.records.get_mut(id) {
+            record.action = Some(action.to_string());
+            record.acted_at = Some(unix_secs(at));
+            state.dirty.insert(id.clone());
+        }
+    }
+
+    /// Start tracking the transfer a re-add of `old_id` made, with the re-add counted, so
+    /// the count carries over and its clock starts at `now`
+    pub fn adopt_readd(&self, old_id: &RemoteId, new: &Transfer, now: SystemTime) {
+        let mut state = self.lock();
+        let (readds, hash) = state
+            .records
+            .get(old_id)
+            .map(|r| (r.readds, r.hash.clone()))
+            .unwrap_or((0, None));
+        let record = Record {
+            readds: readds + 1,
+            ..Record::new(new.downloaded.unwrap_or(0), now, hash_of(new).or(hash))
+        };
+        state.records.insert(new.id.clone(), record);
+        state.gone.remove(&new.id);
+        state.dirty.insert(new.id.clone());
     }
 
     /// `true` the first time it is called for a stall of transfer `id`; `false` while
@@ -771,5 +839,40 @@ mod tests {
             upserts(&changes)[0].hash.as_deref(),
             Some("0123456789abcdef0123456789abcdef01234567")
         );
+    }
+
+    #[test]
+    fn keep_waiting_and_actions_are_recorded_and_saved() {
+        let tracker = StallTracker::new(6 * HOUR);
+        tracker.observe(&[transfer(1, "DOWNLOADING", 5)], at(0));
+        tracker.observe(&[transfer(1, "DOWNLOADING", 5)], at(7));
+        tracker.drain_changes();
+        assert!(!tracker.set_keep_waiting(&RemoteId::from(9), true));
+        assert!(tracker.set_keep_waiting(&RemoteId::from(1), true));
+        let changes = tracker.drain_changes();
+        assert!(upserts(&changes)[0].keep_waiting);
+        tracker.record_action(&RemoteId::from(1), "notified", at(8));
+        let changes = tracker.drain_changes();
+        let rows = upserts(&changes);
+        assert_eq!(rows[0].action.as_deref(), Some("notified"));
+        assert_eq!(rows[0].acted_at, Some(unix_secs(at(8))));
+        assert_eq!(tracker.stalled_rows().len(), 1);
+        // The same stall going on writes nothing more
+        tracker.observe(&[transfer(1, "DOWNLOADING", 5)], at(9));
+        assert!(tracker.drain_changes().is_empty());
+    }
+
+    #[test]
+    fn a_readd_carries_the_count_to_the_new_id() {
+        let tracker = StallTracker::new(6 * HOUR);
+        tracker.observe(&[transfer(1, "DOWNLOADING", 5)], at(0));
+        tracker.adopt_readd(&RemoteId::from(1), &transfer(2, "DOWNLOADING", 0), at(9));
+        let row = tracker.row(&RemoteId::from(2)).unwrap();
+        assert_eq!((row.readds, row.stalled), (1, false));
+        assert_eq!(row.changed_at, unix_secs(at(9)));
+        // The old id leaves the list, the new one keeps its count as bytes move
+        tracker.observe(&[transfer(2, "DOWNLOADING", 50)], at(10));
+        assert_eq!(tracker.row(&RemoteId::from(2)).unwrap().readds, 1);
+        assert!(tracker.row(&RemoteId::from(1)).is_none());
     }
 }

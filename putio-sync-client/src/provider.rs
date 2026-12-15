@@ -13,6 +13,7 @@
 use crate::client::PutioApiClient;
 use crate::error::{ClientError, ClientResult};
 use crate::models::{AccountInfo, FileEntry, FilesListResponse, Transfer};
+use crate::transfers::ReaddError;
 use futures_util::future::BoxFuture;
 use std::fmt;
 use std::sync::Arc;
@@ -271,6 +272,9 @@ pub struct Capabilities {
     pub search: bool,
     /// A failed transfer can be retried in place
     pub retry_transfer: bool,
+    /// A stalled transfer can be cancelled and added again from its magnet or hash
+    /// ([`Provider::readd`])
+    pub readd: bool,
     /// Finished transfers can be cleared from the list without deleting their files
     pub clean_transfers: bool,
     /// The provider calls a URL when a transfer finishes
@@ -298,6 +302,7 @@ impl Capabilities {
         mp4_conversion: true,
         search: true,
         retry_transfer: true,
+        readd: true,
         clean_transfers: true,
         transfer_callback: true,
         upload: true,
@@ -440,6 +445,23 @@ pub trait Provider: Send + Sync + 'static {
         })
     }
 
+    /// Cancel a transfer and add it again from its magnet or hash, into the same folder
+    /// ([`Feature::Readd`]). Unlike [`Self::retry`] the transfer need not have failed: this
+    /// is for one that has stalled. The answer carries the old id, which no longer exists,
+    /// and the new transfer.
+    ///
+    /// A [`ClientError::Refused`] is the provider saying no (no magnet, or the add was
+    /// refused after the cancel); anything [`ClientError::is_transient`] may be tried again.
+    fn readd(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<Readded>> {
+        let _ = id;
+        Box::pin(async move {
+            Err(ClientError::NotAvailable {
+                provider: self.name(),
+                feature: Feature::Readd.label(),
+            })
+        })
+    }
+
     /// The files and folders whose names match `query` ([`Feature::Search`]), at most
     /// `limit` of them
     fn search<'a>(
@@ -489,6 +511,15 @@ pub trait Provider: Send + Sync + 'static {
     }
 }
 
+/// A transfer cancelled and added again by [`Provider::readd`]
+#[derive(Debug, Clone)]
+pub struct Readded {
+    /// The id of the transfer that was cancelled; it no longer exists
+    pub old_id: RemoteId,
+    /// The new transfer, with its own id
+    pub transfer: Transfer,
+}
+
 /// A feature that only some providers have: one per [`Capabilities`] flag a user can
 /// run into
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -507,6 +538,8 @@ pub enum Feature {
     Search,
     /// Retrying or adding again a failed transfer
     RetryTransfer,
+    /// Cancelling a stalled transfer and adding it again
+    Readd,
     /// Clearing finished transfers from the list
     CleanTransfers,
     /// A call from the provider when a transfer finishes
@@ -519,7 +552,7 @@ pub enum Feature {
 
 impl Feature {
     /// Every feature, in the order of the [`Capabilities`] fields
-    pub const ALL: [Feature; 11] = [
+    pub const ALL: [Feature; 12] = [
         Feature::Folders,
         Feature::MoveRename,
         Feature::SaveIntoFolder,
@@ -527,6 +560,7 @@ impl Feature {
         Feature::Mp4Conversion,
         Feature::Search,
         Feature::RetryTransfer,
+        Feature::Readd,
         Feature::CleanTransfers,
         Feature::TransferCallback,
         Feature::Upload,
@@ -543,6 +577,7 @@ impl Feature {
             Feature::Mp4Conversion => "mp4_conversion",
             Feature::Search => "search",
             Feature::RetryTransfer => "retry_transfer",
+            Feature::Readd => "readd",
             Feature::CleanTransfers => "clean_transfers",
             Feature::TransferCallback => "transfer_callback",
             Feature::Upload => "upload",
@@ -560,6 +595,7 @@ impl Feature {
             Feature::Mp4Conversion => "MP4 conversion",
             Feature::Search => "Search",
             Feature::RetryTransfer => "Retrying a transfer",
+            Feature::Readd => "Adding a stalled transfer again",
             Feature::CleanTransfers => "Clearing finished transfers",
             Feature::TransferCallback => "Transfer callbacks",
             Feature::Upload => "Uploading a file",
@@ -579,6 +615,7 @@ impl Capabilities {
             mp4_conversion: self.mp4_conversion || other.mp4_conversion,
             search: self.search || other.search,
             retry_transfer: self.retry_transfer || other.retry_transfer,
+            readd: self.readd || other.readd,
             clean_transfers: self.clean_transfers || other.clean_transfers,
             transfer_callback: self.transfer_callback || other.transfer_callback,
             upload: self.upload || other.upload,
@@ -598,6 +635,7 @@ impl Capabilities {
             Feature::Mp4Conversion => self.mp4_conversion,
             Feature::Search => self.search,
             Feature::RetryTransfer => self.retry_transfer,
+            Feature::Readd => self.readd,
             Feature::CleanTransfers => self.clean_transfers,
             Feature::TransferCallback => self.transfer_callback,
             Feature::Upload => self.upload,
@@ -873,6 +911,23 @@ impl Provider for PutioApiClient {
         })
     }
 
+    fn readd(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<Readded>> {
+        Box::pin(async move {
+            match self.readd_transfer(id.putio()?).await {
+                Ok(done) => Ok(Readded {
+                    old_id: done.cancelled_id.into(),
+                    transfer: done.transfer,
+                }),
+                // Nothing was cancelled, and asking again changes nothing
+                Err(e @ ReaddError::NoMagnet(_)) => Err(ClientError::Refused(e.to_string())),
+                Err(ReaddError::Client(e)) => Err(e),
+                // The old transfer is gone, so asking again would find nothing: a
+                // definite answer, whatever the add failed on. The magnet is not in it.
+                Err(e @ ReaddError::AddFailed { .. }) => Err(ClientError::Refused(e.to_string())),
+            }
+        })
+    }
+
     fn search<'a>(
         &'a self,
         query: &'a str,
@@ -946,6 +1001,10 @@ impl<P: Provider + ?Sized> Provider for Arc<P> {
 
     fn retry(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<Transfer>> {
         (**self).retry(id)
+    }
+
+    fn readd(&self, id: RemoteId) -> BoxFuture<'_, ClientResult<Readded>> {
+        (**self).readd(id)
     }
 
     fn search<'a>(
@@ -1035,6 +1094,90 @@ mod tests {
         let none = Capabilities::default();
         assert!(!none.folders && !none.subtitle_lookup && !none.mp4_conversion);
         assert_ne!(none, Capabilities::PUTIO);
+    }
+
+    #[test]
+    fn readd_is_a_feature_putio_has() {
+        assert!(Feature::ALL.contains(&Feature::Readd));
+        assert_eq!(Feature::Readd.key(), "readd");
+        assert!(Capabilities::PUTIO.has(Feature::Readd));
+        assert!(!Capabilities::default().has(Feature::Readd));
+        assert!(Capabilities::default()
+            .or(Capabilities::PUTIO)
+            .has(Feature::Readd));
+        let json = serde_json::to_value(Capabilities::PUTIO).unwrap();
+        assert_eq!(json["readd"], true);
+    }
+
+    #[tokio::test]
+    async fn the_default_readd_is_not_available() {
+        let bare = Bare(reqwest::Client::new());
+        let error = bare.readd(7.into()).await.unwrap_err();
+        assert!(error.is_not_available(), "{error}");
+        assert!(!error.is_transient());
+        assert!(error.to_string().contains("bare"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn putio_readd_cancels_then_adds_the_magnet_into_the_same_folder() {
+        let mut server = Server::new_async().await;
+        let info = server
+            .mock("GET", "/transfers/7")
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"status":"OK","transfer":{"id":7,"name":"film","source":"magnet:?xt=urn:btih:abc","save_parent_id":55,"status":"DOWNLOADING","created_at":"2026-01-01T00:00:00Z"}}"#)
+            .expect(1)
+            .create_async()
+            .await;
+        let cancel = server
+            .mock("POST", "/transfers/cancel")
+            .match_body(mockito::Matcher::JsonString(
+                r#"{"transfer_ids":"7"}"#.into(),
+            ))
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"status":"OK"}"#)
+            .expect(1)
+            .create_async()
+            .await;
+        let add = server
+            .mock("POST", "/transfers/add")
+            .match_body(mockito::Matcher::PartialJsonString(
+                r#"{"url":"magnet:?xt=urn:btih:abc","save_parent_id":55}"#.into(),
+            ))
+            .with_header("content-type", "application/json")
+            .with_body(
+                r#"{"status":"OK","transfer":{"id":8,"name":"film","status":"DOWNLOADING","created_at":"2026-01-01T00:00:00Z","save_parent_id":55}}"#,
+            )
+            .expect(1)
+            .create_async()
+            .await;
+        let client = PutioApiClient::with_base_url("test_token".to_string(), server.url());
+        let done = Provider::readd(&client, 7.into()).await.unwrap();
+        assert_eq!(done.old_id, RemoteId::from(7));
+        assert_eq!(done.transfer.id, RemoteId::from(8));
+        info.assert_async().await;
+        cancel.assert_async().await;
+        add.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn putio_readd_without_a_magnet_is_refused_and_cancels_nothing() {
+        let mut server = Server::new_async().await;
+        server
+            .mock("GET", "/transfers/7")
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"status":"OK","transfer":{"id":7,"name":"film","save_parent_id":55,"status":"DOWNLOADING","created_at":"2026-01-01T00:00:00Z"}}"#)
+            .create_async()
+            .await;
+        let cancel = server
+            .mock("POST", "/transfers/cancel")
+            .expect(0)
+            .create_async()
+            .await;
+        let client = PutioApiClient::with_base_url("test_token".to_string(), server.url());
+        let error = Provider::readd(&client, 7.into()).await.unwrap_err();
+        assert!(matches!(error, ClientError::Refused(_)), "{error}");
+        assert!(!error.is_transient());
+        cancel.assert_async().await;
     }
 
     #[tokio::test]

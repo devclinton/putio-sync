@@ -166,3 +166,34 @@ async fn a_file_still_being_written_is_not_taken() {
     assert_eq!(hub.current().watch.refresh_cycle, 45);
     watcher.abort();
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_stalled_policy_edit_is_published_and_a_bad_one_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    std::fs::write(&path, "[transfers]\ngive_up_after_days = 7\n").unwrap();
+    let (hub, watcher) = start(&path);
+    tokio::time::sleep(TICK * 2).await;
+
+    std::fs::write(
+        &path,
+        "[transfers]\ngive_up_after_days = 2\nstalled_action = \"cancel\"\n",
+    )
+    .unwrap();
+    assert!(wait_until(|| hub.snapshot().generation == 1).await);
+    assert_eq!(hub.current().transfers.give_up_after_days, 2);
+
+    std::fs::write(&path, "[transfers]\nmax_readds = 9\n").unwrap();
+    assert!(wait_until(|| hub.status().last_error.is_some()).await);
+    assert!(hub
+        .status()
+        .last_error
+        .unwrap()
+        .contains("max_readds must be from 0 to 5"));
+    assert_eq!(
+        hub.current().transfers.give_up_after_days,
+        2,
+        "the running config stays"
+    );
+    watcher.abort();
+}

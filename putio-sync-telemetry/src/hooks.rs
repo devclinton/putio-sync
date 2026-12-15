@@ -9,13 +9,14 @@ use crate::{global, Telemetry};
 
 /// Every event type, as on the wire. Kept equal to `putio_sync_core::events::EventType::ALL`
 /// by a test in core.
-pub const EVENT_TYPES: [&str; 38] = [
+pub const EVENT_TYPES: [&str; 39] = [
     "download.finished",
     "download.failed",
     "transfer.added",
     "transfer.finished",
     "transfer.failed",
     "transfer.stuck",
+    "transfer.given_up",
     "sync.completed",
     "storage.low",
     "verify.passed",

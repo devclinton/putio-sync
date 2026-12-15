@@ -46,6 +46,7 @@ tempfile = "3.8"
 mockito = "1.2"
 serde_json = { workspace = true }
 sqlx = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["fmt"] }
 
 [package.metadata.docs.rs]
 all-features = true

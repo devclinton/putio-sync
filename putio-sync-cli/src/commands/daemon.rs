@@ -473,6 +473,9 @@ pub async fn execute_daemon(
 
     // API and web UI on the daemon's own engine (feature 004). Needs a local download
     // manager, so it is skipped when downloads are delegated to a remote API.
+    // The arr service owns the transfers Radarr and Sonarr sent: a stalled one is handed
+    // back to it (feature 074). Without the API there is no arr service.
+    let mut stalled_owner: Option<Arc<dyn putio_sync_core::stall::StalledOwner>> = None;
     let api = match (daemon.get_client(), daemon.get_download_manager()) {
         (Some(client), Some(download_manager)) => {
             let state = putio_sync_api::AppState::new(
@@ -513,6 +516,9 @@ pub async fn execute_daemon(
                 Some(organiser) => state.with_organiser(organiser.clone()),
                 None => state,
             };
+            if let Some(arr) = &state.arr {
+                stalled_owner = Some(arr.service.clone());
+            }
             putio_sync_api::live::spawn_config_subscriber(state.clone());
             crate::api_listener::start(&config, state).await?
         }
@@ -521,6 +527,9 @@ pub async fn execute_daemon(
             None
         }
     };
+    if let Some(owner) = stalled_owner {
+        daemon = daemon.with_stalled_owner(owner);
+    }
     // The daemon's loops and both listeners follow every published config, whoever
     // published it
     let handle = daemon.handle().with_pins(pins);
@@ -727,6 +736,7 @@ fn daemon_config(
             .resolve_precheck()
             .map_err(|e| tracing::warn!(error = %e, "Release pre-check disabled for watch folders"))
             .ok(),
+        give_up: putio_sync_daemon::give_up::GiveUpSettings::from_config(config),
     }
 }
 
