@@ -123,15 +123,33 @@ impl World {
             .await
     }
 
-    /// A completed download of `id` with a local file of `size` bytes (sparse)
+    /// A completed download of `id` with a local file of `size` bytes (sparse), checked
+    /// against Put.io's CRC32 when it was written
     async fn downloaded(&self, id: i64, size: i64) -> String {
+        let (row, path) = self.recorded(id, size).await;
+        self.db
+            .downloads()
+            .set_verified(row, Some("0badc0de"), "crc32")
+            .await
+            .unwrap();
+        path
+    }
+
+    /// A file of `size` bytes that was already on disk at the download's path: recorded
+    /// as completed with nothing compared, so it may be another file of the same size
+    async fn skipped(&self, id: i64, size: i64) -> String {
+        self.recorded(id, size).await.1
+    }
+
+    async fn recorded(&self, id: i64, size: i64) -> (i64, String) {
         let path = self.dir.path().join(format!("f{id}.mkv"));
         std::fs::File::create(&path)
             .unwrap()
             .set_len(size as u64)
             .unwrap();
         let path = path.to_string_lossy().to_string();
-        self.db
+        let row = self
+            .db
             .downloads()
             .insert(
                 id,
@@ -142,7 +160,7 @@ impl World {
             )
             .await
             .unwrap();
-        path
+        (row, path)
     }
 }
 
@@ -213,6 +231,21 @@ async fn plan_picks_verified_downloads_oldest_first_to_the_target() {
     assert_eq!(plan.free_after, 20 * GB);
     assert_eq!(plan.shortfall_bytes, 0);
     assert!(plan.complete);
+}
+
+#[tokio::test]
+#[cfg_attr(windows, ignore = "set_len makes real, not sparse, files on Windows")]
+async fn plan_leaves_out_files_whose_local_copy_was_never_compared() {
+    let w = full_world().await;
+    // 3 was already on disk with the same size and nothing to compare: it may be
+    // another file, so Put.io's copy may be the only one
+    w.skipped(3, 5 * GB).await;
+    for id in 4..=5 {
+        w.downloaded(id, 5 * GB).await;
+    }
+    let plan = w.svc.plan().await.unwrap();
+    assert_eq!(ids(&plan.files), vec![4, 5]);
+    assert_eq!(plan.shortfall_bytes, 5 * GB);
 }
 
 #[tokio::test]
@@ -698,13 +731,14 @@ async fn budget_run_keeps_files_without_a_confirmed_local_copy() {
     assert!(w.svc.budget_run().await.unwrap().is_none());
 
     // Over budget: one file never downloaded, one whose local copy is gone, one whose
-    // local copy has another size
+    // local copy has another size, one same-size local file that was never compared
     let mut w = World::new(budget_config(90)).await;
     let account = w.account(100 * GB, 95 * GB).await;
     w.root(&[
         entry(1, 0, "f1.mkv", 5 * GB, false, "2026-01-01T00:00:00"),
         entry(2, 0, "f2.mkv", 5 * GB, false, "2026-01-02T00:00:00"),
         entry(3, 0, "f3.mkv", 5 * GB, false, "2026-01-03T00:00:00"),
+        entry(4, 0, "f4.mkv", 5 * GB, false, "2026-01-04T00:00:00"),
     ])
     .await;
     w.transfers(&[]).await;
@@ -712,6 +746,7 @@ async fn budget_run_keeps_files_without_a_confirmed_local_copy() {
     std::fs::remove_file(gone).unwrap();
     let cut = w.downloaded(3, 5 * GB).await;
     std::fs::File::create(cut).unwrap().set_len(1).unwrap();
+    w.skipped(4, 5 * GB).await;
     let delete = no_deletes(&mut w).await;
 
     assert!(w.svc.budget_run().await.unwrap().is_none());

@@ -248,6 +248,21 @@ impl<'a> DownloadRepository<'a> {
         .map_err(tracked(DbOp::History, "Failed to list completed downloads"))
     }
 
+    /// `(file_id, file_size, local_path)` of every completed download whose local file
+    /// is known to be Put.io's file: putio-sync wrote it (any `verify`, `none` included),
+    /// or an existing file matched its checksum. A same-size file that was already on
+    /// disk and never compared has no `verify`, and is left out: storage free-up deletes
+    /// the Put.io copy of what is listed here.
+    pub async fn freeable(&self) -> DbResult<Vec<(RemoteId, i64, String)>> {
+        sqlx::query_as::<_, (RemoteId, i64, String)>(
+            "SELECT file_id, file_size, local_path FROM downloads \
+             WHERE status = 'completed' AND verify IS NOT NULL ORDER BY id",
+        )
+        .fetch_all(self.pool)
+        .await
+        .map_err(tracked(DbOp::History, "Failed to list freeable downloads"))
+    }
+
     /// Record how a download was checked (feature 034). `verified_at` is set to now
     /// unless the method is `none` (verification off).
     pub async fn set_verified(&self, id: i64, crc32: Option<&str>, verify: &str) -> DbResult<()> {
@@ -266,15 +281,19 @@ impl<'a> DownloadRepository<'a> {
         Ok(())
     }
 
-    /// A verify run found the file matching (feature 034)
+    /// A verify run found the file matching (feature 034). A size match on a row that
+    /// was never compared (a same-size file already on disk) leaves it unvouched for:
+    /// only a checksum shows that file is Put.io's.
     pub async fn touch_verified(&self, file_id: impl Into<RemoteId>, method: &str) -> DbResult<()> {
         let file_id: RemoteId = file_id.into();
         sqlx::query(
             "UPDATE downloads SET verify = ?, verified_at = CURRENT_TIMESTAMP \
-             WHERE file_id = ? AND status = 'completed'",
+             WHERE file_id = ? AND status = 'completed' \
+             AND (verify IS NOT NULL OR ? = 'crc32')",
         )
         .bind(method)
         .bind(&file_id)
+        .bind(method)
         .execute(self.pool)
         .await
         .map_err(tracked(DbOp::History, "Failed to set download verified_at"))?;
@@ -349,6 +368,58 @@ mod tests {
             repo.completed().await.unwrap(),
             vec![(1.into(), 10, "/d/a.mkv".to_string())]
         );
+    }
+
+    #[tokio::test]
+    async fn freeable_lists_only_completed_rows_known_to_match_putio() {
+        let (_temp_dir, db) = setup_test_db().await;
+        let repo = DownloadRepository::new(db.pool());
+        for (id, verify) in [(1, "crc32"), (2, "size"), (3, "none")] {
+            let row = repo
+                .insert(
+                    id,
+                    "a.mkv",
+                    10,
+                    &format!("/d/{id}"),
+                    DownloadStatus::Completed,
+                )
+                .await
+                .unwrap();
+            repo.set_verified(row, None, verify).await.unwrap();
+        }
+        // Already on disk with the same size and nothing compared
+        repo.insert(4, "d.mkv", 10, "/d/4", DownloadStatus::Completed)
+            .await
+            .unwrap();
+        let row = repo
+            .insert(5, "e.mkv", 10, "/d/5", DownloadStatus::Failed)
+            .await
+            .unwrap();
+        repo.set_verified(row, None, "crc32").await.unwrap();
+
+        let ids: Vec<RemoteId> = repo
+            .freeable()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(id, _, _)| id)
+            .collect();
+        assert_eq!(ids, vec![1i64, 2, 3]);
+    }
+
+    #[tokio::test]
+    async fn a_size_match_does_not_vouch_for_a_file_that_was_never_compared() {
+        let (_temp_dir, db) = setup_test_db().await;
+        let repo = DownloadRepository::new(db.pool());
+        repo.insert(1, "a.mkv", 10, "/d/1", DownloadStatus::Completed)
+            .await
+            .unwrap();
+        repo.touch_verified(1, "size").await.unwrap();
+        assert!(repo.freeable().await.unwrap().is_empty());
+
+        // A matching checksum shows it is Put.io's file
+        repo.touch_verified(1, "crc32").await.unwrap();
+        assert_eq!(repo.freeable().await.unwrap().len(), 1);
     }
 
     #[tokio::test]

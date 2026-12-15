@@ -33,6 +33,12 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   transfer's last progress in its database, so after the weekly restart the Transfers page
   still shows how long a transfer has been stuck, and the "Transfer stalled" warning and
   `transfer.stuck` event are not sent again for a stall already reported.
+- Free up space and the storage budget no longer delete a Put.io file on the strength of
+  a same-size local file that was already on disk and never compared with it. Such a
+  file may be a different one, so its Put.io copy is kept. A file putio-sync downloaded
+  still counts, and so does an existing file whose checksum matched, which is now
+  recorded. Existing files that were skipped earlier stay off the list until a verify
+  run matches their checksum.
 
 ## [0.6.1] - 2026-12-14
 
