@@ -1713,8 +1713,16 @@ impl DownloadManager {
             ExistingAction::Fresh => None,
             ExistingAction::Skip => {
                 existing.record(&target_path, ExistingOutcome::Skipped, None);
+                // A matching checksum is recorded so storage free-up can count on this
+                // file; with nothing compared the row carries no `verify`, and free-up
+                // leaves Put.io's copy alone
+                let matched = (crc_match == Some(true)).then(|| Verified {
+                    method: "crc32",
+                    crc32: file.crc32.clone(),
+                    redownloads: 0,
+                });
                 let recorded = self
-                    .record_download(&file, &filename, &target_path, 0, None)
+                    .record_download(&file, &filename, &target_path, 0, matched.as_ref())
                     .await;
                 self.record_history(
                     &file,

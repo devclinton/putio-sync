@@ -19,6 +19,14 @@ use tracing::{info, warn};
 /// How long `start` waits for a first address before returning
 const FIRST_BIND: Duration = Duration::from_secs(2);
 
+/// Below this the token is worth warning about: the right token gets in even while its
+/// IP is rate limited, so a short one can be guessed. Setup makes 43 characters
+const SHORT_TOKEN: usize = 24;
+
+fn short_token(token: &str) -> bool {
+    token.chars().count() < SHORT_TOKEN
+}
+
 /// The running API listener
 pub struct ApiListener {
     handle: ListenerHandle,
@@ -66,8 +74,13 @@ pub async fn start(config: &Config, state: AppState) -> Result<Option<ApiListene
     }
 
     let token_set = settings.token.is_some();
-    if !token_set {
-        warn!("API token not configured (set [api] auth_token or PUTIO_SYNC_API_TOKEN); all API and UI requests will be refused");
+    match settings.token.as_deref() {
+        None => warn!("API token not configured (set [api] auth_token or PUTIO_SYNC_API_TOKEN); all API and UI requests will be refused"),
+        Some(token) if short_token(token) => warn!(
+            min_length = SHORT_TOKEN,
+            "API token is short and could be guessed; use a random value of at least 24 characters (`openssl rand -base64 32`)"
+        ),
+        Some(_) => {}
     }
     state.config.write().await.api.auth_token = settings.token;
 
@@ -192,5 +205,19 @@ mod tests {
             .prefix("ts")
             .tempdir_in("/tmp")
             .unwrap()
+    }
+}
+
+#[cfg(test)]
+mod token_tests {
+    use super::short_token;
+
+    #[test]
+    fn tokens_under_24_characters_are_short() {
+        assert!(short_token("t0k"));
+        assert!(short_token(&"a".repeat(23)));
+        assert!(!short_token(&"a".repeat(24)));
+        // What setup generates: 32 random bytes as base64url
+        assert!(!short_token("q7Zp0x1cY9mJv4bTnQe2Wr8sKdLhFgAuIoPzXyCv3Ns"));
     }
 }
