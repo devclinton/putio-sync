@@ -15,9 +15,9 @@
       { "fill": [".setup input[type=password]", "mock-token"] },
       { "click": ".setup button:text-is('Use token')" },
       { "wait": ".setup .notice" },
-      { "click": ".setup-nav button[type=submit]" }
+      { "click": ".setup-nav button[type=submit]", "until": ".setup .profile-questions label.check" }
     ],
-    "ready": ".setup form input",
+    "ready": ".setup .profile-questions label.check",
     "state": "Setup wizard, How you use it: questions after Put.io is connected as mock-user"
   }
 ]

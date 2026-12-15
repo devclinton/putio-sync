@@ -147,7 +147,19 @@ function startServer(mode) {
 // ---- Capture ------------------------------------------------------------------------
 
 async function runAction(page, action) {
-  if (action.click) await page.locator(action.click).first().click();
+  // "until": click again until that selector shows, for a page that ignores a click
+  // while it is still busy with the last one
+  if (action.click && action.until) {
+    for (let i = 0; ; i++) {
+      await page.locator(action.click).first().click();
+      try {
+        await page.locator(action.until).first().waitFor({ state: "visible", timeout: 1_000 });
+        break;
+      } catch (e) {
+        if (i === 9) throw e;
+      }
+    }
+  } else if (action.click) await page.locator(action.click).first().click();
   if (action.fill) await page.locator(action.fill[0]).first().fill(action.fill[1]);
   if (action.wait) await page.locator(action.wait).first().waitFor({ state: "visible", timeout: 15_000 });
 }
@@ -172,7 +184,10 @@ async function capture(browser, server, shot, size, theme, dir) {
     await page.waitForFunction(() => !/Loading|Running the checks/.test(document.querySelector("main")?.innerText ?? ""), null, { timeout: 30_000 });
     await page.evaluate(() => document.fonts.ready);
     // No focus ring on whatever the page focused first
-    await page.evaluate(() => document.activeElement?.blur());
+    await page.evaluate(() => {
+      document.activeElement?.blur();
+      window.scrollTo(0, 0);
+    });
     const png = join(dir, `${shot.page}-${size}-${theme}.png`);
     await page.screenshot({
       path: png,
