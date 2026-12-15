@@ -212,6 +212,27 @@ async fn complete_file_is_skipped_and_recorded_as_downloaded() {
     assert_eq!(row.status, "completed");
     assert_eq!(s.history().await[0].outcome.as_deref(), Some("skipped"));
     assert_eq!(s.queue_status(1).await, None);
+    // The checksum matched, so the row says so and storage free-up may count on it
+    assert_eq!(row.verify.as_deref(), Some("crc32"));
+    assert_eq!(row.crc32.as_deref(), Some(crc(&[5u8; SIZE]).as_str()));
+    assert_eq!(s.db.downloads().freeable().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn same_size_file_with_nothing_to_compare_is_not_vouched_for() {
+    let mut s = setup(ExistingFile::Resume).await;
+    let _file = file_details(&mut s.server, 1, None).await;
+    let full = full_body(&mut s.server, 1, vec![5u8; SIZE], 0).await;
+    std::fs::write(s.path("movie.mkv"), vec![7u8; SIZE]).unwrap();
+    s.queue(1, false).await;
+
+    assert!(s.manager.process_queue().await.unwrap());
+    full.assert_async().await;
+    let row = s.db.downloads().find_by_file_id(1).await.unwrap().unwrap();
+    assert_eq!(row.status, "completed");
+    assert_eq!(row.verify, None);
+    // Storage free-up must not delete Put.io's copy on the strength of this file
+    assert!(s.db.downloads().freeable().await.unwrap().is_empty());
 }
 
 #[tokio::test]
