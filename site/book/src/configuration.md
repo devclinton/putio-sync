@@ -260,7 +260,9 @@ verify_follow_bandwidth_pause = true # a run waits while the bandwidth schedule 
 
 **Verify everything**, on the History page, checks files already downloaded: it reads
 each one from disk at the read limit, compares it with Put.io, and queues a mismatch to be
-downloaded over (or only reports it, with **Report only**). It can be paused, resumed and
+downloaded over (or only reports it, with **Report only**). A file changed on disk after
+it was downloaded, by a post-processing script for example, is only reported, never
+downloaded over. It can be paused, resumed and
 stopped, waits while downloads are paused by the bandwidth schedule or **Pause 1 h**, and
 skips a file being downloaded. Results are verified, mismatch, missing (gone from disk),
 not on Put.io, busy, unreadable and not checked. On the Local files page, **Verify** checks

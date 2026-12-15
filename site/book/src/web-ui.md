@@ -190,8 +190,11 @@ you sign out. API clients send
 only `token=set` or `token=unset`.
 
 Five wrong tokens from one IP within 60 s lock that IP out until 60 s after its first
-failure: further requests get 429 with `Retry-After`, even with the right token. Requests with
-no token at all are refused but not counted.
+failure: further requests get 429 with `Retry-After`. The right token and a signed-in
+session still get in, so behind a reverse proxy or `tailscale serve`, where every client
+shares one IP, a client with a stale token can't lock you out. Because of that, use a
+random token of at least 24 characters (setup makes one); startup warns about a shorter
+one. Requests with no token at all are refused but not counted.
 
 > **Plain HTTP.** The UI and API have no TLS. The token crosses the network in clear
 > text, so keep the port on a trusted LAN and don't forward it to the internet.

@@ -84,8 +84,12 @@ async fn sixth_failure_429_with_retry_after() {
         "Too many failed authentication attempts"
     );
 
-    // Refused before the token is compared, so the right token is refused too
-    let response = app.get("/local/queue").await;
+    // The right token still gets in, so a client sharing the IP (a proxy, tailscale
+    // serve) can't lock the owner out; a wrong one stays refused
+    assert_eq!(app.get("/local/queue").await.status(), StatusCode::OK);
+    let response = app
+        .req(Method::GET, "/local/queue", Some("wrong-token"), None)
+        .await;
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
 }
 
@@ -215,13 +219,14 @@ async fn login_401_on_mismatch() {
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
     assert!(response.headers().contains_key(header::RETRY_AFTER));
 
-    // Checked before the compare, so the right token waits too; so does the API
+    // The right token still signs in, and still works on the API
     assert_eq!(
         login(&app, API_TOKEN).await.status(),
-        StatusCode::TOO_MANY_REQUESTS
+        StatusCode::NO_CONTENT
     );
+    assert_eq!(app.get("/local/queue").await.status(), StatusCode::OK);
     assert_eq!(
-        app.get("/local/queue").await.status(),
+        login(&app, "wrong-token").await.status(),
         StatusCode::TOO_MANY_REQUESTS
     );
 }
