@@ -66,13 +66,21 @@ x-casaos:
   title:
     en_US: putio-sync
   tagline:
-    en_US: Download your Put.io transfers automatically
+    en_US: Sync Put.io to your NAS or server, with a daemon and web UI
   description:
     en_US: >-
-      Unofficial sync daemon for Put.io, not affiliated with Put.io. It downloads finished
-      Put.io transfers to /DATA/Downloads, sends .torrent and .magnet files from a watch
-      folder to Put.io, and acts as a download client for Radarr and Sonarr. The web UI
-      sets it up and shows the queue, transfers and stats.
+      putio-sync downloads finished Put.io transfers to a NAS, server or desktop and
+      keeps them in sync. It sends .torrent and magnet files from a watch folder to
+      Put.io, and works as a download client for Radarr and Sonarr. Downloads go to
+      /DATA/Downloads.
+
+
+      A web UI walks you through setup and shows the queue, transfers, history and
+      stats. It is a single native binary written in Rust and very light on resources:
+      on a home NAS the daemon idles at about 33 MB of memory.
+
+
+      putio-sync is unofficial and not affiliated with Put.io.
   tips:
     before_install:
       en_US: >-

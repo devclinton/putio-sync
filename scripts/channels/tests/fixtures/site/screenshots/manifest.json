@@ -1,0 +1,7 @@
+{
+  "shots": [
+    {"file": "status-desktop-light.png", "webp": "status-desktop-light.webp", "used_by": []},
+    {"file": "transfers-desktop-light.png", "webp": "transfers-desktop-light.webp", "used_by": []},
+    {"file": "settings-desktop-light.png", "webp": "settings-desktop-light.webp", "used_by": []}
+  ]
+}

@@ -12,6 +12,13 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ## [Unreleased]
 
+### Added
+
+- `packaging/listing.toml` is now the one source for the store and site listings, and
+  `make channels` rewrites Snap, Homebrew, Debian, the site, Docker labels, Unraid, Umbrel,
+  CasaOS, TrueNAS and the release notes from it, printing the diff. The stale Homebrew and
+  TrueNAS versions and the old "CLI tool" descriptions are updated.
+
 ### Security
 
 - Updated the bundled SQLite to 3.54 (libsqlite3-sys 0.40) for RUSTSEC-2026-0459, where

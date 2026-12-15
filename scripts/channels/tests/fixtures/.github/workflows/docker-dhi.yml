@@ -1,0 +1,11 @@
+# Trimmed copy of the build step in .github/workflows/docker-dhi.yml
+jobs:
+  build:
+    steps:
+      - name: Build and push by digest
+        env:
+          PLATFORM: linux/amd64
+          # BEGIN channels:docker-labels (written by `make channels` from packaging/listing.toml)
+          # END channels:docker-labels
+        run: |
+          docker buildx build --label "org.opencontainers.image.title=$OCI_TITLE" .

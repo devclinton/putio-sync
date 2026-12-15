@@ -1,10 +1,10 @@
 class PutioSync < Formula
-  desc "CLI tool for syncing files from Put.io to local storage"
-  homepage "https://github.com/devclinton/putio-sync"
-  url "https://github.com/devclinton/putio-sync/archive/refs/tags/v0.1.1.tar.gz"
+  desc "Sync Put.io to your NAS or server, with a daemon and web UI"
+  homepage "https://devclinton.github.io/putio-sync/"
+  url "https://github.com/devclinton/putio-sync/archive/refs/tags/v0.6.1.tar.gz"
   sha256 "CHECKSUM_HERE"  # This will be updated automatically by release workflow
   license "MIT"
-  version "0.1.1"
+  version "0.6.1"
 
   depends_on "rust" => :build
 

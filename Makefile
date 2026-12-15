@@ -116,6 +116,15 @@ config-reference: ## Rewrite the docs' config reference page from the config str
 config-reference-check: ## Fail when the config reference page is out of date (also part of `cargo test`)
 	cargo test -p putio-sync-core --test config_reference
 
+channels: ## Rewrite every store and site listing from packaging/listing.toml and print the diff (feature 075)
+	python3 scripts/channels/run.py all
+
+channels-check: ## Fail when a listing is out of date with packaging/listing.toml
+	python3 scripts/channels/run.py all --check
+
+channels-test: ## Unit tests for the channel scripts (also part of `make ci`)
+	python3 -m unittest discover -s scripts/channels/tests -t scripts/channels/tests
+
 check: ## Quick check that the code compiles
 	@echo "Checking compilation..."
 	cargo check --all-targets --all-features
