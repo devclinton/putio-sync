@@ -7,7 +7,7 @@ use mockito::{Matcher, Mock, ServerGuard};
 use putio_sync_arr::{AddOutcome, AddSource, ArrError, ArrService, ItemId};
 use putio_sync_client::PutioApiClient;
 use putio_sync_core::config::{ArrKind, ArrServer, ArrSettings, PrecheckConfig, PrecheckOverride};
-use putio_sync_db::models::DownloadStatus;
+use putio_sync_db::models::{DownloadStatus, QueueStatus};
 use putio_sync_db::{ArrState, BlocklistState, Database};
 use putio_sync_download::{DownloadConfig, DownloadManager};
 
@@ -753,7 +753,7 @@ async fn remove_finished_item_with_data() {
     service.remove(HASH, true).await.unwrap();
 }
 
-/// A completed download row of 900 bytes. `verify` is unset for a same-size file that was
+/// A completed download row of 900 bytes, with its queue row finished. `verify` is unset for a same-size file that was
 /// already on disk and never compared with Put.io's.
 async fn downloaded(db: &Database, id: i64, name: &str, verify: Option<&str>) {
     let row = db
@@ -767,6 +767,10 @@ async fn downloaded(db: &Database, id: i64, name: &str, verify: Option<&str>) {
             .await
             .unwrap();
     }
+    db.queue()
+        .update_status(id, QueueStatus::Completed)
+        .await
+        .unwrap();
 }
 
 /// Finish an item with one file per entry of `verify`, remove it, and check that its
@@ -828,6 +832,37 @@ async fn remove_with_data_keeps_putio_files_whose_local_copy_was_never_compared(
 #[tokio::test]
 async fn remove_keeps_putio_files_when_one_of_them_was_never_compared() {
     remove_finished(&[Some("crc32"), None], true, 0).await;
+}
+
+/// A verify run found the local copy bad and queued it again: its row still says verified
+#[tokio::test]
+async fn remove_keeps_putio_files_that_are_queued_again() {
+    let mut h = Harness::new().await;
+    let service = h.service(vec![]);
+    h.added(&service).await;
+    h.transfers(&[transfer("COMPLETED", 100, Some(ITEM_FOLDER), None)])
+        .await;
+    h.item_folder(&[entry(1, "Show.S01E01.mkv", "VIDEO", ITEM_FOLDER, 900)])
+        .await;
+    service.refresh().await;
+    downloaded(&h.db, 1, "Show.S01E01.mkv", Some("crc32")).await;
+    service.refresh().await;
+    assert_eq!(state(&h.db).await.0, ArrState::Done);
+    h.db.queue()
+        .update_status(1, QueueStatus::Pending)
+        .await
+        .unwrap();
+
+    h.json("POST", "/transfers/cancel", r#"{"status":"OK"}"#.into())
+        .await;
+    let delete = h
+        .putio
+        .mock("POST", "/files/delete")
+        .expect(0)
+        .create_async()
+        .await;
+    service.remove(HASH, true).await.unwrap();
+    delete.assert_async().await;
 }
 
 /// `none` is putio-sync's own download with checks turned off

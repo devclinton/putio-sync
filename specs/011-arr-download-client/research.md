@@ -184,7 +184,8 @@ apps run. It works the same under `daemon` and `server`.
 
 1. Cancel the Put.io transfer. `/transfers/cancel` removes it from the list whatever its
    state, and never deletes files.
-2. Delete the item's Put.io file or folder (`file_id`), when it exists.
+2. Delete the item's Put.io file or folder (`file_id`), when it exists. A finished item's stay
+   when a local copy is not known to be good (FR-017a).
 3. Remove queue rows for the item's files that are pending or paused, and cancel any of them
    that are downloading.
 4. When `delete-local-data` is set, remove `<target>/<relative>/<output_name>`.

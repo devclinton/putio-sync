@@ -565,8 +565,9 @@ impl<'a> ArrRepository<'a> {
     }
 
     /// Whether every file of the item has a local copy known to be Put.io's file, by the
-    /// rule of [`DownloadRepository::freeable`](crate::DownloadRepository::freeable). False
-    /// for an item with no files. Stricter than [`local_progress`](Self::local_progress),
+    /// rule of [`DownloadRepository::freeable`](crate::DownloadRepository::freeable), and
+    /// none is queued again (a verify run found its copy bad, and its row still says
+    /// verified). False for an item with no files. Stricter than [`local_progress`](Self::local_progress),
     /// which also counts a same-size file that was already on disk and never compared.
     pub async fn local_vouched(&self, hash: &str) -> DbResult<bool> {
         let (vouched,): (bool,) = sqlx::query_as(
@@ -575,6 +576,9 @@ impl<'a> ArrRepository<'a> {
                 SELECT 1 FROM downloads d
                 WHERE d.file_id = f.file_id AND d.status = 'completed'
                     AND d.verify IS NOT NULL
+            ) AND NOT EXISTS (
+                SELECT 1 FROM download_queue q
+                WHERE q.file_id = f.file_id AND q.status != 'completed'
             )), 0)
             FROM arr_item_files f WHERE f.hash = ?
             "#,
@@ -607,7 +611,7 @@ impl<'a> ArrRepository<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::DownloadStatus;
+    use crate::models::{DownloadStatus, QueueStatus};
     use crate::Database;
     use tempfile::TempDir;
 
@@ -774,6 +778,21 @@ mod tests {
 
         // putio-sync's own download with checks off counts
         downloads.set_verified(row, None, "none").await.unwrap();
+        assert!(repo.local_vouched(HASH).await.unwrap());
+
+        // Queued again, its copy is bad until the new download completes
+        let queue = db.queue();
+        queue
+            .add(3, "c.mkv", 10, "", "", 0, QueueStatus::Pending)
+            .await
+            .unwrap();
+        assert!(!repo.local_vouched(HASH).await.unwrap());
+        queue.update_status(3, QueueStatus::Failed).await.unwrap();
+        assert!(!repo.local_vouched(HASH).await.unwrap());
+        queue
+            .update_status(3, QueueStatus::Completed)
+            .await
+            .unwrap();
         assert!(repo.local_vouched(HASH).await.unwrap());
     }
 

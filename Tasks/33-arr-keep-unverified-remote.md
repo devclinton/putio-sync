@@ -34,6 +34,14 @@ complete").
 **Behavior change to approve:** with "delete data", an unverified item's files now stay on Put.io
 (spec 011 FR-016 and SC-004 expect no copy left). Local files are still deleted as asked.
 
+**Added in review:** `local_vouched` is also false while any of the item's files has an unfinished
+queue row. A verify run that finds a bad copy queues it again but leaves its download row marked
+verified, and `remove` would have deleted the good copy on Put.io and cancelled the new download.
+Storage free-up already leaves queued files alone.
+
+**Known limit, not fixed here:** a report-only verify run records a mismatch without queuing
+anything. Neither this path nor storage free-up looks at open mismatches.
+
 ## Files touched
 
 - `putio-sync-db/src/arr.rs`: the query and its unit tests

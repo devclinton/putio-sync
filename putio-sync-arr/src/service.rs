@@ -2076,7 +2076,8 @@ impl ArrService {
 
     /// Whether a finished item's Put.io files may go: every local copy is known to be
     /// Put.io's file (Constitution IV). A same-size file that was already on disk and never
-    /// compared may be another one, so Put.io's copy may be the only one.
+    /// compared may be another one, and a file queued again had a bad copy, so Put.io's copy
+    /// may be the only good one.
     async fn local_copy_vouched(&self, item: &ArrItem, file_id: &RemoteId) -> bool {
         match self.db.arr().local_vouched(&item.hash).await {
             Ok(true) => true,
@@ -2085,7 +2086,7 @@ impl ArrService {
                     hash = %item.hash,
                     name = %item.name,
                     file_id = file_id.log(),
-                    "Kept on Put.io: a local file was never compared with Put.io's"
+                    "Kept on Put.io: a local file was never compared with Put.io's, or is queued again"
                 );
                 false
             }
