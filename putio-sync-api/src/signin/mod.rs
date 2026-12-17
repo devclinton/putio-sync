@@ -53,7 +53,7 @@ pub const REVOKED_FILE: &str = "session.revoked";
 /// `n` random bytes from the OS
 pub fn random_bytes<const N: usize>() -> [u8; N] {
     let mut out = [0u8; N];
-    getrandom::getrandom(&mut out).expect("the OS random number generator failed");
+    getrandom::fill(&mut out).expect("the OS random number generator failed");
     out
 }
 

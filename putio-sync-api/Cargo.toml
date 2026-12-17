@@ -73,7 +73,7 @@ uuid = { version = "1.6", features = ["v4"] }
 argon2 = "0.6"
 hmac = "0.12"
 sha2 = "0.10"
-getrandom = "0.2"
+getrandom = "0.4"
 
 [dev-dependencies]
 # The stand-in provider for tests (069); never a normal dependency feature
