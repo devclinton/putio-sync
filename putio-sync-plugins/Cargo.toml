@@ -13,7 +13,7 @@ putio-sync-core = { path = "../putio-sync-core" }
 putio-sync-telemetry = { path = "../putio-sync-telemetry" }
 
 # Embedded Lua 5.4, built from source (no system library), with serde conversion
-mlua = { version = "0.11", features = ["lua54", "vendored", "serialize"] }
+mlua = { version = "0.12", features = ["lua54", "vendored", "serialize"] }
 
 # WebAssembly plugins (029): a pure-Rust interpreter, no JIT, builds for every release target
 wasmi = { version = "2", default-features = false, features = ["std", "validate", "auto-dispatch"] }
