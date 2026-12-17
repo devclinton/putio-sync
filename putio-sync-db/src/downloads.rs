@@ -59,7 +59,9 @@ impl<'a> DownloadRepository<'a> {
         Ok(result.last_insert_rowid())
     }
 
-    /// Insert a new download record with retry count
+    /// Record a download with its retry count. A file downloaded again over its earlier
+    /// copy (a verify run's requeue, `overwrite`) updates that row instead: a fresh
+    /// `downloaded_at`, and no check result until the caller records the new copy's
     pub async fn insert_with_retry_count(
         &self,
         file_id: impl Into<RemoteId>,
@@ -75,10 +77,19 @@ impl<'a> DownloadRepository<'a> {
             file_id, filename, file_size, retry_count
         );
 
-        let result = sqlx::query(
+        sqlx::query_scalar(
             r#"
             INSERT INTO downloads (file_id, filename, file_size, local_path, status, retry_count)
             VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(file_id, filename, file_size) DO UPDATE SET
+                local_path = excluded.local_path,
+                status = excluded.status,
+                retry_count = excluded.retry_count,
+                downloaded_at = CURRENT_TIMESTAMP,
+                verify = NULL,
+                crc32 = NULL,
+                verified_at = NULL
+            RETURNING id
             "#,
         )
         .bind(&file_id)
@@ -87,11 +98,9 @@ impl<'a> DownloadRepository<'a> {
         .bind(local_path)
         .bind(status.to_string())
         .bind(retry_count)
-        .execute(self.pool)
+        .fetch_one(self.pool)
         .await
-        .map_err(tracked(DbOp::History, "Failed to insert download"))?;
-
-        Ok(result.last_insert_rowid())
+        .map_err(tracked(DbOp::History, "Failed to insert download"))
     }
 
     /// Point a file's downloads at a new path (feature 038: a staged item moved into place)
@@ -352,6 +361,31 @@ mod tests {
         let db_path = temp_dir.path().join("test.db");
         let db = Database::new(&db_path).await.unwrap();
         (temp_dir, db)
+    }
+
+    #[tokio::test]
+    async fn recording_a_file_again_updates_its_row_and_drops_the_old_check() {
+        let (_temp_dir, db) = setup_test_db().await;
+        let repo = DownloadRepository::new(db.pool());
+        let id = repo
+            .insert_with_retry_count(1, "a.mkv", 10, "/d/a.mkv", DownloadStatus::Completed, 0)
+            .await
+            .unwrap();
+        repo.set_verified(id, Some("0badc0de"), "crc32")
+            .await
+            .unwrap();
+
+        let again = repo
+            .insert_with_retry_count(1, "a.mkv", 10, "/d/new/a.mkv", DownloadStatus::Completed, 2)
+            .await
+            .unwrap();
+
+        assert_eq!(again, id);
+        let row = repo.find_by_file_id(1).await.unwrap().unwrap();
+        assert_eq!(row.local_path, "/d/new/a.mkv");
+        assert_eq!(row.retry_count, 2);
+        assert_eq!((row.verify, row.crc32, row.verified_at), (None, None, None));
+        assert!(repo.freeable().await.unwrap().is_empty());
     }
 
     #[tokio::test]
