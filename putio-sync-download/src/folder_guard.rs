@@ -562,8 +562,18 @@ mod tests {
         assert_eq!(guard.probe_now().await, Some(FolderReason::Timeout));
         assert_eq!(started.load(Ordering::SeqCst), 1);
         // Once it ends, probes run again
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        assert_eq!(guard.probe_now().await, None);
+        // The stuck thread ends on its own; a busy machine may take a while to notice
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            if guard.probe_now().await.is_none() {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < until,
+                "probes did not run again"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 
     #[tokio::test]

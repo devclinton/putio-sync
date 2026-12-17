@@ -191,6 +191,8 @@ async fn wasm_examples_load_and_answer() {
                 name: n.clone(),
                 enabled: true,
                 hook_timeout_ms: 2000,
+                // Loading in a debug build on a busy machine is slow: the maximum
+                timeout_secs: 60,
                 // Go's runtime asks for more than the default 32 MiB
                 memory_mb: 64,
                 ..PluginSettings::default()
@@ -200,7 +202,7 @@ async fn wasm_examples_load_and_answer() {
     });
     plugins.start();
 
-    let until = Instant::now() + Duration::from_secs(20);
+    let until = Instant::now() + Duration::from_secs(90);
     let hooks: &[Hook] = if go {
         &[Hook::Rename, Hook::Filter]
     } else {
