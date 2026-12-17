@@ -863,10 +863,12 @@ impl Database {
         .await;
         match added {
             Ok(_) => info!(table, column, "Added database column"),
-            Err(_) if self.column_exists(table, column).await? => {
-                debug!(table, column, "Database column added by another process")
+            Err(e) => {
+                if !self.column_exists(table, column).await.unwrap_or(false) {
+                    return Err(tracked(DbOp::Migrate, "Failed to add column")(e));
+                }
+                debug!(table, column, "Database column added by another process");
             }
-            Err(e) => return Err(tracked(DbOp::Migrate, "Failed to add column")(e)),
         }
         Ok(())
     }

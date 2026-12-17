@@ -30,6 +30,16 @@ failed.
 **Needs approval because it touches migration code.** The resulting schema and data are identical.
 Whether the daemon should run at all without its database is a separate question, not changed here.
 
+## Known limits, not fixed here
+
+Found in review, both older than this change:
+
+- `migrate_pipeline_steps_checks` uses a plain `BEGIN`, so two processes can still collide there
+  ("database is locked"; no rows lost). It only runs on a database from an untagged build before
+  0.2.0. `BEGIN IMMEDIATE` would fix it, as in `migrate_id_keys`.
+- Switching a database that is not yet in WAL mode can collide the same way. Every tagged release
+  already uses WAL.
+
 ## Files touched
 
 - `putio-sync-db/src/lib.rs`: the two helpers and a test
