@@ -2022,7 +2022,11 @@ impl ArrService {
             }
         }
         if let Some(file_id) = &item.file_id {
-            if item.state == ArrState::Done || delete_local {
+            let delete = match item.state {
+                ArrState::Done => self.local_copy_vouched(&item, file_id).await,
+                _ => delete_local,
+            };
+            if delete {
                 if let Err(e) = self.client.delete_files(vec![file_id.clone()]).await {
                     warn!(hash = %item.hash, error = %error_chain(&e), "Failed to delete Put.io files");
                 }
@@ -2068,6 +2072,34 @@ impl ArrService {
         repo.delete(&item.hash).await?;
         self.update_gauge().await;
         Ok(())
+    }
+
+    /// Whether a finished item's Put.io files may go: every local copy is known to be
+    /// Put.io's file (Constitution IV). A same-size file that was already on disk and never
+    /// compared may be another one, so Put.io's copy may be the only one.
+    async fn local_copy_vouched(&self, item: &ArrItem, file_id: &RemoteId) -> bool {
+        match self.db.arr().local_vouched(&item.hash).await {
+            Ok(true) => true,
+            Ok(false) => {
+                warn!(
+                    hash = %item.hash,
+                    name = %item.name,
+                    file_id = file_id.log(),
+                    "Kept on Put.io: a local file was never compared with Put.io's"
+                );
+                false
+            }
+            Err(e) => {
+                warn!(
+                    hash = %item.hash,
+                    name = %item.name,
+                    file_id = file_id.log(),
+                    error = %e,
+                    "Kept on Put.io: could not read whether the local files were checked"
+                );
+                false
+            }
+        }
     }
 
     /// Delete `<target>/<category>/<name>`, only when it stays inside the target and is
