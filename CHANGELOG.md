@@ -32,6 +32,10 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   recorded. Existing files that were skipped earlier stay off the list until a verify
   run matches their checksum.
 
+- Running a command while an upgraded daemon starts no longer makes one of the two fail to
+  open the database with "duplicate column name". When it was the daemon, it ran without
+  its database until the next restart.
+
 - The right API token or a signed-in session now gets in while its IP is locked out
   after failed attempts. Behind a reverse proxy or `tailscale serve` every client shares
   one IP, so a client with a stale token could lock the owner out. Startup now warns
