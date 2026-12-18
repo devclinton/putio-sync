@@ -27,7 +27,8 @@ make ci                                                 # the merge gate (script
 
 `make ci` is stricter than the four commands at the top. It adds `--all-targets --all-features`,
 `cargo audit`, changelog/Dockerfile/Grafana checks, a release build, and clippy plus tests of the
-CLI and doctor crates with reduced feature sets (the "lite" CLI).
+CLI and doctor crates with reduced feature sets (the "lite" CLI). It uses `cargo nextest` when
+installed, otherwise `cargo test`.
 
 Some checked-in files are generated, and tests fail when they are stale:
 
@@ -60,7 +61,9 @@ Features have their own crates: `arr` (Radarr/Sonarr), `pipeline`, `precheck`, `
 - Remote ids are `RemoteId`, not integers: put.io ids are numbers, Real-Debrid ids are text with an
   `rd:` prefix. Use the `Provider` trait unless a feature exists only on put.io.
 - Migrations live in `Database::migrate` in `putio-sync-db/src/lib.rs` and run on every open. There
-  is no schema version, so each step must be safe to repeat and work on old databases.
+  is no schema version, so each step must be safe to repeat and work on old databases. Two
+  processes can open the same old database at once: add columns with `add_column_if_missing`,
+  which tolerates the other process winning the race, never with a bare `ALTER TABLE`.
 
 ## Conventions
 
@@ -80,3 +83,8 @@ Features have their own crates: `arr` (Radarr/Sonarr), `pipeline`, `precheck`, `
 - `rust-toolchain.toml` pins Rust, but only rustup's `cargo` obeys it. If `which cargo` shows
   Homebrew's, run `export PATH="$HOME/.cargo/bin:$PATH"` first, or lints will differ from CI.
 - `Tasks/` is mostly historical. Where it disagrees with the constitution or `specs/`, it is wrong.
+- Many tests assert a wall-clock upper bound and fail when the machine is busy (several parallel
+  builds, a load average far above the core count). Rerun a failing timing test alone before
+  treating it as a regression.
+- A debug build of the workspace takes about 10 GB. Don't point `CARGO_TARGET_DIR` at a small or
+  temporary disk, and delete extra target folders when you're done.
