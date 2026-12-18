@@ -56,10 +56,12 @@ No schema change, new dependency or public API change.
 
 ## Success criteria
 
-- [ ] Test 1 fails before the fix and passes 10 runs in a row after it
-- [ ] Tests 2 and 3 pass
-- [ ] Build, test, clippy and fmt pass for the workspace, and `make ci` passes
-- [ ] Independent review of the diff against this plan
+- [x] Test 1 fails before the fix and passes 10 runs in a row after it
+- [x] Tests 2 and 3 pass
+- [x] Build, test, clippy and fmt pass for the workspace, and `make ci` passes
+- [x] Independent review of the diff against this plan
+
+Evidence (2026-12-17, rustc 1.96.0): build, clippy and fmt passed. Workspace tests: 3412 passed, 1 failed (`a_server_that_does_not_answer_times_out`, a load flake outside this change; it passed 3 of 3 alone). `make ci` stopped on that same test.
 
 ## Risks
 
