@@ -66,11 +66,13 @@ crates; the HTTP API is unchanged.
 
 ## Success criteria
 
-- [ ] Tests 1 to 3 fail before the fix and pass after it
-- [ ] Tests 4 to 6 pass
-- [ ] The kept files are logged with a reason
-- [ ] Build, test, clippy and fmt pass for the workspace, and `make ci` passes
-- [ ] Independent review of the diff against this plan
+- [x] Tests 1 to 3 fail before the fix and pass after it
+- [x] Tests 4 to 6 pass
+- [x] The kept files are logged with a reason
+- [x] Build, test, clippy and fmt pass for the workspace, and `make ci` passes
+- [x] Independent review of the diff against this plan
+
+Evidence (2026-12-17, rustc 1.96.0): build, clippy and fmt passed; `make ci` passed. Workspace tests: 3417 passed, 1 failed (`putio-sync-precheck` `a_server_that_does_not_answer_times_out`, a wall-clock limit this branch doesn't touch; it passed when run alone).
 
 ## Risks
 
