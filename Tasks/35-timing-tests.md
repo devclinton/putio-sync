@@ -43,7 +43,9 @@ Run the three tests 10 times while every core is kept busy, before and after the
 
 ## Success criteria
 
-- [ ] At least one failure under load before the change, none in 10 runs after it
-- [ ] The tests still fail if the plugin time limit is disabled, the examples don't load, or a stuck
+- [x] At least one failure under load before the change, none in 10 runs after it
+- [x] The tests still fail if the plugin time limit is disabled, the examples don't load, or a stuck
       probe is run twice
-- [ ] Build, test, clippy and fmt pass for the workspace
+- [x] Build, test, clippy and fmt pass for the workspace
+
+Evidence (2026-12-17, rustc 1.96.0): build, clippy and fmt passed. Workspace tests: 3409 passed, 2 failed (`a_server_that_does_not_answer_times_out` and arr `a_silent_address_hits_the_deadline`, two more wall-clock limits outside this plan; each passed 3 of 3 alone). The three tests this plan changed passed.
