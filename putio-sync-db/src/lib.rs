@@ -475,8 +475,12 @@ impl Database {
                 "Failed to create download_queue table",
             ))?;
 
-        // Migrate: Add relative_path column to download_queue if it doesn't exist
-        self.migrate_add_relative_path_column().await?;
+        self.add_column_if_missing(
+            "download_queue",
+            "relative_path",
+            "TEXT NOT NULL DEFAULT ''",
+        )
+        .await?;
 
         // Existing-file handling (feature 040)
         for (table, column, declaration) in [
@@ -840,41 +844,36 @@ impl Database {
         Ok(())
     }
 
-    /// Migrate: Add relative_path column to download_queue table if it doesn't exist
-    async fn migrate_add_relative_path_column(&self) -> DbResult<()> {
-        // Check if the column already exists
-        let result: Result<(i64,), sqlx::Error> = sqlx::query_as(
-            "SELECT COUNT(*) FROM pragma_table_info('download_queue') WHERE name = 'relative_path'",
-        )
-        .fetch_one(&self.pool)
-        .await;
-
-        match result {
-            Ok((count,)) if count > 0 => {
-                debug!("Column 'relative_path' already exists in download_queue table");
-                Ok(())
-            }
-            _ => {
-                debug!("Adding 'relative_path' column to download_queue table");
-                sqlx::query(
-                    "ALTER TABLE download_queue ADD COLUMN relative_path TEXT NOT NULL DEFAULT ''",
-                )
-                .execute(&self.pool)
-                .await
-                .map_err(tracked(DbOp::Migrate, "Failed to add relative_path column"))?;
-                info!("Successfully added 'relative_path' column to download_queue table");
-                Ok(())
-            }
-        }
-    }
-
-    /// `ALTER TABLE table ADD COLUMN column declaration`, unless the column exists
+    /// `ALTER TABLE table ADD COLUMN column declaration`, unless the column exists.
+    /// Another process may be upgrading the same database (a command run while the daemon
+    /// starts), so a column that appears between the check and the `ALTER` is fine too.
     async fn add_column_if_missing(
         &self,
         table: &str,
         column: &str,
         declaration: &str,
     ) -> DbResult<()> {
+        if self.column_exists(table, column).await? {
+            return Ok(());
+        }
+        let added = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "ALTER TABLE {table} ADD COLUMN {column} {declaration}"
+        )))
+        .execute(&self.pool)
+        .await;
+        match added {
+            Ok(_) => info!(table, column, "Added database column"),
+            Err(e) => {
+                if !self.column_exists(table, column).await.unwrap_or(false) {
+                    return Err(tracked(DbOp::Migrate, "Failed to add column")(e));
+                }
+                debug!(table, column, "Database column added by another process");
+            }
+        }
+        Ok(())
+    }
+
+    async fn column_exists(&self, table: &str, column: &str) -> DbResult<bool> {
         let (count,): (i64,) =
             sqlx::query_as("SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?")
                 .bind(table)
@@ -882,17 +881,7 @@ impl Database {
                 .fetch_one(&self.pool)
                 .await
                 .map_err(tracked(DbOp::Migrate, "Failed to read table columns"))?;
-        if count > 0 {
-            return Ok(());
-        }
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "ALTER TABLE {table} ADD COLUMN {column} {declaration}"
-        )))
-        .execute(&self.pool)
-        .await
-        .map_err(tracked(DbOp::Migrate, "Failed to add column"))?;
-        info!(table, column, "Added database column");
-        Ok(())
+        Ok(count > 0)
     }
 
     /// Close the database connection
@@ -1240,6 +1229,20 @@ mod tests {
             assert_eq!(n, 0, "{table} follows its item");
         }
         db.close().await.unwrap();
+    }
+
+    /// Only a column that is there afterwards excuses a failed `ALTER TABLE`
+    #[tokio::test]
+    async fn a_column_that_cannot_be_added_is_an_error() {
+        let temp_dir = TempDir::new().unwrap();
+        let db = Database::new(temp_dir.path().join("test.db"))
+            .await
+            .unwrap();
+        let error = db
+            .add_column_if_missing("no_such_table", "save_as", "TEXT")
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("no such table"), "{error}");
     }
 
     /// A database from before features 039, 040, 042 and 043 gets all their tables,
