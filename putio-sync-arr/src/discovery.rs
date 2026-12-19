@@ -324,6 +324,8 @@ mod tests {
         let silent_url = format!("http://{}", silent.local_addr().unwrap());
         let radarr = arr("Radarr").await;
         let lock = Mutex::new(());
+        // Built before the clock starts: a process's first client can take seconds on macOS
+        let http = reqwest::Client::new();
         let started = std::time::Instant::now();
         let found = discover(
             &lock,
@@ -331,7 +333,7 @@ mod tests {
                 candidate(silent_url, FoundBy::Host),
                 candidate(radarr.url(), FoundBy::Host),
             ],
-            reqwest::Client::new(),
+            http.clone(),
             Limits {
                 probe: Duration::from_secs(30),
                 overall: Duration::from_millis(500),
@@ -350,7 +352,7 @@ mod tests {
                 format!("http://{}", silent.local_addr().unwrap()),
                 FoundBy::Host,
             )],
-            reqwest::Client::new(),
+            http,
             Limits {
                 probe: Duration::from_millis(300),
                 overall: Duration::from_secs(30),
