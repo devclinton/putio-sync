@@ -1,7 +1,7 @@
 {
   "name": "putio-sync-site-tools",
   "private": true,
-  "description": "Screenshot capture and accessibility check for the project site (feature 054)",
+  "description": "Screenshot capture (make screenshots, features 054 and 075) and accessibility check for the project site",
   "type": "module",
   "scripts": {
     "screenshots": "node screenshots.mjs",

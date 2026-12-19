@@ -372,6 +372,29 @@ The pre-release check script is integrated into CI:
 - Fails if version mismatches detected
 - Fails if tests don't pass
 
+### Screenshots
+
+`make screenshots` captures the web UI for the site, the docs and the store listings
+into `site/screenshots/`, with `manifest.json` saying what each image shows and where it
+is used. It runs the `mock_ui` example (a mocked Put.io and a seeded temp database) with
+the clock fixed at 2026-06-01 12:00 UTC, so a second run with no UI change writes
+nothing. `make screenshots-check` writes nothing and fails if any image would change.
+On macOS it needs `brew install webp libfaketime`; the first run installs Playwright in
+`site/tools`. The pages and their states are listed in `site/tools/shots.json`.
+
+### Screenshots in CI
+
+Not set up. A CI job would need:
+- A Linux runner with the Rust toolchain, or a prebuilt `mock_ui` passed in `MOCK_UI`.
+- `apt install faketime webp` and `FAKETIME_LIB` set to `libfaketime.so.1`.
+- `npx playwright install --with-deps chromium` in `site/tools`.
+- A fixed font package (for example `fonts-dejavu`), since the UI uses the system fonts.
+- About 3 to 5 minutes after a cached build.
+
+Images made on Linux differ from the committed Mac images (fonts and rendering), so
+such a job would either own the committed images or run `--check` only against images
+it made itself.
+
 ### Future Enhancements
 Potential automated tests to add:
 - [ ] Package installation tests in CI (using Docker)

@@ -1,0 +1,349 @@
+{
+  "instant": "2026-06-01T12:00:00Z",
+  "made_with": {
+    "os": "macOS 27.2.1",
+    "playwright": "1.65.2",
+    "chromium": "159.0.8154.6",
+    "cwebp": "1.6.0"
+  },
+  "shots": [
+    {
+      "file": "active-desktop-dark.png",
+      "webp": "active-desktop-dark.webp",
+      "page": "active",
+      "size": "desktop",
+      "theme": "dark",
+      "state": "Active: a Sonarr season pack seeding, a Radarr movie queued, stalled and failed transfers",
+      "used_by": []
+    },
+    {
+      "file": "active-desktop-light.png",
+      "webp": "active-desktop-light.webp",
+      "page": "active",
+      "size": "desktop",
+      "theme": "light",
+      "state": "Active: a Sonarr season pack seeding, a Radarr movie queued, stalled and failed transfers",
+      "used_by": []
+    },
+    {
+      "file": "active-phone-dark.png",
+      "webp": "active-phone-dark.webp",
+      "page": "active",
+      "size": "phone",
+      "theme": "dark",
+      "state": "Active: a Sonarr season pack seeding, a Radarr movie queued, stalled and failed transfers",
+      "used_by": []
+    },
+    {
+      "file": "active-phone-light.png",
+      "webp": "active-phone-light.webp",
+      "page": "active",
+      "size": "phone",
+      "theme": "light",
+      "state": "Active: a Sonarr season pack seeding, a Radarr movie queued, stalled and failed transfers",
+      "used_by": []
+    },
+    {
+      "file": "doctor-desktop-dark.png",
+      "webp": "doctor-desktop-dark.webp",
+      "page": "doctor",
+      "size": "desktop",
+      "theme": "dark",
+      "state": "Doctor findings: storage at 93%, failed and stalled transfers, a duplicate, an orphaned torrent, a stale partial, an unknown config key",
+      "used_by": []
+    },
+    {
+      "file": "doctor-desktop-light.png",
+      "webp": "doctor-desktop-light.webp",
+      "page": "doctor",
+      "size": "desktop",
+      "theme": "light",
+      "state": "Doctor findings: storage at 93%, failed and stalled transfers, a duplicate, an orphaned torrent, a stale partial, an unknown config key",
+      "used_by": []
+    },
+    {
+      "file": "doctor-phone-dark.png",
+      "webp": "doctor-phone-dark.webp",
+      "page": "doctor",
+      "size": "phone",
+      "theme": "dark",
+      "state": "Doctor findings: storage at 93%, failed and stalled transfers, a duplicate, an orphaned torrent, a stale partial, an unknown config key",
+      "used_by": []
+    },
+    {
+      "file": "doctor-phone-light.png",
+      "webp": "doctor-phone-light.webp",
+      "page": "doctor",
+      "size": "phone",
+      "theme": "light",
+      "state": "Doctor findings: storage at 93%, failed and stalled transfers, a duplicate, an orphaned torrent, a stale partial, an unknown config key",
+      "used_by": []
+    },
+    {
+      "file": "putio-desktop-dark.png",
+      "webp": "putio-desktop-dark.webp",
+      "page": "putio",
+      "size": "desktop",
+      "theme": "dark",
+      "state": "Put.io files at the top folder",
+      "used_by": []
+    },
+    {
+      "file": "putio-desktop-light.png",
+      "webp": "putio-desktop-light.webp",
+      "page": "putio",
+      "size": "desktop",
+      "theme": "light",
+      "state": "Put.io files at the top folder",
+      "used_by": []
+    },
+    {
+      "file": "putio-phone-dark.png",
+      "webp": "putio-phone-dark.webp",
+      "page": "putio",
+      "size": "phone",
+      "theme": "dark",
+      "state": "Put.io files at the top folder",
+      "used_by": []
+    },
+    {
+      "file": "putio-phone-light.png",
+      "webp": "putio-phone-light.webp",
+      "page": "putio",
+      "size": "phone",
+      "theme": "light",
+      "state": "Put.io files at the top folder",
+      "used_by": []
+    },
+    {
+      "file": "settings-desktop-dark.png",
+      "webp": "settings-desktop-dark.webp",
+      "page": "settings",
+      "size": "desktop",
+      "theme": "dark",
+      "state": "Settings with Sonarr connected and folder rules",
+      "used_by": []
+    },
+    {
+      "file": "settings-desktop-light.png",
+      "webp": "settings-desktop-light.webp",
+      "page": "settings",
+      "size": "desktop",
+      "theme": "light",
+      "state": "Settings with Sonarr connected and folder rules",
+      "used_by": [
+        "casaos"
+      ]
+    },
+    {
+      "file": "settings-phone-dark.png",
+      "webp": "settings-phone-dark.webp",
+      "page": "settings",
+      "size": "phone",
+      "theme": "dark",
+      "state": "Settings with Sonarr connected and folder rules",
+      "used_by": []
+    },
+    {
+      "file": "settings-phone-light.png",
+      "webp": "settings-phone-light.webp",
+      "page": "settings",
+      "size": "phone",
+      "theme": "light",
+      "state": "Settings with Sonarr connected and folder rules",
+      "used_by": []
+    },
+    {
+      "file": "setup-language-desktop-dark.png",
+      "webp": "setup-language-desktop-dark.webp",
+      "page": "setup-language",
+      "size": "desktop",
+      "theme": "dark",
+      "state": "Setup wizard, first step: language",
+      "used_by": []
+    },
+    {
+      "file": "setup-language-desktop-light.png",
+      "webp": "setup-language-desktop-light.webp",
+      "page": "setup-language",
+      "size": "desktop",
+      "theme": "light",
+      "state": "Setup wizard, first step: language",
+      "used_by": []
+    },
+    {
+      "file": "setup-language-phone-dark.png",
+      "webp": "setup-language-phone-dark.webp",
+      "page": "setup-language",
+      "size": "phone",
+      "theme": "dark",
+      "state": "Setup wizard, first step: language",
+      "used_by": []
+    },
+    {
+      "file": "setup-language-phone-light.png",
+      "webp": "setup-language-phone-light.webp",
+      "page": "setup-language",
+      "size": "phone",
+      "theme": "light",
+      "state": "Setup wizard, first step: language",
+      "used_by": []
+    },
+    {
+      "file": "setup-profile-desktop-dark.png",
+      "webp": "setup-profile-desktop-dark.webp",
+      "page": "setup-profile",
+      "size": "desktop",
+      "theme": "dark",
+      "state": "Setup wizard, How you use it: questions after Put.io is connected as mock-user",
+      "used_by": []
+    },
+    {
+      "file": "setup-profile-desktop-light.png",
+      "webp": "setup-profile-desktop-light.webp",
+      "page": "setup-profile",
+      "size": "desktop",
+      "theme": "light",
+      "state": "Setup wizard, How you use it: questions after Put.io is connected as mock-user",
+      "used_by": []
+    },
+    {
+      "file": "setup-profile-phone-dark.png",
+      "webp": "setup-profile-phone-dark.webp",
+      "page": "setup-profile",
+      "size": "phone",
+      "theme": "dark",
+      "state": "Setup wizard, How you use it: questions after Put.io is connected as mock-user",
+      "used_by": []
+    },
+    {
+      "file": "setup-profile-phone-light.png",
+      "webp": "setup-profile-phone-light.webp",
+      "page": "setup-profile",
+      "size": "phone",
+      "theme": "light",
+      "state": "Setup wizard, How you use it: questions after Put.io is connected as mock-user",
+      "used_by": []
+    },
+    {
+      "file": "stats-desktop-dark.png",
+      "webp": "stats-desktop-dark.webp",
+      "page": "stats",
+      "size": "desktop",
+      "theme": "dark",
+      "state": "Stats over about 120 days of seeded downloads",
+      "used_by": []
+    },
+    {
+      "file": "stats-desktop-light.png",
+      "webp": "stats-desktop-light.webp",
+      "page": "stats",
+      "size": "desktop",
+      "theme": "light",
+      "state": "Stats over about 120 days of seeded downloads",
+      "used_by": []
+    },
+    {
+      "file": "stats-phone-dark.png",
+      "webp": "stats-phone-dark.webp",
+      "page": "stats",
+      "size": "phone",
+      "theme": "dark",
+      "state": "Stats over about 120 days of seeded downloads",
+      "used_by": []
+    },
+    {
+      "file": "stats-phone-light.png",
+      "webp": "stats-phone-light.webp",
+      "page": "stats",
+      "size": "phone",
+      "theme": "light",
+      "state": "Stats over about 120 days of seeded downloads",
+      "used_by": []
+    },
+    {
+      "file": "status-desktop-dark.png",
+      "webp": "status-desktop-dark.webp",
+      "page": "status",
+      "size": "desktop",
+      "theme": "dark",
+      "state": "Status with downloads running, one stalled transfer and Put.io storage at 93%",
+      "used_by": [
+        "site/index.html"
+      ]
+    },
+    {
+      "file": "status-desktop-light.png",
+      "webp": "status-desktop-light.webp",
+      "page": "status",
+      "size": "desktop",
+      "theme": "light",
+      "state": "Status with downloads running, one stalled transfer and Put.io storage at 93%",
+      "used_by": [
+        "casaos",
+        "site/book/src/web-ui.md",
+        "site/index.html"
+      ]
+    },
+    {
+      "file": "status-phone-dark.png",
+      "webp": "status-phone-dark.webp",
+      "page": "status",
+      "size": "phone",
+      "theme": "dark",
+      "state": "Status with downloads running, one stalled transfer and Put.io storage at 93%",
+      "used_by": []
+    },
+    {
+      "file": "status-phone-light.png",
+      "webp": "status-phone-light.webp",
+      "page": "status",
+      "size": "phone",
+      "theme": "light",
+      "state": "Status with downloads running, one stalled transfer and Put.io storage at 93%",
+      "used_by": []
+    },
+    {
+      "file": "transfers-desktop-dark.png",
+      "webp": "transfers-desktop-dark.webp",
+      "page": "transfers",
+      "size": "desktop",
+      "theme": "dark",
+      "state": "Put.io transfers: one downloading, one stalled at 97%, one failed",
+      "used_by": []
+    },
+    {
+      "file": "transfers-desktop-light.png",
+      "webp": "transfers-desktop-light.webp",
+      "page": "transfers",
+      "size": "desktop",
+      "theme": "light",
+      "state": "Put.io transfers: one downloading, one stalled at 97%, one failed",
+      "used_by": [
+        "casaos"
+      ]
+    },
+    {
+      "file": "transfers-phone-dark.png",
+      "webp": "transfers-phone-dark.webp",
+      "page": "transfers",
+      "size": "phone",
+      "theme": "dark",
+      "state": "Put.io transfers: one downloading, one stalled at 97%, one failed",
+      "used_by": [
+        "site/index.html"
+      ]
+    },
+    {
+      "file": "transfers-phone-light.png",
+      "webp": "transfers-phone-light.webp",
+      "page": "transfers",
+      "size": "phone",
+      "theme": "light",
+      "state": "Put.io transfers: one downloading, one stalled at 97%, one failed",
+      "used_by": [
+        "site/index.html"
+      ]
+    }
+  ]
+}
