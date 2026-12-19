@@ -284,6 +284,9 @@ results, and check that no password or API key appears in any API response or pa
 - **FR-017**: Removal without data deletion MUST keep local files. In that case it MUST delete
   the Put.io files only when the local copy is complete; otherwise it MUST leave them for the
   regular sync.
+- **FR-017a**: A finished item's Put.io files MUST be kept, with or without data deletion, when a
+  local file was already on disk and never compared with Put.io's, or is queued to download again
+  (Constitution IV). This is an exception to FR-015 and to scenarios 1 and 2 of User Story 3.
 - **FR-018**: A failure to delete on Put.io MUST NOT keep the item tracked. It MUST be logged
   with the item's name and transfer id.
 
@@ -338,7 +341,7 @@ results, and check that no password or API key appears in any API response or pa
 - **SC-003**: In the automated tests, no item is ever reported finished while any of its
   downloadable files is still missing or partial on local disk.
 - **SC-004**: After the *arr imports and removes an item, no copy of it is left on Put.io or in
-  the download folder (with "delete data").
+  the download folder (with "delete data"), except for the Put.io files FR-017a keeps.
 - **SC-005**: A release whose files are all blocked is blocklisted in the *arr within one status
   check after its Put.io transfer completes, when *arr API access is configured.
 - **SC-006**: No password or API key appears in any log line, metric, error message or API

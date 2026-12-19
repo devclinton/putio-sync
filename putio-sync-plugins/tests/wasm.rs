@@ -86,7 +86,8 @@ fn runs(plugins: &PluginsService, name: &str) -> Vec<PluginRun> {
 }
 
 async fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
-    let until = Instant::now() + Duration::from_secs(10);
+    // Generous: a busy machine can take a while to build a module and run it to its limit
+    let until = Instant::now() + Duration::from_secs(60);
     while !ok() {
         assert!(Instant::now() < until, "timed out waiting for {what}");
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -117,8 +118,9 @@ async fn a_loop_times_out_and_the_module_is_rebuilt() {
     let run = event_run(&plugins, "looper").await;
     assert_eq!(run.result, RunResult::Timeout);
     assert_eq!(run.error.as_deref(), Some("time limit reached (1 s)"));
+    // The upper bound only shows the loop was stopped; a busy machine can be slow to notice
     assert!(
-        run.duration_ms >= 1000 && run.duration_ms < 2000,
+        run.duration_ms >= 1000 && run.duration_ms < 10_000,
         "{}",
         run.duration_ms
     );

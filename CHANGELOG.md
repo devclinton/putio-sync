@@ -36,6 +36,11 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   open the database with "duplicate column name". When it was the daemon, it ran without
   its database until the next restart.
 
+- Removing a finished item in Radarr or Sonarr no longer deletes its Put.io files when a
+  local file of the same size was already on disk and never compared with Put.io's. It may
+  be a different file, so the Put.io copy is kept, and the log says so. The same goes for a
+  file that a verify run found bad and queued to download again.
+
 - The right API token or a signed-in session now gets in while its IP is locked out
   after failed attempts. Behind a reverse proxy or `tailscale serve` every client shares
   one IP, so a client with a stale token could lock the owner out. Startup now warns
