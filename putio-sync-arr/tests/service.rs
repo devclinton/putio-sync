@@ -7,7 +7,7 @@ use mockito::{Matcher, Mock, ServerGuard};
 use putio_sync_arr::{AddOutcome, AddSource, ArrError, ArrService, ItemId};
 use putio_sync_client::PutioApiClient;
 use putio_sync_core::config::{ArrKind, ArrServer, ArrSettings, PrecheckConfig, PrecheckOverride};
-use putio_sync_db::models::DownloadStatus;
+use putio_sync_db::models::{DownloadStatus, QueueStatus};
 use putio_sync_db::{ArrState, BlocklistState, Database};
 use putio_sync_download::{DownloadConfig, DownloadManager};
 
@@ -717,10 +717,7 @@ async fn remove_finished_item_with_data() {
     h.item_folder(&[entry(1, "Show.S01E01.mkv", "VIDEO", ITEM_FOLDER, 900)])
         .await;
     service.refresh().await;
-    h.db.downloads()
-        .insert(1, "Show.S01E01.mkv", 900, "x", DownloadStatus::Completed)
-        .await
-        .unwrap();
+    downloaded(&h.db, 1, "Show.S01E01.mkv", Some("crc32")).await;
     service.refresh().await;
     assert_eq!(state(&h.db).await.0, ArrState::Done);
 
@@ -754,6 +751,145 @@ async fn remove_finished_item_with_data() {
 
     // Unknown hashes are a no-op
     service.remove(HASH, true).await.unwrap();
+}
+
+/// A completed download row of 900 bytes, with its queue row finished. `verify` is unset for a same-size file that was
+/// already on disk and never compared with Put.io's.
+async fn downloaded(db: &Database, id: i64, name: &str, verify: Option<&str>) {
+    let row = db
+        .downloads()
+        .insert(id, name, 900, name, DownloadStatus::Completed)
+        .await
+        .unwrap();
+    if let Some(verify) = verify {
+        db.downloads()
+            .set_verified(row, None, verify)
+            .await
+            .unwrap();
+    }
+    db.queue()
+        .update_status(id, QueueStatus::Completed)
+        .await
+        .unwrap();
+}
+
+/// Finish an item with one file per entry of `verify`, remove it, and check that its
+/// Put.io files were deleted `deletes` times
+async fn remove_finished(verify: &[Option<&str>], delete_local: bool, deletes: usize) {
+    let mut h = Harness::new().await;
+    let service = h.service(vec![]);
+    h.added(&service).await;
+    h.transfers(&[transfer("COMPLETED", 100, Some(ITEM_FOLDER), None)])
+        .await;
+    let names: Vec<String> = (1..=verify.len())
+        .map(|n| format!("Show.S01E0{n}.mkv"))
+        .collect();
+    let entries: Vec<_> = names
+        .iter()
+        .zip(1..)
+        .map(|(name, id)| entry(id, name, "VIDEO", ITEM_FOLDER, 900))
+        .collect();
+    h.item_folder(&entries).await;
+    service.refresh().await;
+    for ((name, id), verify) in names.iter().zip(1..).zip(verify) {
+        downloaded(&h.db, id, name, *verify).await;
+    }
+    service.refresh().await;
+    assert_eq!(state(&h.db).await.0, ArrState::Done);
+
+    let output = h.target().join("sonarr").join("Show.S01E01");
+    std::fs::create_dir_all(&output).unwrap();
+    h.json("POST", "/transfers/cancel", r#"{"status":"OK"}"#.into())
+        .await;
+    let delete = h
+        .putio
+        .mock("POST", "/files/delete")
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(r#"{"status":"OK"}"#)
+        .expect(deletes)
+        .create_async()
+        .await;
+
+    service.remove(HASH, delete_local).await.unwrap();
+    delete.assert_async().await;
+    assert!(h.db.arr().get_by_hash(HASH).await.unwrap().is_none());
+    assert_eq!(output.exists(), !delete_local);
+}
+
+/// The local file may be another file of the same size, so Put.io's copy may be the only
+/// good one (Constitution IV)
+#[tokio::test]
+async fn remove_keeps_putio_files_whose_local_copy_was_never_compared() {
+    remove_finished(&[None], false, 0).await;
+}
+
+#[tokio::test]
+async fn remove_with_data_keeps_putio_files_whose_local_copy_was_never_compared() {
+    remove_finished(&[None], true, 0).await;
+}
+
+#[tokio::test]
+async fn remove_keeps_putio_files_when_one_of_them_was_never_compared() {
+    remove_finished(&[Some("crc32"), None], true, 0).await;
+}
+
+/// A verify run found the local copy bad and queued it again: its row still says verified
+#[tokio::test]
+async fn remove_keeps_putio_files_that_are_queued_again() {
+    let mut h = Harness::new().await;
+    let service = h.service(vec![]);
+    h.added(&service).await;
+    h.transfers(&[transfer("COMPLETED", 100, Some(ITEM_FOLDER), None)])
+        .await;
+    h.item_folder(&[entry(1, "Show.S01E01.mkv", "VIDEO", ITEM_FOLDER, 900)])
+        .await;
+    service.refresh().await;
+    downloaded(&h.db, 1, "Show.S01E01.mkv", Some("crc32")).await;
+    service.refresh().await;
+    assert_eq!(state(&h.db).await.0, ArrState::Done);
+    h.db.queue()
+        .update_status(1, QueueStatus::Pending)
+        .await
+        .unwrap();
+
+    h.json("POST", "/transfers/cancel", r#"{"status":"OK"}"#.into())
+        .await;
+    let delete = h
+        .putio
+        .mock("POST", "/files/delete")
+        .expect(0)
+        .create_async()
+        .await;
+    service.remove(HASH, true).await.unwrap();
+    delete.assert_async().await;
+}
+
+/// `none` is putio-sync's own download with checks turned off
+#[tokio::test]
+async fn remove_deletes_putio_files_that_putio_sync_downloaded() {
+    remove_finished(&[Some("crc32"), Some("none")], false, 1).await;
+}
+
+/// Nothing claims a good local copy here: the operator asked for the data to go
+#[tokio::test]
+async fn remove_unfinished_item_with_data_deletes_putio_files() {
+    let mut h = Harness::new().await;
+    let service = h.service(vec![]);
+    h.added(&service).await;
+    h.transfers(&[transfer("COMPLETED", 100, Some(ITEM_FOLDER), None)])
+        .await;
+    h.item_folder(&[entry(1, "Show.S01E01.mkv", "VIDEO", ITEM_FOLDER, 900)])
+        .await;
+    service.refresh().await;
+    assert_eq!(state(&h.db).await.0, ArrState::Local);
+    h.json("POST", "/transfers/cancel", r#"{"status":"OK"}"#.into())
+        .await;
+    let delete = h
+        .json("POST", "/files/delete", r#"{"status":"OK"}"#.into())
+        .await;
+    service.remove(HASH, true).await.unwrap();
+    delete.assert_async().await;
 }
 
 #[tokio::test]

@@ -61,7 +61,9 @@ Click Test in the app. Settings in the web UI shows the values to enter.
 - The usual download rules apply: blocked extensions, the filters and the queue.
 - When the app removes an item, putio-sync cancels the transfer. When the item had finished,
   or the app asked to delete data, it also deletes the files on Put.io. Deleting data also
-  removes the local files.
+  removes the local files. The files of a finished item stay on Put.io when one of them is not
+  known to be good here: a file of the same size was already on disk and never compared with
+  Put.io's, or a verify run found the local copy bad and queued it again. The log says so.
 - A Put.io error, or a release with only blocked files (for example just an `.exe`), shows as
   an error in the app's queue.
 - Put.io is checked at most every 20 seconds while an app is polling.
