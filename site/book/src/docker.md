@@ -6,80 +6,15 @@
 docker pull ghcr.io/devclinton/putio-sync:latest
 ```
 
-### Build from Source
+### Run it
 
-#### Basic Build
-```bash
-docker build -t putio-sync .
-```
+The step-by-step setup, with a Compose file, is in [Set up with Docker and
+Compose](guides/docker.md). The first start prints a one-time setup code in the container
+log; open `http://<host>:15432/` and the setup wizard writes the config for you. From a
+terminal, `docker exec -it putio-sync putio-sync setup` asks the same questions. Without
+Compose, see [Without Compose](guides/docker.md#without-compose).
 
-#### Advanced Build with Caching
-
-For faster builds, especially during development, use the enhanced build targets with BuildKit caching:
-
-```bash
-# Optimized inline cache (recommended - works everywhere)
-make docker-build-fast
-
-# Basic BuildKit with inline cache  
-make docker-build
-
-# Local filesystem cache (fastest but requires buildx setup)
-make docker-build-local-cache
-
-# Registry-based cache (best for CI/CD and team collaboration)
-make docker-build-cache
-```
-
-#### Build Performance Features
-
-The enhanced Docker build includes several optimizations:
-
-- **🚀 Dependency Caching**: Dependencies are built in a separate layer that only rebuilds when `Cargo.toml`/`Cargo.lock` change
-- **🔄 BuildKit Mount Cache**: Uses `--mount=type=cache` for Cargo registry and build artifacts
-- **📦 Multi-Stage Optimization**: Separates dependency compilation from source compilation
-- **⚡ Cache Strategies**: Multiple caching options for different use cases
-
-**Cache Performance Comparison:**
-- **No cache**: 5-10 minutes (full rebuild)
-- **Basic cache**: 2-4 minutes (partial dependency reuse)  
-- **Local cache**: 30-90 seconds (full dependency reuse)
-- **Registry cache**: 1-3 minutes (shared across machines)
-
-#### Cache Management
-
-```bash
-# View cache information
-make docker-cache-info
-
-# Clean local cache
-make docker-clean-cache
-
-# Remove old images
-make docker-clean
-```
-
-### Running with Docker
-
-Create a config directory and add your configuration:
-
-```bash
-mkdir -p ~/.putiosync
-cp config.example.toml ~/.putiosync/config.toml
-# Edit ~/.putiosync/config.toml and add your OAuth token
-```
-
-Run the container:
-
-```bash
-docker run -d \
-  --name putio-sync \
-  -v ~/.putiosync:/config \
-  -v ~/Downloads/putio:/downloads \
-  -v ~/Downloads/torrents:/watches \
-  ghcr.io/devclinton/putio-sync:latest \
-  putio-sync download --all --daemon --interval 300
-```
+To build the image yourself, run `docker build -t putio-sync .` in a checkout.
 
 ### Volume Mounts
 
@@ -105,20 +40,14 @@ The image exposes 9742 (Prometheus metrics) and 15432 (web UI and API). Publish 
 you use, for example `-p 15432:15432 -p 9742:9742`, or add the port mappings in the
 Unraid template. The UI is embedded in the binary; no extra volume or file is needed.
 
-```bash
-# The image's default command runs `daemon`, which serves the UI on 15432
-export PUTIO_SYNC_API_TOKEN="$(openssl rand -hex 24)"   # save it: you sign in with it
-docker run -d \
-  --name putio-sync \
-  --restart unless-stopped \
-  -p 15432:15432 -p 9742:9742 \
-  -e PUTIO_SYNC_API_TOKEN \
-  -v ~/.putiosync:/config \
-  -v ~/Downloads/putio:/downloads \
-  ghcr.io/devclinton/putio-sync:latest
-```
+The image's default command is `putio-sync daemon`, which serves the UI on 15432. Set
+`PUTIO_SYNC_API_TOKEN` (for example `openssl rand -hex 24`) to sign in with a token you
+choose; on Unraid, put it in the template's `PUTIO_SYNC_API_TOKEN` variable.
 
-On Unraid, put the token in the template's `PUTIO_SYNC_API_TOKEN` variable instead.
+### Host networking (media server)
+
+TVs find the media server with multicast, which the default bridge network hides. See
+[Play downloads on your TV](guides/media-server.md).
 
 ### Example: Download Daemon
 
@@ -153,10 +82,5 @@ docker run -d \
 ### Docker Compose
 
 [`packaging/docker-compose/compose.yaml`](../../../packaging/docker-compose/compose.yaml) runs the
-daemon with the web UI on port 15432:
-
-```bash
-curl -O https://raw.githubusercontent.com/devclinton/putio-sync/main/packaging/docker-compose/compose.yaml
-docker compose up -d
-docker compose logs putio-sync   # the one-time setup code
-```
+daemon with the web UI on port 15432. See [Set up with Docker and
+Compose](guides/docker.md).

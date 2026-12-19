@@ -1,5 +1,8 @@
 # Set up on Windows
 
+putio-sync isn't in the Windows Package Manager (winget) yet: the submission is in review.
+Use the installer below, or the zip.
+
 **You'll need:** Windows 10 or 11 (x64 or Arm), and a Put.io account.
 
 **You'll end with:** putio-sync running in the background from startup, downloading your
@@ -45,6 +48,21 @@ Open **Put.io Sync Web UI** from the Start menu, or `http://localhost:15432/`. T
 In the background mode, putio-sync runs as the SYSTEM account, which can't see mapped
 network drives such as `Z:`. Use a local disk, or a UNC path like `\\nas\media\putio` that
 the PC can reach without signing in.
+
+## Or use the zip
+
+1. Download `putio-sync-vX.Y.Z-x86_64-pc-windows-msvc.zip` (or `aarch64-` for an Arm PC)
+   from the releases page and extract it.
+2. Optional: add the folder to your PATH, then open a new PowerShell window:
+
+```powershell
+$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+[Environment]::SetEnvironmentVariable("Path", "$userPath;C:\path\to\putio-sync", "User")
+putio-sync --version
+```
+
+Run `putio-sync daemon` yourself to start it. To update, replace `putio-sync.exe` from the
+newer zip. To remove it, delete the folder and take it off your PATH.
 
 ## Keep it updated
 

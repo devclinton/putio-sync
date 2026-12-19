@@ -183,6 +183,110 @@ It prints each file (size, id, date added, Put.io path and local copy) and the t
 then asks before deleting unless `--yes`. It needs the download database (see
 [Database Location](sync-and-watch.md#database-location)). The exit code is non-zero when any delete fails.
 
+### `daemon`
+
+Run putio-sync: sync downloads, watch folders and serve the web UI. This is what the Docker
+image runs. With nothing configured it waits in setup mode (see [Using putio-sync](using.md)).
+
+```bash
+putio-sync daemon
+putio-sync daemon --download-interval 600 --watch ~/torrents
+```
+
+Options include `--download-interval` and `--watch-interval` (seconds; they pin the
+config values), `-w, --watch` (folders to watch), `-f, --filter`, `--on-existing`,
+`--watch-only`, `--download-only`, `--archive-dir` and `--delete-torrents`. Run
+`putio-sync daemon --help` for all of them.
+
+### `server`
+
+Start only the HTTP API, with `-d, --download` and `-w, --watch` to switch on the download
+and watch jobs. Most people want `daemon`.
+
+```bash
+putio-sync server --download --port 15432
+```
+
+`-p, --port` sets the port for every API address, and `-b, --bind` listens on one address
+only (an IP, an interface name or `tailnet`).
+
+### `setup`
+
+Set up putio-sync in the terminal: Put.io, the download folder and what to download. It
+asks what the web wizard asks, runs a dry run and writes the config once. See
+[Using putio-sync](using.md#first-run).
+
+```bash
+putio-sync setup --download-dir /srv/putio --preset video --yes
+```
+
+### `status`
+
+Show system status and health. `-d, --detailed` adds diagnostics and `-j, --json` prints JSON.
+
+```bash
+putio-sync status --detailed
+```
+
+### `health`
+
+A quick health check for scripts and container health checks. The exit code is 0 when healthy
+and 1 when there are issues.
+
+```bash
+putio-sync health && echo healthy
+```
+
+### `debug`
+
+Print debug information for troubleshooting. Look through it before you paste it into a bug
+report, and remove anything private.
+
+```bash
+putio-sync debug
+```
+
+### `queue`
+
+Manage the download queue: `list` (with `--status` and `-o json`), `add`, `pause`,
+`resume`, `remove`, `clear` (finished items), `priority` and `stats`.
+
+```bash
+putio-sync queue list --status pending
+putio-sync queue add --all --filter "*.mkv" --priority 5
+```
+
+### `create`
+
+Deprecated and hidden. Use [`transfers add`](#transfers-add).
+
+### `archive`
+
+Keep a long-term copy of metrics, the database and usage summaries in one archive folder
+(`--dir`, default `<config dir>/archive`). Meant to run from cron or a timer.
+
+```bash
+putio-sync archive db --keep-days 30
+putio-sync archive metrics --prometheus http://192.168.1.60:9090
+putio-sync archive summary --prometheus http://192.168.1.60:9090
+```
+
+- `archive metrics` saves each finished day of 5-minute resource metrics from Prometheus.
+- `archive db` saves a gzipped copy of the database, once a day.
+- `archive summary` writes daily and monthly usage CSVs.
+
+`--require-manifest` stops when the archive folder has no `manifest.jsonl`, which guards
+against an unmounted share. Exit codes: 0 done, 1 bad arguments or config, 2 Prometheus
+error, 3 database error, 4 archive folder error.
+
+### `completions`
+
+Print a shell completion script for bash, zsh, fish, elvish or powershell.
+
+```bash
+putio-sync completions bash > /etc/bash_completion.d/putio-sync
+```
+
 ### `languages`
 
 List the languages the CLI can show, and the one in use. See [Language](configuration.md#language).
@@ -193,7 +297,7 @@ putio-sync languages [--json]
 
 ### `doctor`
 
-Run the health checks and print a report. See [Doctor](#doctor) for what is checked.
+Run the health checks and print a report. See [Doctor](advanced.md#doctor) for what is checked.
 
 ```bash
 putio-sync doctor [OPTIONS]

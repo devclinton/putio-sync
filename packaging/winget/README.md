@@ -1,10 +1,14 @@
 # Windows Package Manager (Winget) Manifests
 
+Status: not available yet. The submission is in review, so `winget install` does not work.
+The version in the manifests comes from the release the workflow processes.
+
 This directory contains the Winget package manifest for installing `putio-sync` on Windows via the Windows Package Manager.
 
 ## Installation (for users)
 
-Once the package is published to the winget-pkgs repository, users can install putio-sync with:
+The winget package is not available yet: the submission to winget-pkgs is in review. Once it
+is accepted, users can install putio-sync with:
 
 ```powershell
 winget install devclinton.putio-sync

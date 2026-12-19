@@ -2,10 +2,10 @@
 
 Features are built with Spec Kit, one numbered feature per branch under
 `specs/`. Shipped changes are in [CHANGELOG.md](CHANGELOG.md). This file lists
-what is queued, in the order planned. Each entry is the starting brief for
+what is built and what is queued, in the order planned. Each entry is the starting brief for
 `/speckit-specify`.
 
-## Queued: onboarding and setup
+## Built
 
 ### 014 Guided tour and in-app help (done)
 
@@ -85,8 +85,6 @@ made by hand.
 Done in `specs/056-usage-profile-wizard/`, with Radarr and Sonarr only (no
 Lidarr). The after-start Radarr/Sonarr check (T019) followed in its own change.
 
-## Queued: features
-
 ### 019 Sign-in options (done)
 
 Besides the API token: a username and password (a sign-in form, and HTTP basic
@@ -111,50 +109,6 @@ name or its release folder. Extras go into the film's `Trailers`,
 `Featurettes`… folders; samples are left out of the library, not deleted.
 Titles that need a metadata lookup (TMDB names, years one off) keep the
 release's name. See `specs/024-organise-movies-putio/`.
-
-### 025 Subtitles (partly done)
-
-Built so far (spec `specs/025-subtitles`): Put.io's own subtitle list for the file
-(OpenSubtitles, folder and embedded), then Whisper when no wanted language is
-found; per-category off; Fetch subtitles from Local files. Built in 050
-(`specs/050-subtitle-matching`): the four modes (**Download only**, **Download,
-then Whisper**, **Whisper only**, **Both** with `.whisper.srt`), the OpenSubtitles
-API lookup by fingerprint, by IMDb/TMDb ID and by the parsed file name, and the
-confidence threshold. Not checked against the live services yet: the 050 tasks
-list a maintainer check with a real key.
-
-Get subtitles for downloaded video in the languages the user picks, from two
-kinds of source: downloads and Whisper transcription.
-
-Downloads are matched in order of confidence, with no guessing model:
-
-1. **Hash**: Put.io's subtitle lookup by the file's OpenSubtitles hash
-   (`opensubtitles_hash`). A hash match is the exact release, so timing is
-   right.
-2. **IDs**: the OpenSubtitles API (user's own API key) queried by the IMDb or
-   TMDb ID, season and episode that Radarr/Sonarr already know, with results
-   ranked by how closely the release name matches (group, source,
-   resolution).
-3. **Name**: for files outside the *arrs, a rule-based filename parse (title,
-   year, `SxxEyy`) used for the same query.
-
-A match below a set confidence is skipped, not saved.
-
-Whisper: putio-sync does not run Whisper itself; it calls any server with the
-OpenAI-style transcription API (faster-whisper-server/speaches, whisper.cpp's
-server), set by URL.
-
-The user picks a mode, globally and per category (and optionally per
-language):
-
-- **Download only**: never transcribe.
-- **Download, then Whisper**: transcribe only when no download matches.
-- **Whisper only**: always transcribe, never download.
-- **Both**: keep the download and a transcription side by side.
-
-Subtitles are saved next to the video as `<video>.<lang>.srt`; in **Both**
-mode the transcription is `<video>.<lang>.whisper.srt` so neither overwrites
-the other.
 
 ### 026 Subtitle translation (done)
 
@@ -187,12 +141,6 @@ Email over SMTP (lettre with rustls, about 0.85 MB), `transfer.stuck` and
 `doctor.problem` events for hooks and both plugin runtimes, and a Settings ›
 Notifications page over email and the bundled ntfy, Discord, Telegram and
 Pushover plugins. See `specs/030-notifications/`.
-
-### 035 Mobile app
-
-The web UI wrapped with Capacitor as an iOS and Android app: connect to a
-putio-sync server by address or QR code, push notifications for the events
-from 030, and share links or torrent files from other apps straight to Put.io.
 
 ### 038 Processing pipeline and its view (done)
 
@@ -392,18 +340,6 @@ SHA-256 and manifest (it starts off), shows what an update changes before making
 the old version back when the new one does not load, and removes registry plugins. The
 doctor warns about withdrawn or delisted ones. See `specs/059-plugin-registry/`.
 
-### 062 Watchlist sources
-
-Add transfers to Put.io from lists the user already keeps, for people who run
-no Radarr or Sonarr. A source is an RSS or Atom feed the user supplies (a
-tracker's feed, a show's feed); each new item's magnet or .torrent link is
-added to Put.io once. Per source: a poll interval, a Put.io folder, include
-and exclude patterns, and the 042 release pre-check before anything is added.
-Seen items are remembered so nothing is added twice, and a dry run lists what
-a source would add. Trakt, Letterboxd and IMDb watchlists are a later step:
-they name titles, not releases, so they need a release search that putio-sync
-does not have. To settle in the spec: whether that step is in scope at all.
-
 ### 063 Library reconciliation (done)
 
 One page, and a doctor check, that compare what is on Put.io, what is on
@@ -492,6 +428,100 @@ result (Check) and always before Add, not for the whole list. The folder
 choice lists top-level folders. `putio-sync search` lists results; adding is
 in the web UI.
 
+### 070 Pick files inside a transfer (done)
+
+Choose which files of one transfer to download, without writing a folder
+rule: a file tree with sizes and tick boxes on the transfer and queue rows,
+"only this file" and "all but this", and the same choice when adding a
+magnet or .torrent from the UI once its file list is known. A choice applies
+to that transfer only and wins over folder rules and glob filters for it;
+unticked files are left on Put.io and shown as skipped by choice (066).
+Queue order and priority already exist and are not part of this.
+
+### 071 Real-Debrid as a full provider, and two providers in one install (done)
+
+Close the gaps 069 left for Real-Debrid (the daemon, Radarr and Sonarr without
+provider folders, `.torrent` and watch folders, the setup wizard and sign-in
+with a code, retry, the one-shot commands, a Providers card in Settings), and
+let one install be signed in to Put.io and Real-Debrid at once, with one queue
+and a choice of where each new download goes. One step per PR; a Put.io
+install sees no change at any step. Built; Real-Debrid stays experimental,
+tested against stand-in servers only. The design is in [specs/071-providers-side-by-side](specs/071-providers-side-by-side/spec.md).
+
+### 073 Download folder guard (done)
+
+Hold the queue, and every Put.io delete, while the download folder is not the
+real one: missing (a share not mounted), without its `.putio-sync-folder`
+marker, unwritable, or not answering. Never create the folder, resume on its
+own within seconds, and say why on Status, Queue, Active, Doctor and
+`putio-sync status`, with **Use this folder** / `putio-sync folder confirm`.
+Watching mounts with inotify and checking watch folders are out of scope.
+Spec: `specs/073-download-folder-guard/`.
+
+## Queued
+
+### 025 Subtitles (partly done)
+
+Built so far (spec `specs/025-subtitles`): Put.io's own subtitle list for the file
+(OpenSubtitles, folder and embedded), then Whisper when no wanted language is
+found; per-category off; Fetch subtitles from Local files. Built in 050
+(`specs/050-subtitle-matching`): the four modes (**Download only**, **Download,
+then Whisper**, **Whisper only**, **Both** with `.whisper.srt`), the OpenSubtitles
+API lookup by fingerprint, by IMDb/TMDb ID and by the parsed file name, and the
+confidence threshold. Not checked against the live services yet: the 050 tasks
+list a maintainer check with a real key.
+
+Get subtitles for downloaded video in the languages the user picks, from two
+kinds of source: downloads and Whisper transcription.
+
+Downloads are matched in order of confidence, with no guessing model:
+
+1. **Hash**: Put.io's subtitle lookup by the file's OpenSubtitles hash
+   (`opensubtitles_hash`). A hash match is the exact release, so timing is
+   right.
+2. **IDs**: the OpenSubtitles API (user's own API key) queried by the IMDb or
+   TMDb ID, season and episode that Radarr/Sonarr already know, with results
+   ranked by how closely the release name matches (group, source,
+   resolution).
+3. **Name**: for files outside the *arrs, a rule-based filename parse (title,
+   year, `SxxEyy`) used for the same query.
+
+A match below a set confidence is skipped, not saved.
+
+Whisper: putio-sync does not run Whisper itself; it calls any server with the
+OpenAI-style transcription API (faster-whisper-server/speaches, whisper.cpp's
+server), set by URL.
+
+The user picks a mode, globally and per category (and optionally per
+language):
+
+- **Download only**: never transcribe.
+- **Download, then Whisper**: transcribe only when no download matches.
+- **Whisper only**: always transcribe, never download.
+- **Both**: keep the download and a transcription side by side.
+
+Subtitles are saved next to the video as `<video>.<lang>.srt`; in **Both**
+mode the transcription is `<video>.<lang>.whisper.srt` so neither overwrites
+the other.
+
+### 035 Mobile app
+
+The web UI wrapped with Capacitor as an iOS and Android app: connect to a
+putio-sync server by address or QR code, push notifications for the events
+from 030, and share links or torrent files from other apps straight to Put.io.
+
+### 062 Watchlist sources
+
+Add transfers to Put.io from lists the user already keeps, for people who run
+no Radarr or Sonarr. A source is an RSS or Atom feed the user supplies (a
+tracker's feed, a show's feed); each new item's magnet or .torrent link is
+added to Put.io once. Per source: a poll interval, a Put.io folder, include
+and exclude patterns, and the 042 release pre-check before anything is added.
+Seen items are remembered so nothing is added twice, and a dry run lists what
+a source would add. Trakt, Letterboxd and IMDb watchlists are a later step:
+they name titles, not releases, so they need a release search that putio-sync
+does not have. To settle in the spec: whether that step is in scope at all.
+
 ### 069 Other cloud providers
 
 Work with Real-Debrid, AllDebrid, Premiumize and TorBox as well as Put.io.
@@ -539,26 +569,6 @@ download, delete. Still to do for it: the daemon and the browser wizard,
 Real-Debrid's sign-in with a code, Radarr and Sonarr without folders, and
 `.torrent` upload through the API. Then the other three providers.
 
-### 070 Pick files inside a transfer (done)
-
-Choose which files of one transfer to download, without writing a folder
-rule: a file tree with sizes and tick boxes on the transfer and queue rows,
-"only this file" and "all but this", and the same choice when adding a
-magnet or .torrent from the UI once its file list is known. A choice applies
-to that transfer only and wins over folder rules and glob filters for it;
-unticked files are left on Put.io and shown as skipped by choice (066).
-Queue order and priority already exist and are not part of this.
-
-### 071 Real-Debrid as a full provider, and two providers in one install
-
-Close the gaps 069 left for Real-Debrid (the daemon, Radarr and Sonarr without
-provider folders, `.torrent` and watch folders, the setup wizard and sign-in
-with a code, retry, the one-shot commands, a Providers card in Settings), and
-let one install be signed in to Put.io and Real-Debrid at once, with one queue
-and a choice of where each new download goes. One step per PR; a Put.io
-install sees no change at any step. Built; Real-Debrid stays experimental,
-tested against stand-in servers only. The design is in [specs/071-providers-side-by-side](specs/071-providers-side-by-side/spec.md).
-
 ### 072 Usage and error reports from the web UI
 
 The web UI reports which pages, settings sections and features are used,
@@ -572,16 +582,6 @@ review screen or a card after sign-in, with Yes ticked; nothing is recorded
 or sent until they answer, and one switch in Settings › Advanced changes it.
 Prompted by the 071 syntax error that only showed up in a browser on the
 NAS. Spec: `specs/072-ui-telemetry/`.
-
-### 073 Download folder guard (done)
-
-Hold the queue, and every Put.io delete, while the download folder is not the
-real one: missing (a share not mounted), without its `.putio-sync-folder`
-marker, unwritable, or not answering. Never create the folder, resume on its
-own within seconds, and say why on Status, Queue, Active, Doctor and
-`putio-sync status`, with **Use this folder** / `putio-sync folder confirm`.
-Watching mounts with inotify and checking watch folders are out of scope.
-Spec: `specs/073-download-folder-guard/`.
 
 ### Magnet file lists from peers (deferred from 043)
 

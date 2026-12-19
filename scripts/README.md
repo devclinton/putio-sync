@@ -88,7 +88,7 @@ bash scripts/pre-release-check.sh 0.1.2
 vim Cargo.toml
 
 # Update CHANGELOG.md
-vim putio-sync-cli/CHANGELOG.md
+vim CHANGELOG.md
 
 # Update package versions
 vim snap/snapcraft.yaml

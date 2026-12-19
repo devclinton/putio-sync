@@ -1,20 +1,22 @@
 # Home-server app stores
 
+None of these is submitted: all submissions are on hold. Until a store lists putio-sync, users install it as a custom app or template URL.
+
 Listings for the app stores that home-server owners browse. Each one installs the
 release image `ghcr.io/devclinton/putio-sync`, so nothing here builds anything.
 
 | Store | Files | Status |
 |-------|-------|--------|
-| Unraid Community Applications | [`unraid/putio-sync.xml`](unraid/putio-sync.xml) | Ready to submit |
-| Umbrel App Store | [`umbrel/putio-sync/`](umbrel/putio-sync/) | Needs a release digest |
-| CasaOS / ZimaOS App Store | [`casaos/putio-sync/`](casaos/putio-sync/) | Ready to submit after the first release |
-| TrueNAS SCALE Apps (community train) | [`truenas/putio-sync/`](truenas/putio-sync/) | Ready to submit: open an issue first, then the PR |
+| Unraid Community Applications | [`unraid/putio-sync.xml`](unraid/putio-sync.xml) | On hold, not submitted |
+| Umbrel App Store | [`umbrel/putio-sync/`](umbrel/putio-sync/) | On hold, not submitted |
+| CasaOS / ZimaOS App Store | [`casaos/putio-sync/`](casaos/putio-sync/) | On hold, not submitted |
+| TrueNAS SCALE Apps (community train) | [`truenas/putio-sync/`](truenas/putio-sync/) | On hold, not submitted |
 | Runtipi, Portainer, Dockge (and TrueNAS until it's listed) | [`docker-compose/compose.yaml`](docker-compose/compose.yaml) | Custom app; Runtipi's official store takes no new apps |
 
 ## Before any submission
 
 1. The repository and the ghcr package are public, and the repository has a `LICENSE`.
-2. A tagged release exists (`v0.1.1` or later), so the image has a version tag and an
+2. A tagged release exists (`v<version>`), so the image has a version tag and an
    arm64 build. Pushes to main build amd64 only.
 3. Two-factor authentication is on for the GitHub account (Unraid requires it).
 4. Every listing says putio-sync is unofficial and not affiliated with Put.io, and the
@@ -50,7 +52,7 @@ Both copies set `TemplateURL` to the unraid-templates raw URL.
 
 1. After the release, get the multi-arch digest and replace
    `REPLACE_WITH_RELEASE_DIGEST`:
-   `docker buildx imagetools inspect ghcr.io/devclinton/putio-sync:0.1.1`
+   `docker buildx imagetools inspect ghcr.io/devclinton/putio-sync:<version>`
 2. Fork `getumbrel/umbrel-apps`, copy `umbrel/putio-sync/` to the repository root, run
    `npm run lint:apps -- putio-sync --check-images`, and test on umbrelOS (amd64 and
    arm64 if you can).
@@ -115,4 +117,4 @@ semver.
 
 ## Custom apps (Runtipi, TrueNAS SCALE, Portainer, Dockge)
 
-Point users at `docker-compose/compose.yaml`; INSTALLATION.md has the steps.
+Point users at `docker-compose/compose.yaml`; the guides under `site/book/src/guides/` have the steps.
