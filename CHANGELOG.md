@@ -12,6 +12,13 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Audited the docs for stale, missing and repeated content, and proposed one
+  owning page per topic
+  ([specs/075-docs-and-assets/audit.md](specs/075-docs-and-assets/audit.md)).
+  No doc pages change until the structure is approved.
+
 ### Security
 
 - Updated the bundled SQLite to 3.54 (libsqlite3-sys 0.40) for RUSTSEC-2026-0459, where
