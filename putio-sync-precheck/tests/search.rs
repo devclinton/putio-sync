@@ -488,8 +488,10 @@ async fn a_server_that_does_not_answer_times_out() {
     });
     let mut cfg = config(format!("http://127.0.0.1:{port}/1/api"));
     cfg.timeout_secs = 1;
+    // Built before the clock starts: a process's first client can take seconds on macOS
+    let torznab = Torznab::new(&cfg).unwrap();
     let started = std::time::Instant::now();
-    let error = Torznab::new(&cfg).unwrap().caps().await.unwrap_err();
+    let error = torznab.caps().await.unwrap_err();
     assert_eq!(error, SearchError::Timeout);
     assert!(started.elapsed() < Duration::from_secs(4));
     says_nothing(&error);
