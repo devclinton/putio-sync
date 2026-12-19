@@ -1,6 +1,6 @@
 # 36: Stop two more timing tests failing on a busy machine
 
-**Status:** in progress. **Type:** `test:`. **Branch:** `test/timing-under-load-2`
+**Status:** done. **Type:** `test:`. **Branch:** `test/timing-under-load-2`
 
 ## Goal
 
@@ -36,7 +36,13 @@ and check that the tests still fail.
 
 ## Success criteria
 
-- [ ] At least one failure under load before the change, none in 10 runs after it
-- [ ] Each test still fails when the limit it checks is broken
-- [ ] Build, test, clippy and fmt pass for the workspace
-- [ ] Independent review of the diff against this plan
+- [x] At least one failure under load before the change, none in 10 runs after it
+- [x] Each test still fails when the limit it checks is broken
+- [x] Build, test, clippy and fmt pass for the workspace
+- [x] Independent review of the diff against this plan
+
+Evidence (2026-12-18, rustc 1.96.0): under 33 busy loops on 11 cores, precheck failed 4/10 before
+and 0/10 after; arr failed 0/10 both ways (its earlier failure was the cold first client, not CPU).
+Raising the precheck timeout, the arr overall limit or the arr probe limit to 30 s each fails its
+timing assert. Build, clippy, fmt, workspace tests (3420 passed, 0 failed) and `make ci` passed.
+Review: ready, no changes.
