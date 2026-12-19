@@ -80,6 +80,15 @@ else
 fi
 echo ""
 
+print_step "Testing the channel listing scripts (feature 075)..."
+if python3 -m unittest discover -s scripts/channels/tests -t scripts/channels/tests; then
+    print_success "Channel script tests passed"
+else
+    print_error "Channel script tests failed"
+    exit 1
+fi
+echo ""
+
 # Dependency advisories. Skipped when cargo-audit is not installed
 # (cargo install cargo-audit --locked); CI always runs it. Keep the ignore list in
 # sync with the audit job in .github/workflows/ci.yml.

@@ -45,8 +45,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.get_version.outputs.version }}
         run: |
-          bash scripts/changelog-section.sh "${VERSION#v}" > /tmp/changelog.txt
-          [ -s /tmp/changelog.txt ] || echo "Release ${VERSION}" > /tmp/changelog.txt
+          if python3 scripts/channels/run.py github_release --version "$VERSION" >/dev/null; then
+            cp "target/channels/release-notes-${VERSION#v}.md" /tmp/changelog.txt
+          else
+            echo "Release ${VERSION}" > /tmp/changelog.txt
+          fi
           if gh release view "$VERSION" >/dev/null 2>&1; then
             echo "Release $VERSION exists; rebuilding its assets"
           else

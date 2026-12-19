@@ -63,6 +63,14 @@ jobs:
       - name: Build and push by digest
         env:
           PLATFORM: ${{ matrix.platform }}
+          # BEGIN channels:docker-labels (written by `make channels` from packaging/listing.toml)
+          OCI_TITLE: "putio-sync"
+          OCI_DESCRIPTION: "putio-sync downloads finished Put.io transfers to a NAS, server or desktop and keeps them in sync. It sends .torrent and magnet files from a watch folder to Put.io, and works as a download client for Radarr and Sonarr. A web UI walks you through setup and shows the queue, transfers, history and stats. It is a single native binary written in Rust and very light on resources: on a home NAS the daemon idles at about 33 MB of memory. putio-sync is unofficial and not affiliated with Put.io."
+          OCI_URL: "https://devclinton.github.io/putio-sync/"
+          OCI_DOCUMENTATION: "https://devclinton.github.io/putio-sync/docs/docker.html"
+          OCI_LICENSES: "MIT"
+          OCI_VENDOR: "putio-sync"
+          # END channels:docker-labels
         run: |
           mkdir -p digests
           for target in runtime runtime-ffmpeg dev dev-ffmpeg; do
@@ -70,6 +78,12 @@ jobs:
               --platform "$PLATFORM" \
               --build-arg PUTIO_SYNC_GIT_SHA=${{ github.sha }} \
               --build-arg PUTIO_SYNC_IMAGE=ghcr.io/${{ github.repository }} \
+              --label "org.opencontainers.image.title=$OCI_TITLE" \
+              --label "org.opencontainers.image.description=$OCI_DESCRIPTION" \
+              --label "org.opencontainers.image.url=$OCI_URL" \
+              --label "org.opencontainers.image.documentation=$OCI_DOCUMENTATION" \
+              --label "org.opencontainers.image.licenses=$OCI_LICENSES" \
+              --label "org.opencontainers.image.vendor=$OCI_VENDOR" \
               --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
               --label org.opencontainers.image.revision=${{ github.sha }} \
               --output "type=image,name=${IMAGE},push-by-digest=true,name-canonical=true,push=true" \

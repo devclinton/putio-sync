@@ -30,7 +30,7 @@
 "8b9d327223a6": "{0}Dodatki medialne.⟦ 1⟧ Opcjonalny serwer {2} dla telewizorów i {3}, napisów i tłumaczenia napisów. {1}",
 "8e3df45a49db": "Skopiowany",
 "940835f0f768": "Biegnie wszędzie tam, gdzie {0} robi. Najpierw edytuj ścieżkę pobierania w pliku.",
-"9d1591cad2cb": "{0} pobrań zakończone {1} przesyła do twojego NAS lub serwera, wysyła torrenty do {2} i działa jako klient pobierania dla {3} i {4}. Jeden mały plik binarny z internetowym interfejsem użytkownika.",
+"9b7b0c4ae8b2": "{0} pobrań zakończonych {1} przesyła do NAS, serwera lub pulpitu i synchronizuje je. Wysyła pliki .torrent i magnet z folderu zegarka do {2} i działa jako klient pobierania dla {3} i {4}.",
 "a5b002ffe352": "Serwer domowy",
 "a774d8f96b64": "{0}Web UI do wszystkiego.⟦ 1⟧ Kreator konfiguracji, status, kolejka, {2} przeglądarka, historia, statystyki, dzienniki i ustawienia, na pulpicie lub telefonie, w 27 językach. {1}",
 "a7ce03afaad0": "Najnowsze wydanie to {0}{1}{2}. {3}Uwagi do wydania i wszystkie pliki do pobrania{4}. Po zainstalowaniu otwórz {5} i wprowadź kod instalacyjny z dziennika.",
@@ -52,6 +52,6 @@
 "f4c667a46ce4": "{0} i {1}",
 "f4f502f41c37": "Przejdź do instrukcji instalacji",
 "f58ba492f960": "{0} jest niezależnym projektem open-source i nie jest powiązany z {1}.",
-"faff84cdb2e1": "{0}: synchronizuj NAS z {1}",
+"fb5a9adc5089": "{0}: synchronizacja {1} z twoim NAS lub serwerem, z demonem i interfejsem internetowym",
 "fd6c3ebf7bef": "Zainstalować"
 }
