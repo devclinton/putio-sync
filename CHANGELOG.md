@@ -19,6 +19,9 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Fixed
 
+- Two processes opening an older database at once (a command while the daemon starts) no
+  longer fail with "database is locked" when the database still uses the older journal
+  mode, or when its pipeline table from before 0.2.0 needs rebuilding.
 - Removing a finished item in Radarr or Sonarr, freeing up space and the storage budget
   no longer delete a Put.io file while a verify run's problem with its local copy is
   open: a mismatch from a report-only run or on a file changed after download, or a local

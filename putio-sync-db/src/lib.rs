@@ -157,7 +157,12 @@ impl Database {
             // 20 MB page cache per connection (negative means KiB) and temp tables in memory
             .pragma("cache_size", "-20000")
             .pragma("temp_store", "memory")
-            .busy_timeout(Duration::from_secs(10));
+            .busy_timeout(BUSY_TIMEOUT);
+
+        // Switch an older rollback-journal file to WAL once, before the pool's connections
+        // each ask for it: the switch needs an exclusive lock, and SQLite does not wait on
+        // the busy timeout for it, so two processes opening at once could fail
+        switch_to_wal(path, BUSY_TIMEOUT).await?;
 
         // Create connection pool
         let pool = SqlitePoolOptions::new()
@@ -720,9 +725,20 @@ impl Database {
             .execute(&mut *conn)
             .await
             .map_err(tracked(DbOp::Migrate, ctx))?;
-        let result: Result<(), sqlx::Error> = async {
-            sqlx::query("BEGIN").execute(&mut *conn).await?;
-            let steps: Result<(), sqlx::Error> = async {
+        let result: Result<bool, sqlx::Error> = async {
+            // IMMEDIATE takes the write lock now, so a second process opening at once
+            // waits here instead of failing at its first write
+            sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await?;
+            let steps: Result<bool, sqlx::Error> = async {
+                // Another process may have rebuilt it while this one waited for the lock
+                let (sql,): (String,) = sqlx::query_as(
+                    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'pipeline_steps'",
+                )
+                .fetch_one(&mut *conn)
+                .await?;
+                if sql.contains("'translate'") {
+                    return Ok(false);
+                }
                 sqlx::query("DROP TABLE IF EXISTS pipeline_steps_new")
                     .execute(&mut *conn)
                     .await?;
@@ -748,11 +764,14 @@ impl Database {
                         "foreign_key_check failed after rebuilding pipeline_steps".into(),
                     ));
                 }
-                Ok(())
+                Ok(true)
             }
             .await;
             match steps {
-                Ok(()) => sqlx::query("COMMIT").execute(&mut *conn).await.map(|_| ()),
+                Ok(rebuilt) => sqlx::query("COMMIT")
+                    .execute(&mut *conn)
+                    .await
+                    .map(|_| rebuilt),
                 Err(e) => {
                     let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
                     Err(e)
@@ -764,8 +783,11 @@ impl Database {
             .execute(&mut *conn)
             .await
             .map_err(tracked(DbOp::Migrate, ctx))?;
-        result.map_err(tracked(DbOp::Migrate, ctx))?;
-        info!("Rebuilt pipeline_steps for the subtitle and translation step kinds");
+        if result.map_err(tracked(DbOp::Migrate, ctx))? {
+            info!("Rebuilt pipeline_steps for the subtitle and translation step kinds");
+        } else {
+            debug!("pipeline_steps rebuilt by another process");
+        }
         Ok(())
     }
 
@@ -974,6 +996,53 @@ pub fn restrict_permissions(path: &Path) {
     }
     #[cfg(not(unix))]
     let _ = path;
+}
+
+/// How long a connection waits on another process's lock
+const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Put the database at `path` in WAL mode on one connection, retrying while another
+/// process holds a lock, for up to `wait`. A file already in WAL mode returns at once.
+async fn switch_to_wal(path: &Path, wait: Duration) -> DbResult<()> {
+    use sqlx::Connection;
+    let ctx = "Failed to switch the database to WAL";
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true)
+        .busy_timeout(wait);
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        let attempt: Result<String, sqlx::Error> = async {
+            let mut conn = sqlx::SqliteConnection::connect_with(&options).await?;
+            let mode: (String,) = sqlx::query_as("PRAGMA journal_mode = WAL")
+                .fetch_one(&mut conn)
+                .await?;
+            conn.close().await?;
+            Ok(mode.0)
+        }
+        .await;
+        let locked = match &attempt {
+            Ok(mode) if mode.eq_ignore_ascii_case("wal") => return Ok(()),
+            // SQLite answers with the old mode when it could not change it
+            Ok(_) => true,
+            // SQLITE_BUSY and its extended codes (BUSY_RECOVERY, BUSY_SNAPSHOT, …)
+            Err(sqlx::Error::Database(e)) => e
+                .code()
+                .and_then(|c| c.parse::<i32>().ok())
+                .is_some_and(|c| c & 0xff == 5),
+            Err(_) => false,
+        };
+        if !locked || std::time::Instant::now() >= deadline {
+            return match attempt {
+                Ok(mode) => Err(tracked(DbOp::Migrate, ctx)(sqlx::Error::Protocol(format!(
+                    "journal mode stayed {mode}"
+                )))),
+                Err(e) => Err(tracked(DbOp::Migrate, ctx)(e)),
+            };
+        }
+        debug!("Database is locked by another process; retrying the switch to WAL");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 #[cfg(test)]
