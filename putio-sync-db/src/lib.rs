@@ -91,7 +91,7 @@ use sqlx::sqlite::{
 };
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
 /// Database connection pool and management
 pub struct Database {
@@ -1002,14 +1002,16 @@ pub fn restrict_permissions(path: &Path) {
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Put the database at `path` in WAL mode on one connection, retrying while another
-/// process holds a lock, for up to `wait`. A file already in WAL mode returns at once.
+/// process holds a lock, for up to `wait`. A file already in WAL mode returns at once. A
+/// filesystem that keeps another mode is warned about and used as it is, as before.
 async fn switch_to_wal(path: &Path, wait: Duration) -> DbResult<()> {
     use sqlx::Connection;
     let ctx = "Failed to switch the database to WAL";
+    // Short per attempt, so all attempts together stay near `wait`
     let options = SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(true)
-        .busy_timeout(wait);
+        .busy_timeout(wait.min(Duration::from_secs(1)));
     let deadline = std::time::Instant::now() + wait;
     loop {
         let attempt: Result<String, sqlx::Error> = async {
@@ -1034,9 +1036,10 @@ async fn switch_to_wal(path: &Path, wait: Duration) -> DbResult<()> {
         };
         if !locked || std::time::Instant::now() >= deadline {
             return match attempt {
-                Ok(mode) => Err(tracked(DbOp::Migrate, ctx)(sqlx::Error::Protocol(format!(
-                    "journal mode stayed {mode}"
-                )))),
+                Ok(mode) => {
+                    warn!(mode = %mode, "The database could not be switched to WAL; using it as it is");
+                    Ok(())
+                }
                 Err(e) => Err(tracked(DbOp::Migrate, ctx)(e)),
             };
         }
