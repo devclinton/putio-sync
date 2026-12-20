@@ -1,6 +1,6 @@
 # 37: Keep Put.io's copy while a verify run's problem with the local file is open
 
-**Status:** proposed. **Type:** `fix:`. **Branch:** `fix/keep-putio-copy-on-open-verify-problem`
+**Status:** done. **Type:** `fix:`. **Branch:** `fix/keep-putio-copy-on-open-verify-problem`
 
 ## Goal
 
@@ -28,6 +28,11 @@ Two paths then delete Put.io's copy while the local file is missing or differs (
 One extra condition in both queries: no open `verify_problems` row for the file, whatever its result.
 Any open problem means the local copy is in doubt, and keeping Put.io's copy is the safe side. When
 a later check passes, the problem closes and the file counts again. No schema change, no new API.
+
+A problem closes only when a later check passes: a verify run that passes the file
+(`putio-sync-download/src/verify.rs:686`) or a download that verifies (`manager.rs:2022`). A file
+that is fine again but was never rechecked keeps Put.io's copy until the next verify run. That is
+the safe side; running a verify run clears it.
 Docs: CHANGELOG (Unreleased/Fixed), the plan 33 known limit, and the doc comments of both methods.
 
 ## Files touched
@@ -47,7 +52,13 @@ Docs: CHANGELOG (Unreleased/Fixed), the plan 33 known limit, and the doc comment
 
 ## Success criteria
 
-- [ ] Tests 1 to 3 fail before the fix and pass after it
-- [ ] Existing `freeable`, `local_vouched` and storage free-up tests still pass
-- [ ] Build, test, clippy and fmt pass for the workspace, and `make ci` passes
-- [ ] Independent review of the diff against this plan
+- [x] Tests 1 to 3 fail before the fix and pass after it
+- [x] Existing `freeable`, `local_vouched` and storage free-up tests still pass
+- [x] Build, test, clippy and fmt pass for the workspace, and `make ci` passes
+- [x] Independent review of the diff against this plan
+
+Evidence (2026-12-20, rustc 1.96.0): the three new tests failed before the fix (freeable listed
+the file, local_vouched was true, /files/delete was called) and pass after it. Build, clippy, fmt,
+workspace tests (3423 passed, 0 failed) and `make ci` passed. Review: ready; the note above on how
+problems close was added from it. The book page `site/book/src/radarr-and-sonarr.md` was also
+updated.
