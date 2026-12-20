@@ -30,7 +30,6 @@
 "8b9d327223a6": "{0}Medieextra.{1} En valfri {2} server för TV:er och {3}, undertexter och undertexteröversättning.",
 "8e3df45a49db": "Kopierat",
 "940835f0f768": "Körs överallt där {0} körs. Ändra nedladdningssökvägen i filen först.",
-"9d1591cad2cb": "{0} nedladdningar slutförda {1} överföringar till din NAS eller server, skickar torrents till {2} och fungerar som en nedladdningsklient för {3} och {4}. En liten binär fil med en webbläsarsökväg.",
 "a5b002ffe352": "Hemserver",
 "a774d8f96b64": "{0}En webbaserad användargränssnitt för allt.{1} Inställningsverktyg, status, kö, {2} webbläsare, historik, statistik, loggar och inställningar, på skrivbord eller telefon, på 27 språk.",
 "ab12f9a62b25": "Överföringsidan på en telefon.",
@@ -51,6 +50,5 @@
 "f4c667a46ce4": "{0} och {1}",
 "f4f502f41c37": "Gå till installationsinstruktionerna",
 "f58ba492f960": "{0} är ett oberoende, öppet källkodsprojekt och är inte anslutet till {1}.",
-"faff84cdb2e1": "{0}: håll en NAS synkroniserad med {1}",
 "fd6c3ebf7bef": "Installera"
 }

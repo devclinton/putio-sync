@@ -30,7 +30,7 @@
 "8b9d327223a6": "{0}Media ekstra.⟦ 1⟧ Server {2} opsional untuk TV dan {3}, subtitle, dan terjemahan subtitle. {1}",
 "8e3df45a49db": "Disalin",
 "940835f0f768": "Berjalan di mana saja {0} lakukan. Edit jalur unduhan dalam file terlebih dahulu.",
-"9d1591cad2cb": "{0} unduhan selesai {1} ditransfer ke NAS atau server Anda, mengirim torrent ke {2}, dan berfungsi sebagai klien unduhan untuk {3} dan {4}. Satu biner kecil dengan UI web.",
+"9b7b0c4ae8b2": "{0} unduhan selesai {1} ditransfer ke NAS, server, atau desktop dan tetap sinkron. Ini mengirim file .torrent dan magnet dari folder jam tangan ke {2}, dan berfungsi sebagai klien unduhan untuk {3} dan {4}.",
 "a5b002ffe352": "Server rumah",
 "a774d8f96b64": "{0}UI web untuk semuanya.⟦ 1⟧ Wizard pengaturan, status, antrian, {2} browser, riwayat, statistik, log, dan pengaturan, di desktop atau ponsel, dalam 27 bahasa. {1}",
 "a7ce03afaad0": "Rilis terbaru adalah {0}{1}{2}. {3}Rilis catatan dan semua unduhan{4}. Setelah menginstal, buka {5} dan masukkan kode pengaturan dari log.",
@@ -52,6 +52,6 @@
 "f4c667a46ce4": "{0} dan {1}",
 "f4f502f41c37": "Pergi ke instruksi pemasangan",
 "f58ba492f960": "{0} adalah proyek sumber terbuka yang independen dan tidak berafiliasi dengan {1}.",
-"faff84cdb2e1": "{0}: jaga agar NAS tetap sinkron dengan {1}",
+"fb5a9adc5089": "{0}: sinkronkan {1} ke NAS atau server Anda, dengan daemon dan UI web",
 "fd6c3ebf7bef": "Memasang"
 }

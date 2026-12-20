@@ -60,6 +60,16 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
             type=sha
+          # BEGIN channels:docker-labels (written by `make channels` from packaging/listing.toml)
+          labels: |
+            org.opencontainers.image.title=putio-sync
+            org.opencontainers.image.description=putio-sync downloads finished Put.io transfers to a NAS, server or desktop and keeps them in sync. It sends .torrent and magnet files from a watch folder to Put.io, and works as a download client for Radarr and Sonarr. A web UI walks you through setup and shows the queue, transfers, history and stats. It is a single native binary written in Rust and very light on resources: on a home NAS the daemon idles at about 33 MB of memory. putio-sync is unofficial and not affiliated with Put.io.
+            org.opencontainers.image.url=https://devclinton.github.io/putio-sync/
+            org.opencontainers.image.source=https://github.com/devclinton/putio-sync
+            org.opencontainers.image.documentation=https://devclinton.github.io/putio-sync/docs/docker.html
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.vendor=putio-sync
+          # END channels:docker-labels
 
       - name: Build and push Docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

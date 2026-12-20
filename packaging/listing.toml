@@ -1,0 +1,108 @@
+# One source for the store and site listings (feature 075).
+#
+# Edit here, then run `make channels` to rewrite each channel's files and see
+# the diff. Version comes from Cargo.toml and release notes from CHANGELOG.md.
+# Digests and checksums are release values and stay as found.
+# See scripts/README.md, "Channel metadata".
+
+name = "putio-sync"
+# Snap's display name; other stores show `name`
+title = "Put.io Sync"
+# One line, at most 78 characters (Snap's limit). No trailing period (Homebrew).
+summary = "Sync Put.io to your NAS or server, with a daemon and web UI"
+
+# Plain paragraphs, separated by a blank line. Channels wrap them as they need.
+description = """
+putio-sync downloads finished Put.io transfers to a NAS, server or desktop and keeps them in sync. It sends .torrent and magnet files from a watch folder to Put.io, and works as a download client for Radarr and Sonarr.
+
+A web UI walks you through setup and shows the queue, transfers, history and stats. It is a single native binary written in Rust and very light on resources: on a home NAS the daemon idles at about 33 MB of memory.
+"""
+
+# Appended to every store description
+unofficial_note = "putio-sync is unofficial and not affiliated with Put.io."
+
+# Used by the longer listings (Snap, Debian, the Docker README)
+features = [
+  "Background daemon with a web UI (port 15432) in 40 languages that works on desktop and phone, in light or dark mode, with a setup wizard",
+  "Status, download queue, Put.io file browser, transfers, history, stats and logs pages",
+  "Parallel, resumable downloads, each checked against Put.io's checksum, with bandwidth schedules by time of day",
+  "Per-folder rules: video, audio or ebook presets, blocked file types, skip or delete from Put.io after download",
+  "Add magnet links and .torrent files from the web UI, or drop them into a watch folder",
+  "Radarr and Sonarr can use putio-sync as a download client, and fake releases (an .exe posing as a movie) are rejected first; autobrr, cross-seed and phone apps can use its qBittorrent Web API",
+  "Doctor page that finds stalled or failed transfers, duplicates, leftover .torrent files and a full Put.io account, with one-click fixes",
+  "Put.io storage warnings, empty-folder cleanup, and a hold on new downloads when the local disk runs low",
+  "Subtitles from OpenSubtitles",
+  "Prometheus metrics (port 9742) with a ready-made Grafana dashboard",
+]
+
+# winget Tags, TrueNAS keywords
+keywords = ["putio", "download", "sync", "torrent", "radarr", "sonarr", "media"]
+
+# Repo path; channels build the raw GitHub URL from it
+icon = "snap/gui/putio-sync.png"
+
+[links]
+homepage = "https://devclinton.github.io/putio-sync/"
+source = "https://github.com/devclinton/putio-sync"
+issues = "https://github.com/devclinton/putio-sync/issues"
+docs = "https://devclinton.github.io/putio-sync/docs/"
+docker_docs = "https://devclinton.github.io/putio-sync/docs/docker.html"
+changelog = "https://github.com/devclinton/putio-sync/blob/main/CHANGELOG.md"
+releases = "https://github.com/devclinton/putio-sync/releases"
+
+# File names in site/screenshots/ (listed in site/screenshots/manifest.json)
+[screenshots]
+casaos = ["status-desktop-light.png", "transfers-desktop-light.png", "settings-desktop-light.png"]
+
+# A sentence added to the first paragraph, saying where downloads go on that store
+[container.home_server_paths]
+umbrel = "Downloads go to your Umbrel's Downloads folder, where your media apps can find them."
+casaos = "Downloads go to /DATA/Downloads."
+unraid = "Downloads go to the array."
+
+# Store-specific paragraphs, added after the description and before the
+# unofficial note. Lines that start with spaces are kept as they are.
+[extra]
+snap = """
+Getting started:
+
+  sudo snap start --enable putio-sync.daemon
+  sudo snap logs -n 50 putio-sync.daemon
+
+The log shows a one-time setup code. Open http://<host>:15432/, enter the code, and the setup wizard connects Put.io and picks what to download. Settings live in /var/snap/putio-sync/common/config.toml, and downloads go to /var/snap/putio-sync/common/downloads unless you change target_directory. To download to /media or /mnt, run:
+
+  sudo snap connect putio-sync:removable-media
+
+Guides for each platform and for Radarr and Sonarr are on the website.
+"""
+unraid = "On first start it prints a setup code in the container log; open the web UI and enter the code, or the Web UI token below."
+umbrel = "When the setup wizard asks for a code, enter the password shown on this page."
+
+# Snap's "In other languages" paragraphs, in this order
+[translations.zh]
+heading = "中文:"
+description = "putio-sync 将您的 Put.io 文件下载到 NAS、服务器或电脑，并保持同步。它支持断点续传，提供 35 种语言的网页界面，还可作为 Radarr 和 Sonarr 的下载客户端。与 Put.io 无关联。"
+
+[translations.hi]
+heading = "हिन्दी:"
+description = "putio-sync आपकी Put.io फ़ाइलें NAS, सर्वर या डेस्कटॉप पर डाउनलोड करता है और उन्हें सिंक रखता है। यह रुके हुए डाउनलोड वहीं से फिर शुरू करता है, 35 भाषाओं में वेब इंटरफ़ेस देता है और Radarr व Sonarr के लिए डाउनलोड क्लाइंट का काम करता है। Put.io से संबद्ध नहीं है।"
+
+[translations.es]
+heading = "Español:"
+description = "putio-sync descarga sus archivos de Put.io a un NAS, un servidor o un equipo de escritorio y los mantiene sincronizados. Reanuda las descargas interrumpidas, tiene una interfaz web en 35 idiomas y funciona como cliente de descarga para Radarr y Sonarr. No está afiliado a Put.io."
+
+[translations.ar]
+heading = "العربية:"
+description = "يقوم putio-sync بتنزيل ملفاتك من Put.io إلى جهاز NAS أو خادم أو حاسوب مكتبي ويبقيها متزامنة. يستأنف التنزيلات المتوقفة، ويوفر واجهة ويب بـ 35 لغة، ويعمل كعميل تنزيل لـ Radarr وSonarr. غير تابع لـ Put.io."
+
+[translations.fr]
+heading = "Français :"
+description = "putio-sync télécharge vos fichiers Put.io sur un NAS, un serveur ou un ordinateur de bureau et les garde synchronisés. Il reprend les téléchargements interrompus, propose une interface web en 35 langues et sert de client de téléchargement pour Radarr et Sonarr. Non affilié à Put.io."
+
+[translations.bn]
+heading = "বাংলা:"
+description = "putio-sync আপনার Put.io ফাইলগুলো NAS, সার্ভার বা ডেস্কটপে ডাউনলোড করে এবং সেগুলো সিঙ্কে রাখে। থেমে যাওয়া ডাউনলোড যেখানে থেমেছিল সেখান থেকে আবার শুরু করে, ৩৫টি ভাষায় ওয়েব ইন্টারফেস দেয় এবং Radarr ও Sonarr-এর ডাউনলোড ক্লায়েন্ট হিসেবে কাজ করে। Put.io-এর সাথে সম্পর্কিত নয়।"
+
+[translations.pt]
+heading = "Português:"
+description = "putio-sync baixa seus arquivos do Put.io para um NAS, servidor ou computador e os mantém sincronizados. Ele retoma downloads interrompidos, tem uma interface web em 35 idiomas e funciona como cliente de download para Radarr e Sonarr. Não é afiliado ao Put.io."

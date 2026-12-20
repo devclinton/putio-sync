@@ -10,7 +10,7 @@
   <Support>https://devclinton.github.io/putio-sync/docs/</Support>
   <Project>https://devclinton.github.io/putio-sync/</Project>
   <ReadMe>https://devclinton.github.io/putio-sync/docs/docker.html</ReadMe>
-  <Overview>Unofficial sync daemon for Put.io, not affiliated with Put.io. It downloads finished Put.io transfers to the array, sends .torrent and .magnet files from a watch folder to Put.io, and acts as a download client for Radarr and Sonarr. A web UI on port 15432 sets it up and shows the queue, transfers and stats. On first start it prints a setup code in the container log; open the web UI and enter the code, or the Web UI token below.</Overview>
+  <Overview>putio-sync downloads finished Put.io transfers to a NAS, server or desktop and keeps them in sync. It sends .torrent and magnet files from a watch folder to Put.io, and works as a download client for Radarr and Sonarr. Downloads go to the array. A web UI walks you through setup and shows the queue, transfers, history and stats. It is a single native binary written in Rust and very light on resources: on a home NAS the daemon idles at about 33 MB of memory. On first start it prints a setup code in the container log; open the web UI and enter the code, or the Web UI token below. putio-sync is unofficial and not affiliated with Put.io.</Overview>
   <Category>Downloaders: MediaApp:Video</Category>
   <WebUI>http://[IP]:[PORT:15432]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/devclinton/unraid-templates/main/putio-sync.xml</TemplateURL>

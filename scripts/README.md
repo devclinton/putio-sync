@@ -87,12 +87,11 @@ bash scripts/pre-release-check.sh 0.1.2
 # Update version in Cargo.toml
 vim Cargo.toml
 
-# Update CHANGELOG.md
-vim putio-sync-cli/CHANGELOG.md
+# Move the Unreleased notes in CHANGELOG.md under the new version
+vim CHANGELOG.md
 
-# Update package versions
-vim snap/snapcraft.yaml
-vim packaging/debian/DEBIAN/control
+# Update the store and site listings, and review the diff
+make channels
 
 # Commit changes
 git add .
@@ -218,6 +217,38 @@ else
     error "Validation failed"
 fi
 ```
+
+## Channel metadata (075)
+
+`packaging/listing.toml` is the one source for the summary, description, keywords, links
+and screenshots that the stores and the site show. The version comes from `Cargo.toml`
+and release notes from `CHANGELOG.md`. Each channel has a script that rewrites only the
+keys it owns and prints a diff. Nothing is committed, pushed or submitted: copying a
+listing to a store repo stays a manual step ([packaging/STORES.md](../packaging/STORES.md)).
+
+```bash
+make channels                                      # all channels, then review the diff
+python3 scripts/channels/run.py snap               # one channel
+python3 scripts/channels/run.py all --check        # exit 1 when a file is out of date
+python3 scripts/channels/run.py umbrel --version 0.7.0
+make channels-test                                 # unit tests (part of make ci)
+```
+
+| Channel | Writes |
+|---------|--------|
+| github_release | `target/channels/release-notes-<version>.md` (the release workflow uses it) |
+| snap | `snap/snapcraft.yaml` |
+| homebrew | both formula copies; `sha256` is kept |
+| site | `site/index.html` title and description; says when landing translations need a refresh |
+| docker | OCI labels in `docker.yml` and `docker-dhi.yml`, and `packaging/docker/README.md` |
+| debian | `packaging/debian/DEBIAN/control` |
+| unraid | `packaging/unraid/putio-sync.xml` (then copy it to unraid-templates) |
+| umbrel, casaos, truenas | their `packaging/` files; a digest for another tag becomes `REPLACE_WITH_RELEASE_DIGEST` |
+| winget | on hold: dry-run copies in `target/channels/winget/` |
+| flathub | on hold: prints the fields a metainfo file would use, writes nothing |
+
+Exit codes: 0 done or no change, 1 out of date (`--check`), 2 bad input (unknown
+channel, missing listing key or CHANGELOG section, unknown screenshot).
 
 ## Update Assets (055)
 

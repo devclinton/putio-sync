@@ -5,23 +5,34 @@ storage:
 category: files
 name: putio-sync
 version: "0.6.1"
-tagline: Download your Put.io transfers automatically
+tagline: Sync Put.io to your NAS or server, with a daemon and web UI
 description: >-
-  putio-sync is an unofficial sync daemon for Put.io; it is not affiliated with Put.io.
+  putio-sync downloads finished Put.io transfers to a NAS, server or desktop and keeps
+  them in sync. It sends .torrent and magnet files from a watch folder to Put.io, and
+  works as a download client for Radarr and Sonarr. Downloads go to your Umbrel's
+  Downloads folder, where your media apps can find them.
 
 
-  It downloads finished Put.io transfers to your Umbrel's Downloads folder, where your
-  media apps can find them, and sends .torrent and .magnet files from a watch folder to
-  Put.io. It can also act as a download client for Radarr and Sonarr, so they send
-  releases to Put.io and import them once they are downloaded.
-
-
-  The web UI walks you through connecting your Put.io account, choosing what to
-  download, and shows the queue, active transfers and download stats.
+  A web UI walks you through setup and shows the queue, transfers, history and stats. It
+  is a single native binary written in Rust and very light on resources: on a home NAS
+  the daemon idles at about 33 MB of memory.
 
 
   When the setup wizard asks for a code, enter the password shown on this page.
-releaseNotes: ""
+
+
+  putio-sync is unofficial and not affiliated with Put.io.
+releaseNotes: |-
+  Fixed:
+
+  - Release builds of the Linux binaries and the hardened Docker images work again. A
+    Dependabot bump had left `Dockerfile.dhi` pinned to an empty base-image digest, so the
+    0.6.0 release stopped before publishing; its changes ship in 0.6.1.
+
+  Security:
+
+  - Updated lettre (SMTP notifications) to 0.11.26 for its published advisories, including
+    SMTP command and header injection through line breaks.
 developer: devclinton
 website: https://devclinton.github.io/putio-sync/
 dependencies: []

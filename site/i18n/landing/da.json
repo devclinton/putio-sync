@@ -30,7 +30,6 @@
 "8b9d327223a6": "{0}Medieekstra.{1} En valgfri {2} server til tv'er og {3}, undertekster og undertekstoversættelse.",
 "8e3df45a49db": "Kopieret",
 "940835f0f768": "Kører overalt, hvor {0} gør. Rediger download-stien i filen først.",
-"9d1591cad2cb": "{0} downloads færdiggjort {1} overførsler til din NAS eller server, sender torrents til {2} og fungerer som en download-klient til {3} og {4}. En lille binær fil med en web-grænseflade.",
 "a5b002ffe352": "Hjemmeserver",
 "a774d8f96b64": "{0}En web-grænseflade til alt.{1}Opsætningsvejleder, status, kø, {2}browser, historik, statistikker, logfiler og indstillinger, på skrivebord eller telefon, på 27 sprog.",
 "a7ce03afaad0": "Den seneste udgivelse er {0}{1}{2}. {3}Udgivelsesnoter og alle downloads{4}. Efter installation åbner du {5} og indtaster opsætningskoden fra loggen.",
@@ -52,6 +51,5 @@
 "f4c667a46ce4": "{0} og {1}",
 "f4f502f41c37": "Gå til installationsinstruktionerne",
 "f58ba492f960": "{0} er et uafhængigt, open source-projekt og er ikke tilknyttet {1}.",
-"faff84cdb2e1": "{0}: hold en NAS synkroniseret med {1}",
 "fd6c3ebf7bef": "Installer"
 }

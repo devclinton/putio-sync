@@ -30,7 +30,7 @@
 "8b9d327223a6": "{0}Extras de mídia.⟦ 1⟧ Um servidor {2} opcional para TVs e {3}, legendas e tradução de legendas. {1}",
 "8e3df45a49db": "Copiado",
 "940835f0f768": "Corre em qualquer lugar que {0} faça. Edite o caminho de download no arquivo primeiro.",
-"9d1591cad2cb": "{0} downloads concluídos {1} transferências para o seu NAS ou servidor, envia torrents para {2} e funciona como um cliente de download para {3} e {4}. Um pequeno binário com uma interface do usuário da web.",
+"9b7b0c4ae8b2": "{0} downloads concluídos {1} transferências para um NAS, servidor ou desktop e os mantém sincronizados. Ele envia arquivos .torrent e magnet de uma pasta de relógio para {2}, e funciona como um cliente de download para {3} e {4}.",
 "a5b002ffe352": "Servidor doméstico",
 "a774d8f96b64": "{0}Uma interface de usuário da web para tudo.⟦ 1⟧ Assistente de configuração, status, fila, {2} navegador, histórico, estatísticas, registros e configurações, no desktop ou telefone, em 27 idiomas. {1}",
 "a7ce03afaad0": "A versão mais recente é {0}{1}{2}. {3}Notas de lançamento e todos os downloads{4}. Após a instalação, abra {5} e insira o código de configuração do registro.",
@@ -52,6 +52,6 @@
 "f4c667a46ce4": "{0} e {1}",
 "f4f502f41c37": "Vá para as instruções de instalação",
 "f58ba492f960": "{0} é um projeto independente e de código aberto e não é afiliado à {1}.",
-"faff84cdb2e1": "{0}: mantenha um NAS sincronizado com {1}",
+"fb5a9adc5089": "{0}: sincronize {1} com seu NAS ou servidor, com um daemon e interface do usuário da web",
 "fd6c3ebf7bef": "Instalar"
 }

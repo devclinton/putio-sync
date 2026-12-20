@@ -1,20 +1,21 @@
-app_version: 0.4.0
+app_version: 0.6.1
 capabilities: []
 categories:
 - media
 changelog_url: https://github.com/devclinton/putio-sync/blob/main/CHANGELOG.md
 date_added: '2026-11-10'
-description: Unofficial sync daemon for Put.io, not affiliated with Put.io. It downloads
-  finished Put.io transfers, sends .torrent and .magnet files from a watch folder to
-  Put.io, and acts as a download client for Radarr and Sonarr.
+description: "putio-sync downloads finished Put.io transfers to a NAS, server or desktop and keeps them in sync. It sends .torrent and magnet files from a watch folder to Put.io, and works as a download client for Radarr and Sonarr. A web UI walks you through setup and shows the queue, transfers, history and stats. It is a single native binary written in Rust and very light on resources: on a home NAS the daemon idles at about 33 MB of memory. putio-sync is unofficial and not affiliated with Put.io."
 home: https://devclinton.github.io/putio-sync/
 host_mounts: []
 icon: https://media.sys.truenas.net/apps/putio-sync/icons/icon.png
 keywords:
-- media
-- download
-- torrent
 - putio
+- download
+- sync
+- torrent
+- radarr
+- sonarr
+- media
 lib_version: 2.3.18
 lib_version_hash: ed9839f681342ae8ca5f8c4c860ae22d0845a0919f472ba780d6edbc838f2633
 maintainers:

@@ -1,0 +1,17 @@
+# Trimmed copy of the metadata step in .github/workflows/docker.yml
+jobs:
+  build:
+    steps:
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/devclinton/putio-sync
+          tags: |
+            type=sha
+          # BEGIN channels:docker-labels (written by `make channels` from packaging/listing.toml)
+          # END channels:docker-labels
+
+      - name: Build and push Docker image
+        with:
+          labels: ${{ steps.meta.outputs.labels }}
