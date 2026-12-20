@@ -40,7 +40,8 @@ verified, and `remove` would have deleted the good copy on Put.io and cancelled 
 Storage free-up already leaves queued files alone.
 
 **Known limit, not fixed here:** a report-only verify run records a mismatch without queuing
-anything. Neither this path nor storage free-up looks at open mismatches.
+anything. Neither this path nor storage free-up looks at open mismatches. Fixed by plan 37,
+which also keeps Put.io's copy for any other open verify problem.
 
 ## Files touched
 
