@@ -290,7 +290,7 @@ mod tests {
         ] {
             assert_eq!(network_fs_by_magic(m), Some(n));
         }
-        // ext4, xfs, btrfs, tmpfs, ntfs (fuseblk), apfs-less zero
+        // ext4, xfs, btrfs, tmpfs, FUSE, and zero
         for m in [
             0xEF53,
             0x5846_5342,

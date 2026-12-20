@@ -486,7 +486,7 @@
  "The check could not complete: the doctor ran out of time.": "The check could not complete: the doctor ran out of time.",
  "The config file can't be read{0}: {1}": "The config file can't be read{0}: {1}",
  "The database at {0} can't be written: {1}": "The database at {0} can't be written: {1}",
- "The database is on a network share ({0}).": "The database is on a network share ({0}).",
+ "The database folder {0} is on a network share ({1}).": "The database folder {0} is on a network share ({1}).",
  "The database is still in the download folder at {0}.": "The database is still in the download folder at {0}.",
  "The disk reported no size.": "The disk reported no size.",
  "The doctor could not run: {0}": "The doctor could not run: {0}",

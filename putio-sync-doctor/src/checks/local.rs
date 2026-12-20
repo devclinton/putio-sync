@@ -150,21 +150,12 @@ fn db_directory(ctx: &Ctx) -> Option<std::path::PathBuf> {
 }
 
 pub(crate) async fn database(ctx: &Ctx) -> Finding {
-    let share = database_dir(ctx).and_then(|dir| {
+    let share = db_directory(ctx).and_then(|dir| {
         putio_sync_telemetry::gauges::network_filesystem(&dir)
             .ok()
             .flatten()
     });
     database_on(ctx, share).await
-}
-
-/// The folder holding the database file
-fn database_dir(ctx: &Ctx) -> Option<PathBuf> {
-    let path = match &ctx.db {
-        Some(db) => db.path().to_path_buf(),
-        None => putio_sync_core::database::path_for(&ctx.config, ctx.config_path.as_deref()),
-    };
-    path.parent().map(Path::to_path_buf)
 }
 
 /// [`database`] with the network filesystem of its folder given, so the warning can be
@@ -174,7 +165,13 @@ async fn database_on(ctx: &Ctx, share: Option<String>) -> Finding {
     match share {
         Some(fs) if finding.status == Status::Ok => Finding::new(
             Status::Warning,
-            msg!("The database is on a network share ({0}).", fs),
+            msg!(
+                "The database folder {0} is on a network share ({1}).",
+                db_directory(ctx)
+                    .map(|d| d.display().to_string())
+                    .unwrap_or_default(),
+                fs
+            ),
         )
         .suggest(msg!("SQLite locking is unreliable on network shares and can corrupt the database; move it to a local disk with [database] path.")),
         _ => finding,
