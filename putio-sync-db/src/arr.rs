@@ -567,7 +567,7 @@ impl<'a> ArrRepository<'a> {
     /// Whether every file of the item has a local copy known to be Put.io's file, by the
     /// rule of [`DownloadRepository::freeable`](crate::DownloadRepository::freeable), and
     /// none is queued again (a verify run found its copy bad, and its row still says
-    /// verified). False for an item with no files. Stricter than [`local_progress`](Self::local_progress),
+    /// verified) or has an open verify problem. False for an item with no files. Stricter than [`local_progress`](Self::local_progress),
     /// which also counts a same-size file that was already on disk and never compared.
     pub async fn local_vouched(&self, hash: &str) -> DbResult<bool> {
         let (vouched,): (bool,) = sqlx::query_as(
@@ -579,6 +579,9 @@ impl<'a> ArrRepository<'a> {
             ) AND NOT EXISTS (
                 SELECT 1 FROM download_queue q
                 WHERE q.file_id = f.file_id AND q.status != 'completed'
+            ) AND NOT EXISTS (
+                SELECT 1 FROM verify_problems p
+                WHERE p.file_id = f.file_id AND p.fixed_at IS NULL
             )), 0)
             FROM arr_item_files f WHERE f.hash = ?
             "#,
@@ -793,6 +796,46 @@ mod tests {
             .update_status(3, QueueStatus::Completed)
             .await
             .unwrap();
+        assert!(repo.local_vouched(HASH).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn local_vouched_is_false_while_a_file_has_an_open_verify_problem() {
+        let (_dir, db) = db().await;
+        let repo = db.arr();
+        repo.insert(&new_item(HASH)).await.unwrap();
+        let files: Vec<(RemoteId, i64)> = (1..=2).map(|id| (id.into(), 10)).collect();
+        repo.set_local(HASH, 20, "Show.S01E01", &files)
+            .await
+            .unwrap();
+        let downloads = db.downloads();
+        for id in 1..=2 {
+            let row = downloads
+                .insert(id, "a.mkv", 10, "/t/a", DownloadStatus::Completed)
+                .await
+                .unwrap();
+            downloads.set_verified(row, None, "crc32").await.unwrap();
+        }
+        assert!(repo.local_vouched(HASH).await.unwrap());
+
+        // A report-only verify run found file 2 differs from Put.io's and queued nothing
+        let verify = db.verify();
+        verify
+            .add_problem(&crate::verify::NewProblem {
+                run_id: None,
+                source: "run".to_string(),
+                file_id: 2.into(),
+                name: "a.mkv".to_string(),
+                local_path: Some("/t/a".to_string()),
+                result: "mismatch".to_string(),
+                detail: None,
+                queued: false,
+            })
+            .await
+            .unwrap();
+        assert!(!repo.local_vouched(HASH).await.unwrap());
+
+        verify.mark_fixed(2i64).await.unwrap();
         assert!(repo.local_vouched(HASH).await.unwrap());
     }
 

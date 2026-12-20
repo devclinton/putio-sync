@@ -260,12 +260,16 @@ impl<'a> DownloadRepository<'a> {
     /// `(file_id, file_size, local_path)` of every completed download whose local file
     /// is known to be Put.io's file: putio-sync wrote it (any `verify`, `none` included),
     /// or an existing file matched its checksum. A same-size file that was already on
-    /// disk and never compared has no `verify`, and is left out: storage free-up deletes
-    /// the Put.io copy of what is listed here.
+    /// disk and never compared has no `verify`, and is left out, as is a file with an open
+    /// verify problem (a report-only mismatch, a missing file) until a later check passes:
+    /// storage free-up deletes the Put.io copy of what is listed here.
     pub async fn freeable(&self) -> DbResult<Vec<(RemoteId, i64, String)>> {
         sqlx::query_as::<_, (RemoteId, i64, String)>(
-            "SELECT file_id, file_size, local_path FROM downloads \
-             WHERE status = 'completed' AND verify IS NOT NULL ORDER BY id",
+            "SELECT file_id, file_size, local_path FROM downloads d \
+             WHERE status = 'completed' AND verify IS NOT NULL \
+             AND NOT EXISTS (SELECT 1 FROM verify_problems p \
+                 WHERE p.file_id = d.file_id AND p.fixed_at IS NULL) \
+             ORDER BY id",
         )
         .fetch_all(self.pool)
         .await
@@ -439,6 +443,56 @@ mod tests {
             .map(|(id, _, _)| id)
             .collect();
         assert_eq!(ids, vec![1i64, 2, 3]);
+    }
+
+    fn open_problem(file_id: i64, result: &str) -> crate::verify::NewProblem {
+        crate::verify::NewProblem {
+            run_id: None,
+            source: "run".to_string(),
+            file_id: file_id.into(),
+            name: "a.mkv".to_string(),
+            local_path: Some(format!("/d/{file_id}")),
+            result: result.to_string(),
+            detail: None,
+            queued: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn freeable_leaves_out_a_file_with_an_open_verify_problem() {
+        let (_temp_dir, db) = setup_test_db().await;
+        let repo = DownloadRepository::new(db.pool());
+        for id in 1..=3 {
+            let row = repo
+                .insert(
+                    id,
+                    "a.mkv",
+                    10,
+                    &format!("/d/{id}"),
+                    DownloadStatus::Completed,
+                )
+                .await
+                .unwrap();
+            repo.set_verified(row, None, "crc32").await.unwrap();
+        }
+        let verify = db.verify();
+        // A report-only run found a mismatch; another found the file gone
+        verify
+            .add_problem(&open_problem(1, "mismatch"))
+            .await
+            .unwrap();
+        verify
+            .add_problem(&open_problem(2, "missing"))
+            .await
+            .unwrap();
+        let ids = |rows: Vec<(RemoteId, i64, String)>| -> Vec<RemoteId> {
+            rows.into_iter().map(|(id, _, _)| id).collect()
+        };
+        assert_eq!(ids(repo.freeable().await.unwrap()), vec![3i64]);
+
+        // A later check passed: the problem is closed and the file counts again
+        verify.mark_fixed(1i64).await.unwrap();
+        assert_eq!(ids(repo.freeable().await.unwrap()), vec![1i64, 3]);
     }
 
     #[tokio::test]

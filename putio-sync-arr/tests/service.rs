@@ -865,6 +865,48 @@ async fn remove_keeps_putio_files_that_are_queued_again() {
     delete.assert_async().await;
 }
 
+/// A report-only verify run found the local copy differs and queued nothing
+#[tokio::test]
+async fn remove_keeps_putio_files_with_an_open_verify_problem() {
+    for delete_local in [false, true] {
+        let mut h = Harness::new().await;
+        let service = h.service(vec![]);
+        h.added(&service).await;
+        h.transfers(&[transfer("COMPLETED", 100, Some(ITEM_FOLDER), None)])
+            .await;
+        h.item_folder(&[entry(1, "Show.S01E01.mkv", "VIDEO", ITEM_FOLDER, 900)])
+            .await;
+        service.refresh().await;
+        downloaded(&h.db, 1, "Show.S01E01.mkv", Some("crc32")).await;
+        service.refresh().await;
+        assert_eq!(state(&h.db).await.0, ArrState::Done);
+        h.db.verify()
+            .add_problem(&putio_sync_db::verify::NewProblem {
+                run_id: None,
+                source: "run".to_string(),
+                file_id: 1.into(),
+                name: "Show.S01E01.mkv".to_string(),
+                local_path: Some("Show.S01E01.mkv".to_string()),
+                result: "mismatch".to_string(),
+                detail: None,
+                queued: false,
+            })
+            .await
+            .unwrap();
+
+        h.json("POST", "/transfers/cancel", r#"{"status":"OK"}"#.into())
+            .await;
+        let delete = h
+            .putio
+            .mock("POST", "/files/delete")
+            .expect(0)
+            .create_async()
+            .await;
+        service.remove(HASH, delete_local).await.unwrap();
+        delete.assert_async().await;
+    }
+}
+
 /// `none` is putio-sync's own download with checks turned off
 #[tokio::test]
 async fn remove_deletes_putio_files_that_putio_sync_downloaded() {
