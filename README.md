@@ -12,7 +12,8 @@
 <!-- ANCHOR: overview -->
 **Keep a NAS or server in sync with your [Put.io](https://put.io) account.** putio-sync
 downloads finished transfers to local storage, sends torrents and magnet links to
-Put.io, and works as a download client for Radarr and Sonarr. It is one small Rust
+Put.io, and works as a download client for Radarr and Sonarr. Real-Debrid is also
+supported (experimental). It is one small Rust
 binary with a web UI, built to run unattended on a home server: on a NAS it idles at
 about 33 MB of memory.
 
@@ -27,7 +28,7 @@ putio-sync is an independent project and is not affiliated with Put.io.
   history, stats, logs and settings, on desktop or phone, light or dark, in 40 languages.
 - **Radarr and Sonarr.** It speaks the Transmission protocol, so the *arr apps send
   releases to Put.io and get them back on local disk, with fake releases rejected first.
-- **Watch folders.** Drop `.torrent` and `.magnet` files into a folder and they go to Put.io.
+- **Watch folders.** Drop `.torrent` and `.magnet` files into a folder and they go to your provider (Put.io by default).
 - **Per-folder rules.** Video, audio or ebook presets, blocked file types, skip folders,
   delete from Put.io after download.
 - **Keeps Put.io tidy.** Empty-folder cleanup, storage warnings, and a Doctor page that
@@ -43,15 +44,16 @@ putio-sync is an independent project and is not affiliated with Put.io.
 
 | Where | How |
 |-------|-----|
-| Docker / Compose | `ghcr.io/devclinton/putio-sync`; ready-made [compose.yaml](packaging/docker-compose/compose.yaml) |
-| Unraid, Umbrel, CasaOS | Templates and app packages in [packaging/](packaging/STORES.md) |
-| TrueNAS SCALE, Runtipi, Portainer, Dockge | Custom app from the same [compose.yaml](packaging/docker-compose/compose.yaml) |
-| Linux (any distro) | `sudo snap install putio-sync` from the [Snap Store](https://snapcraft.io/putio-sync), see [snap/README.md](snap/README.md) |
-| Debian / Ubuntu | `.deb` packages on [Releases](https://github.com/devclinton/putio-sync/releases/latest) |
-| macOS | `brew install devclinton/putio-sync/putio-sync` ([tap](https://github.com/devclinton/homebrew-putio-sync)), or the `.pkg` installer on [Releases](https://github.com/devclinton/putio-sync/releases/latest) |
-| Windows | `-setup.exe` installer (x64, arm64) on [Releases](https://github.com/devclinton/putio-sync/releases/latest) |
-| Linux, macOS, Windows | Plain binaries on [Releases](https://github.com/devclinton/putio-sync/releases/latest) |
+| Docker, Compose, NAS | `ghcr.io/devclinton/putio-sync`, see the [Docker guide](site/book/src/guides/docker.md) and its [compose.yaml](packaging/docker-compose/compose.yaml) |
+| Unraid | Not in Community Applications yet; add the template by URL ([guide](site/book/src/guides/unraid.md)) |
+| TrueNAS SCALE | Not in the catalog yet; install as a Custom App ([guide](site/book/src/guides/truenas.md)) |
+| Umbrel, CasaOS, ZimaOS, Runtipi | Not in the app stores yet; install as a custom app from the [compose.yaml](packaging/docker-compose/compose.yaml) |
+| Linux | Standalone binary, `sudo snap install putio-sync`, or a `.deb` ([guide](site/book/src/guides/linux.md)); [Raspberry Pi](site/book/src/guides/raspberry-pi.md) |
+| macOS | `.pkg` installer or `brew install devclinton/putio-sync/putio-sync` ([guide](site/book/src/guides/macos.md)) |
+| Windows | `-setup.exe` installer or zip ([guide](site/book/src/guides/windows.md)); winget is submitted, not available yet |
 | From source | `cargo install --path putio-sync-cli` (Rust 1.96, pinned in `rust-toolchain.toml`) |
+
+Downloads are on [Releases](https://github.com/devclinton/putio-sync/releases/latest).
 
 [INSTALLATION.md](INSTALLATION.md) has the details for each, and [how each one
 updates](INSTALLATION.md#updating).
@@ -88,7 +90,9 @@ the old, long README still land here: each entry below keeps its old anchor.
 | Access | <a id="sign-in-options"></a>[Sign-in options](https://devclinton.github.io/putio-sync/docs/tailscale.html#sign-in-options) · <a id="tailscale"></a>[Tailscale](https://devclinton.github.io/putio-sync/docs/tailscale.html#tailscale) · <a id="what-leaves-your-machine"></a>[What leaves your machine](https://devclinton.github.io/putio-sync/docs/privacy.html#what-leaves-your-machine) |
 | Extending | <a id="processing-pipeline"></a>[Processing pipeline](https://devclinton.github.io/putio-sync/docs/processing-pipeline.html#processing-pipeline) · <a id="event-hooks"></a>[Event hooks](https://devclinton.github.io/putio-sync/docs/event-hooks.html#event-hooks) · [Event reference](EVENTS.md) · <a id="plugins"></a>[Plugins](https://devclinton.github.io/putio-sync/docs/plugins-overview.html#plugins) · [Plugin reference](PLUGINS.md) |
 | Reference | <a id="advanced-features"></a>[Advanced features](https://devclinton.github.io/putio-sync/docs/advanced.html#advanced-features) · <a id="running-periodic-sync-and-watch-simultaneously"></a>[Periodic sync and watch together](https://devclinton.github.io/putio-sync/docs/sync-and-watch.html#running-periodic-sync-and-watch-simultaneously) · <a id="file-formats--processing"></a>[File formats and processing](https://devclinton.github.io/putio-sync/docs/file-formats.html#file-formats--processing) · <a id="architecture"></a>[Architecture](https://devclinton.github.io/putio-sync/docs/architecture.html#architecture) |
-| Project | <a id="development"></a>[Development](https://devclinton.github.io/putio-sync/docs/development.html#development) · [Testing](TESTING.md) · [Maintaining](MAINTAINING.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) |
+| Project | <a id="development"></a>[Development](https://devclinton.github.io/putio-sync/docs/development.html#development) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) |
+
+Contributing: see [TESTING.md](TESTING.md) and [MAINTAINING.md](MAINTAINING.md).
 
 ## License
 

@@ -28,14 +28,7 @@ port (`-p 9742:9742`).
 Logging and metrics detail are set in `config.toml` or by environment variables; the
 variable wins when both are set.
 
-| Variable | Setting | Allowed | Applies |
-|---|---|---|---|
-| `RUST_LOG` | `logging.level` + `module_filters` | any tracing `EnvFilter` directive | restart; while set, config level changes are ignored |
-| `PUTIO_SYNC_LOG_FORMAT` | `logging.console_format` | `compact`, `pretty`, `json` | restart |
-| `PUTIO_SYNC_METRICS_ENABLED` | `metrics.enabled` | `true`, `false`, `1`, `0` | restart |
-| `PUTIO_SYNC_METRICS_BIND` | `metrics.bind` | `host:port` | restart |
-| `PUTIO_SYNC_METRICS_PATH` | `metrics.path` | starts with `/` | restart |
-| `PUTIO_SYNC_METRICS_DETAIL` | `metrics.detail` | `basic`, `detailed` | restart |
+The variables and the keys they override are in the [config reference](config-reference.md).
 
 The variables are read at startup. Under `daemon`, the `[metrics]` settings in the config
 file apply live when no variable overrides them: turning metrics on or off, a new `bind`

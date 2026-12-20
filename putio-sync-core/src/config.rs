@@ -997,7 +997,7 @@ pub struct SyncConfig {
     /// Delete files from Put.io after successful download
     pub delete_after_download: bool,
     /// Seconds between Put.io syncs by the daemon (default 300). Followed live; at
-    /// least [`MIN_SYNC_INTERVAL_SECS`]. `daemon --download-interval` overrides it.
+    /// least 10. `daemon --download-interval` overrides it.
     #[serde(default = "default_sync_interval_secs")]
     pub interval_secs: u64,
 }

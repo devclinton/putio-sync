@@ -170,7 +170,7 @@ daemon also runs it 2 minutes after it starts and then every `interval_minutes`.
 | | Bandwidth limit | Shows the download limit in force, its source and the daemon's time; a pause from the Status page is a warning until it ends |
 | | Download verification | Verification is off, a download failed its check in the last 7 days, or the last verify run found mismatches still open (warning) |
 | | Library check | A file on Put.io was never downloaded, a download is incomplete or fails its check, or a downloaded file that should have been deleted is still on Put.io (warning). See the [Library check page](web-ui.md#library-check) |
-| This machine | Download folder | The folder is missing or not writable (problem) |
+| This machine | Download folder | The folder is missing or not writable, or it has no `.putio-sync-folder` file so downloads are held (problem). Fix the hold with **Use this folder** or `putio-sync folder confirm`; see [Download folder guard](configuration.md#download-folder-guard) |
 | | Disk space | Under 10% free, or less than the queue needs (warning); under 2% (problem) |
 | | Database | SQLite's integrity check fails (problem) |
 | | Config file | Unknown keys, or settings that are probably a mistake |

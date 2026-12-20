@@ -2,6 +2,18 @@
 
 [Introduction](introduction.md)
 
+# Getting started
+
+- [Installation](installation.md)
+- [Using putio-sync](using.md)
+- [All features](features.md)
+- [Commands](commands.md)
+- [Configuration](configuration.md)
+- [Config reference](config-reference.md)
+- [Real-Debrid (experimental)](real-debrid.md)
+- [Web UI](web-ui.md)
+- [Docker](docker.md)
+
 # Guides
 
 - [Guides](guides/index.md)
@@ -28,24 +40,13 @@
   - [Use Put.io next to SABnzbd or NZBGet](guides/from-usenet.md)
   - [Use Put.io and Real-Debrid together](guides/two-providers.md)
 
-# Getting started
-
-- [Installation](installation.md)
-- [All features](features.md)
-- [Using putio-sync](using.md)
-- [Commands](commands.md)
-- [Configuration](configuration.md)
-- [Config reference](config-reference.md)
-- [Real-Debrid (experimental)](real-debrid.md)
-- [Web UI](web-ui.md)
-- [Docker](docker.md)
-
 # Integrations
 
 - [Radarr and Sonarr](radarr-and-sonarr.md)
 - [Release check](release-check.md)
 - [Release search](release-search.md)
 - [Media server](media-server.md)
+- [Organise TV and movies](organise.md)
 - [Tailscale](tailscale.md)
 - [Subtitles](subtitles.md)
 - [Subtitle translation](subtitle-translation.md)

@@ -12,6 +12,15 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ## [Unreleased]
 
+### Changed
+
+- The docs give each topic one page. Install steps live in the platform guides,
+  with INSTALLATION.md as the index; the config reference owns every setting and
+  whether it needs a restart. Store listings that are not live yet are marked as
+  pending, broken Docker and `cargo install` examples are fixed, and the
+  troubleshooting page covers held downloads, sign-in, Put.io outages and TVs that
+  can't find the media server.
+
 ### Security
 
 - Updated the bundled SQLite to 3.54 (libsqlite3-sys 0.40) for RUSTSEC-2026-0459, where

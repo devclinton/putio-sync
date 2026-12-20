@@ -16,8 +16,10 @@ file.
 
 ## Installing and setting up
 
+This installs the stable channel. To try the newest build from main, add `--edge`.
+
 ```bash
-sudo snap install putio-sync --edge
+sudo snap install putio-sync
 sudo snap set putio-sync api-token="$(openssl rand -hex 24)"
 sudo snap start --enable putio-sync.daemon
 ```

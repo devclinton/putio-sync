@@ -7,8 +7,9 @@ runs low. The events are the same as for [event hooks](EVENTS.md), but a plugin 
 putio-sync. It needs no other program, it is limited in what it may do, and it is set up
 from Settings › Plugins.
 
-putio-sync comes with four plugins that send notifications: **ntfy**, **Discord**,
-**Telegram** and **Pushover**. They are off until you turn them on.
+putio-sync comes with seven plugins, all off until you turn them on. Four send
+notifications: **ntfy**, **Discord**, **Telegram** and **Pushover**. **Plex**, **Jellyfin**
+and **Emby** rescan your library when a download finishes.
 
 ## Turning a plugin on
 

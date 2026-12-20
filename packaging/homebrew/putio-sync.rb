@@ -1,3 +1,5 @@
+# Template. .github/workflows/homebrew.yml fills in version, url and sha256 for each
+# release and pushes the result to the live tap (devclinton/homebrew-putio-sync).
 class PutioSync < Formula
   desc "CLI tool for syncing files from Put.io to local storage"
   homepage "https://github.com/devclinton/putio-sync"

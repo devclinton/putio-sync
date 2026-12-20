@@ -59,5 +59,5 @@ putio-sync. Your settings and history are kept in the **Config** folder.
 
 - Radarr and Sonarr in other containers need to see the same downloads share at the
   same path. See [path mapping](../radarr-and-sonarr.md).
-- To use the media server, the container needs **Network Type: Host**. See
-  [Docker](../docker.md).
+- To show your downloads on a TV, see [Play downloads on your TV](media-server.md), which
+  covers **Network Type: Host** and the firewall.

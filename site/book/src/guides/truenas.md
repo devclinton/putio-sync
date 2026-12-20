@@ -18,27 +18,28 @@ User** with `apps`.
 
 ## 2. Install the app
 
-1. Open **Apps › Discover Apps** and search for **putio-sync** (in the community train).
-2. Choose **Install** and fill in:
+putio-sync isn't in the TrueNAS app catalog yet, so install it as a Custom App:
 
-| Section | Setting | What to choose |
-|---------|---------|----------------|
-| putio-sync Configuration | **Web UI Token** | Leave empty to use the setup code |
-| Network Configuration | **WebUI Port** | `30569` by default. Remember it for step 4 |
-| Storage Configuration | **putio-sync Downloads Storage** | **Host Path**, then your downloads dataset |
-| Storage Configuration | **putio-sync Watch Folder Storage** | Optional: a host path for `.torrent` and `.magnet` files |
-| Storage Configuration | **putio-sync Config Storage** | The default ixVolume is fine |
+1. Open **Apps › Discover Apps › Custom App › Install via YAML**.
+2. Paste the [Compose file](https://github.com/devclinton/putio-sync/blob/main/packaging/docker-compose/compose.yaml)
+   and change:
+   - `user` to `"568:568"`.
+   - `./downloads` to the path of your downloads dataset, for example
+     `/mnt/tank/media/putio`.
+   - Optional: `./watch` to a dataset for `.torrent` and `.magnet` files.
+   - `./config` to a dataset for the config and state database. Keep it on local storage.
+3. Choose **Save** and wait for the app to show **Running**.
 
-3. Choose **Install** and wait for the app to show **Running**.
+The web UI is on port `15432`. To use another port, change the left side of `15432:15432`.
 
-If putio-sync isn't in the catalog yet, use **Discover Apps › Custom App › Install via YAML**
-with the [Compose file](https://github.com/devclinton/putio-sync/blob/main/packaging/docker-compose/compose.yaml).
-Change its paths to your datasets, and its `user` to `568:568`.
+> Once putio-sync is listed in the catalog, you will be able to install it from **Discover
+> Apps** by searching for **putio-sync**. Its form uses port `30569` and has storage
+> pickers instead of YAML.
 
 ## 3. Find the setup code
 
-Open the app from **Apps › Installed**, then under **Workloads** choose the logs icon for the
-putio-sync container. Look for:
+Open the app from **Apps › Installed**, then choose the logs icon for the putio-sync
+container (under **Workloads**). Look for:
 
 ```text
   putio-sync needs setting up: no config file
@@ -48,22 +49,22 @@ putio-sync container. Look for:
 ```
 
 The `localhost` address in that line is inside the container. Use your TrueNAS address and
-the **WebUI Port** instead.
+port `15432` instead.
 
 ## 4. Run the setup wizard
 
-Choose **Web UI** on the app's page, or open `http://<truenas>:30569/`. Then follow
+Choose **Web UI** on the app's page, or open `http://<truenas>:15432/`. Then follow
 [your first sync](first-sync.md). When it asks for the download folder, enter `/downloads`.
 
 ## Keep it updated
 
-When a new release is out, putio-sync shows it on its **What's new** page, and TrueNAS
-shows **Update available** on the app. Choose **Update** on the app's page. Settings and
-history are kept on the config storage.
+When a new release is out, putio-sync shows it on its **What's new** page. A Custom App
+doesn't update itself: edit the app, change the image tag (or keep `latest` and redeploy
+to pull the new image), then save. Settings and history are kept in the config dataset.
 
 ## Next
 
 - Radarr and Sonarr apps need the downloads dataset mounted at the same path. See
   [path mapping](../radarr-and-sonarr.md).
-- Metrics are on the **Metrics Port** (`30570`) once turned on in Settings. See
-  [Metrics](../metrics.md).
+- Metrics are on port `9742` once you publish it in the Compose file (the line is commented
+  out) and turn them on in Settings. See [Metrics](../metrics.md).

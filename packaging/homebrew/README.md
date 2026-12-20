@@ -1,10 +1,13 @@
 # Homebrew Formula for putio-sync
 
-This directory contains the Homebrew formula for installing `putio-sync` on macOS and Linux.
+This directory holds a template of the Homebrew formula for `putio-sync`. The version, URL and
+checksum in it are placeholders: `.github/workflows/homebrew.yml` fills them in for each release
+and pushes the result to the tap, which is live. The formula builds from source (it needs
+Rust), so `brew install` takes a few minutes.
 
 ## Installation (for users)
 
-Once the tap is set up, users can install putio-sync with:
+Users install putio-sync from the [tap](https://github.com/devclinton/homebrew-putio-sync) with:
 
 ```bash
 brew tap devclinton/putio-sync
@@ -47,23 +50,21 @@ brew install --HEAD --build-from-source ./packaging/homebrew/putio-sync.rb
 
 When releasing a new version:
 
-1. Update the `version` field in the formula
-2. Update the `url` to point to the new release tag
-3. Update the `sha256` checksum (this is done automatically by the release workflow)
+The release workflow updates the tap's copy of `version`, `url` and `sha256` on its own. Do
+not edit those fields here by hand.
 
 To generate the SHA256 checksum manually:
 
 ```bash
-curl -L https://github.com/devclinton/putio-sync/archive/refs/tags/v0.1.1.tar.gz | shasum -a 256
+curl -L https://github.com/devclinton/putio-sync/archive/refs/tags/v<version>.tar.gz | shasum -a 256
 ```
 
 ## Tap Repository
 
-The formula will eventually be published to a separate tap repository at:
-`https://github.com/devclinton/homebrew-putio-sync`
+The tap is live at `https://github.com/devclinton/homebrew-putio-sync`.
 
 This follows Homebrew's convention of `homebrew-<tap-name>`.
 
 ## Automated Updates
 
-The GitHub Actions workflow `.github/workflows/homebrew.yml` will automatically update the formula in the tap repository when a new release is published.
+The GitHub Actions workflow `.github/workflows/homebrew.yml` automatically updates the formula in the tap repository when a new release is published.

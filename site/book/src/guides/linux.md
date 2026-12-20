@@ -24,6 +24,10 @@ sudo install putio-sync-X.Y.Z-linux-x86_64/putio-sync /usr/local/bin/
 putio-sync --version
 ```
 
+The binary is static and has the web UI built in, so it runs on any distribution, Alpine
+and NAS firmware included. Only subtitle transcription needs `ffmpeg` on `PATH` (or
+`transcription.ffmpeg_path`).
+
 ## 2. Make the download folder
 
 Choose a folder that the user running putio-sync can write to:
@@ -100,6 +104,9 @@ Then open `http://<this-machine>:15432/` and sign in with the api-token. Get it 
 - To download to a disk under `/media` or `/mnt`, run
   `sudo snap connect putio-sync:removable-media`.
 - Snap updates it on its own. To update now, run `sudo snap refresh putio-sync`.
+- To remove it: `sudo snap remove putio-sync`.
+- If a command fails with a permission error, connect the interfaces:
+  `sudo snap connect putio-sync:home` and `sudo snap connect putio-sync:removable-media`.
 
 ## With the .deb package instead
 
@@ -107,11 +114,21 @@ On Debian and Ubuntu, the .deb installs `/usr/bin/putio-sync`:
 
 ```bash
 sudo dpkg -i putio-sync_VERSION_amd64.deb
+sudo apt-get install -f   # only if dpkg reports missing dependencies
 ```
+
+On an arm64 machine, use `putio-sync_VERSION_arm64.deb`. To remove it:
+`sudo dpkg -r putio-sync`.
 
 It doesn't add a service, so follow steps 2 to 4 above, with
 `ExecStart=/usr/bin/putio-sync daemon` in the service file. To update, install the new .deb
 the same way and restart the service.
+
+## Other distributions
+
+On Arch, Fedora and others, use the standalone binary above, or Snap. To build from source,
+see [Installation](../installation.md#from-source). Flatpak isn't an option: putio-sync is
+not on Flathub.
 
 ## Next
 
