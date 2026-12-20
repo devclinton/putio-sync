@@ -7,6 +7,7 @@ use putio_sync_core::logging::{self, LevelStatus};
 use putio_sync_core::msg;
 use putio_sync_core::{assistant, config_lint};
 use putio_sync_telemetry::gauges::disk_usage;
+use std::path::{Path, PathBuf};
 
 /// Free space that gives a warning / a problem, in percent
 const DISK_WARNING: f64 = 10.0;
@@ -149,6 +150,38 @@ fn db_directory(ctx: &Ctx) -> Option<std::path::PathBuf> {
 }
 
 pub(crate) async fn database(ctx: &Ctx) -> Finding {
+    let share = database_dir(ctx).and_then(|dir| {
+        putio_sync_telemetry::gauges::network_filesystem(&dir)
+            .ok()
+            .flatten()
+    });
+    database_on(ctx, share).await
+}
+
+/// The folder holding the database file
+fn database_dir(ctx: &Ctx) -> Option<PathBuf> {
+    let path = match &ctx.db {
+        Some(db) => db.path().to_path_buf(),
+        None => putio_sync_core::database::path_for(&ctx.config, ctx.config_path.as_deref()),
+    };
+    path.parent().map(Path::to_path_buf)
+}
+
+/// [`database`] with the network filesystem of its folder given, so the warning can be
+/// tested without a share
+async fn database_on(ctx: &Ctx, share: Option<String>) -> Finding {
+    let finding = database_state(ctx).await;
+    match share {
+        Some(fs) if finding.status == Status::Ok => Finding::new(
+            Status::Warning,
+            msg!("The database is on a network share ({0}).", fs),
+        )
+        .suggest(msg!("SQLite locking is unreliable on network shares and can corrupt the database; move it to a local disk with [database] path.")),
+        _ => finding,
+    }
+}
+
+async fn database_state(ctx: &Ctx) -> Finding {
     let path = match &ctx.db {
         Some(db) => db.path().to_path_buf(),
         None => putio_sync_core::database::path_for(&ctx.config, ctx.config_path.as_deref()),
@@ -486,6 +519,22 @@ mod tests {
         assert_eq!(database(&c).await.status, Status::Ok);
         let none = ctx("http://127.0.0.1:9", dir.path(), None);
         assert_eq!(database(&none).await.status, Status::Skipped);
+    }
+
+    #[tokio::test]
+    async fn database_check_warns_on_a_network_share() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx("http://127.0.0.1:9", dir.path(), Some(db(dir.path()).await));
+        let f = database_on(&c, Some("nfs".to_string())).await;
+        assert_eq!(f.status, Status::Warning);
+        assert!(f.summary.contains("network share"), "{}", f.summary);
+        assert!(f.summary.contains("nfs"), "{}", f.summary);
+        assert!(f.suggestion.is_some());
+        // Without a share, or with no database to judge, nothing changes
+        assert_eq!(database_on(&c, None).await.status, Status::Ok);
+        let none = ctx("http://127.0.0.1:9", dir.path(), None);
+        let f = database_on(&none, Some("nfs".to_string())).await;
+        assert_eq!(f.status, Status::Skipped);
     }
 
     #[tokio::test]
