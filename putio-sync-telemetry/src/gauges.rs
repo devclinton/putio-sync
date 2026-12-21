@@ -147,7 +147,8 @@ pub fn network_filesystem(dir: &Path) -> std::io::Result<Option<String>> {
 pub fn network_filesystem(dir: &Path) -> std::io::Result<Option<String>> {
     use std::os::windows::ffi::OsStrExt;
     use std::path::{Component, Prefix};
-    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, DRIVE_REMOTE};
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    use windows_sys::Win32::System::WindowsProgramming::DRIVE_REMOTE;
 
     std::fs::metadata(dir)?;
     let full = std::path::absolute(dir)?;

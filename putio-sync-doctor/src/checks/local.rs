@@ -7,7 +7,6 @@ use putio_sync_core::logging::{self, LevelStatus};
 use putio_sync_core::msg;
 use putio_sync_core::{assistant, config_lint};
 use putio_sync_telemetry::gauges::disk_usage;
-use std::path::{Path, PathBuf};
 
 /// Free space that gives a warning / a problem, in percent
 const DISK_WARNING: f64 = 10.0;
