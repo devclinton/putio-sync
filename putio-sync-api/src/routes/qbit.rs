@@ -74,9 +74,10 @@ const IGNORED: &[&str] = &[
     "torrents/deleteTags",
 ];
 
+/// Times are durations on the sessions' own clock, from [`Sessions::epoch`]
 struct Session {
-    created: Instant,
-    last_seen: Instant,
+    created: Duration,
+    last_seen: Duration,
     /// [`Sessions::fingerprint`] of the credentials it signed in with
     credentials: u64,
 }
@@ -85,12 +86,17 @@ struct Session {
 struct Inner {
     sessions: HashMap<String, Session>,
     categories: BTreeSet<String>,
+    /// How far tests have moved the clock on. An [`Instant`] cannot go back before the
+    /// machine started on Windows, so ageing moves "now" forward instead
+    clock_offset: Duration,
 }
 
 /// The qBittorrent sessions, in memory: a restart or a password change ends them all, and
 /// the client signs in again
 pub struct Sessions {
     inner: Mutex<Inner>,
+    /// Where the sessions' clock starts
+    epoch: Instant,
     /// Keys the credential fingerprint, new at each start
     key: RandomState,
 }
@@ -99,12 +105,19 @@ impl Default for Sessions {
     fn default() -> Self {
         Self {
             inner: Mutex::new(Inner::default()),
+            epoch: Instant::now(),
             key: RandomState::new(),
         }
     }
 }
 
 impl Sessions {
+    /// The time on the sessions' clock; durations never overflow or go negative, unlike an
+    /// [`Instant`] moved by a test
+    fn now(&self, inner: &Inner) -> Duration {
+        self.epoch.elapsed().saturating_add(inner.clock_offset)
+    }
+
     /// A keyed hash of the credentials in use, so a session ends when they change without a
     /// copy of the password being kept
     fn fingerprint(&self, settings: &ArrSettings) -> u64 {
@@ -119,11 +132,11 @@ impl Sessions {
             uuid::Uuid::new_v4().simple(),
             uuid::Uuid::new_v4().simple()
         );
-        let now = Instant::now();
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let now = self.now(&inner);
         inner
             .sessions
-            .retain(|_, s| now.duration_since(s.created) < LIFETIME);
+            .retain(|_, s| now.saturating_sub(s.created) < LIFETIME);
         while inner.sessions.len() >= MAX_SESSIONS {
             let oldest = inner
                 .sessions
@@ -148,13 +161,13 @@ impl Sessions {
 
     /// Whether `sid` is a live session of the current credentials; a live one is renewed
     fn check(&self, sid: &str, settings: &ArrSettings) -> bool {
-        let now = Instant::now();
         let fingerprint = self.fingerprint(settings);
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let now = self.now(&inner);
         let live = inner.sessions.get(sid).is_some_and(|s| {
             s.credentials == fingerprint
-                && now.duration_since(s.created) < LIFETIME
-                && now.duration_since(s.last_seen) < IDLE
+                && now.saturating_sub(s.created) < LIFETIME
+                && now.saturating_sub(s.last_seen) < IDLE
         });
         if live {
             if let Some(s) = inner.sessions.get_mut(sid) {
@@ -174,15 +187,11 @@ impl Sessions {
             .remove(sid);
     }
 
-    /// Age a session, for tests of the expiry
+    /// Age every session by moving the sessions' clock on, for tests of the expiry
     #[doc(hidden)]
     pub fn age_all(&self, by: Duration) {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        for s in inner.sessions.values_mut() {
-            if let Some(earlier) = s.last_seen.checked_sub(by) {
-                s.last_seen = earlier;
-            }
-        }
+        inner.clock_offset = inner.clock_offset.saturating_add(by);
     }
 
     /// The number of live sessions, for tests
@@ -880,6 +889,17 @@ mod tests {
         assert!(sessions.check(&b, &s), "a request renews it");
         sessions.age_all(IDLE + Duration::from_secs(1));
         assert!(!sessions.check(&b, &s));
+    }
+
+    #[test]
+    fn ageing_past_the_process_start_still_ends_a_session() {
+        // On a freshly booted Windows runner an `Instant` cannot go back an hour, which
+        // left the session live; no platform can take this much off an `Instant`
+        let sessions = Sessions::default();
+        let s = settings("one");
+        let a = sessions.start(&s);
+        sessions.age_all(Duration::MAX);
+        assert!(!sessions.check(&a, &s));
     }
 
     #[test]
