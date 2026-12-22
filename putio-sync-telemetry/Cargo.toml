@@ -27,8 +27,8 @@ tracing = { workspace = true }
 rustix = { version = "1", features = ["fs", "param"] }
 
 [target.'cfg(windows)'.dependencies]
-# Disk space (GetDiskFreeSpaceExW)
-windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem"] }
+# Disk space (GetDiskFreeSpaceExW) and network drives (GetDriveTypeW, DRIVE_REMOTE)
+windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_System_WindowsProgramming"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }

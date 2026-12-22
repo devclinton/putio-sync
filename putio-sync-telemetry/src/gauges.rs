@@ -74,6 +74,103 @@ pub fn disk_usage(dir: &Path) -> std::io::Result<(u64, u64)> {
     Ok((free, total))
 }
 
+/// Name of the network filesystem with this `statfs` `f_type` magic number, `None` for a
+/// local one. Linux numbers: NFS, SMB, SMB2, CIFS and 9p. FUSE (sshfs) is not detectable.
+pub fn network_fs_by_magic(magic: u64) -> Option<&'static str> {
+    match magic {
+        0x6969 => Some("nfs"),
+        0x517B => Some("smb"),
+        0xFE53_4D42 => Some("smb2"),
+        0xFF53_4D42 => Some("cifs"),
+        0x0102_1997 => Some("9p"),
+        _ => None,
+    }
+}
+
+/// Name of the network filesystem for a `statfs` `f_fstypename` (macOS, BSD), `None` for
+/// a local one.
+pub fn network_fs_by_name(name: &str) -> Option<&'static str> {
+    match name.to_ascii_lowercase().as_str() {
+        "nfs" => Some("nfs"),
+        "smbfs" => Some("smbfs"),
+        "afpfs" => Some("afpfs"),
+        "webdav" => Some("webdav"),
+        "cifs" => Some("cifs"),
+        "9p" => Some("9p"),
+        _ => None,
+    }
+}
+
+/// The filesystem name when `dir` is on a network share (NFS, SMB/CIFS, AFP, WebDAV, 9p),
+/// `None` for a local disk or a filesystem that can't be told.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub fn network_filesystem(dir: &Path) -> std::io::Result<Option<String>> {
+    let st = rustix::fs::statfs(dir)?;
+    // `f_type` is signed or 32 bits wide on some targets; compare the low 32 bits
+    #[allow(clippy::unnecessary_cast)]
+    let magic = (st.f_type as u64) & 0xFFFF_FFFF;
+    Ok(network_fs_by_magic(magic).map(str::to_string))
+}
+
+/// The filesystem name when `dir` is on a network share, from `statfs` `f_fstypename`.
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
+pub fn network_filesystem(dir: &Path) -> std::io::Result<Option<String>> {
+    let st = rustix::fs::statfs(dir)?;
+    let bytes: Vec<u8> = st
+        .f_fstypename
+        .iter()
+        .take_while(|c| **c != 0)
+        .map(|c| *c as u8)
+        .collect();
+    Ok(network_fs_by_name(&String::from_utf8_lossy(&bytes)).map(str::to_string))
+}
+
+/// Other Unixes: not detectable.
+#[cfg(all(
+    unix,
+    not(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd"
+    ))
+))]
+pub fn network_filesystem(dir: &Path) -> std::io::Result<Option<String>> {
+    std::fs::metadata(dir)?;
+    Ok(None)
+}
+
+/// The volume type name when `dir` is on a network share: a UNC path, or a drive letter
+/// that `GetDriveTypeW` reports as `DRIVE_REMOTE`.
+#[cfg(windows)]
+pub fn network_filesystem(dir: &Path) -> std::io::Result<Option<String>> {
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::{Component, Prefix};
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    use windows_sys::Win32::System::WindowsProgramming::DRIVE_REMOTE;
+
+    std::fs::metadata(dir)?;
+    let full = std::path::absolute(dir)?;
+    let Some(Component::Prefix(prefix)) = full.components().next() else {
+        return Ok(None);
+    };
+    match prefix.kind() {
+        Prefix::UNC(..) | Prefix::VerbatimUNC(..) => Ok(Some("smb".to_string())),
+        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
+            let root = format!("{}:\\", letter as char);
+            let wide: Vec<u16> = std::ffi::OsStr::new(&root)
+                .encode_wide()
+                .chain([0])
+                .collect();
+            // SAFETY: `wide` is NUL-terminated and outlives the call.
+            let kind = unsafe { GetDriveTypeW(wide.as_ptr()) };
+            Ok((kind == DRIVE_REMOTE).then(|| "network drive".to_string()))
+        }
+        _ => Ok(None),
+    }
+}
+
 /// Refresh the queue and disk gauges now and then every [`REFRESH_INTERVAL`].
 /// `queue_counts` returns `None` while no database is open; the queue gauges then keep
 /// their last values.
@@ -181,6 +278,47 @@ mod tests {
         assert!(free > 0);
         assert!(total >= free);
         assert!(disk_usage(&dir.path().join("missing")).is_err());
+    }
+
+    #[test]
+    fn classifier_maps_magic_numbers() {
+        for (m, n) in [
+            (0x6969, "nfs"),
+            (0x517B, "smb"),
+            (0xFE53_4D42, "smb2"),
+            (0xFF53_4D42, "cifs"),
+            (0x0102_1997, "9p"),
+        ] {
+            assert_eq!(network_fs_by_magic(m), Some(n));
+        }
+        // ext4, xfs, btrfs, tmpfs, FUSE, and zero
+        for m in [
+            0xEF53,
+            0x5846_5342,
+            0x9123_683E,
+            0x0102_1994,
+            0x6573_5546,
+            0,
+        ] {
+            assert_eq!(network_fs_by_magic(m), None, "{m:#x}");
+        }
+    }
+
+    #[test]
+    fn classifier_maps_type_names() {
+        for n in ["nfs", "smbfs", "afpfs", "webdav", "NFS"] {
+            assert!(network_fs_by_name(n).is_some(), "{n}");
+        }
+        for n in ["apfs", "ext4", "xfs", "btrfs", "ntfs", "tmpfs", "hfs", ""] {
+            assert_eq!(network_fs_by_name(n), None, "{n}");
+        }
+    }
+
+    #[test]
+    fn a_temp_folder_is_not_a_network_share() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(network_filesystem(dir.path()).unwrap(), None);
+        assert!(network_filesystem(&dir.path().join("missing")).is_err());
     }
 
     #[tokio::test]

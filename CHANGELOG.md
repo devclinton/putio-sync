@@ -12,6 +12,11 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ## [Unreleased]
 
+### Added
+
+- The doctor warns when the database is on a network share (NFS, SMB/CIFS, AFP, WebDAV,
+  9p), where SQLite locking is unreliable, and suggests a local disk.
+
 ### Security
 
 - Updated the bundled SQLite to 3.54 (libsqlite3-sys 0.40) for RUSTSEC-2026-0459, where
