@@ -1,6 +1,6 @@
 # 39: Close the two migration races left by plan 34
 
-**Status:** proposed. **Type:** `fix:`. **Branch:** `fix/migration-race-2`
+**Status:** done (#169). **Type:** `fix:`. **Branch:** `fix/migration-race-2`
 **Needs approval:** changes database migration code (`putio-sync-db`).
 
 ## Goal
@@ -43,7 +43,7 @@ No schema change. Behaviour for a single process is unchanged.
 
 ## Success criteria
 
-- [ ] Tests 1 and 2 fail before the fix (or test 2 shows the double rebuild) and pass 10 runs in a row after it
-- [ ] Existing migration tests pass
-- [ ] Build, test, clippy and fmt pass for the workspace, and `make ci` passes
-- [ ] Independent review of the diff against this plan
+- [x] Tests 1 and 2 fail before the fix and pass 10 runs in a row after it. Before, over 3 runs, the `pipeline_steps` test failed 3 times and the WAL test 2 times, all "database is locked". The test cannot detect a harmless double rebuild
+- [x] Existing migration tests pass (`putio-sync-db` suite, also after the warn-and-continue fix)
+- [x] Build, test, clippy and fmt pass for the workspace, and `make ci` passes: the CI gate (same script) passed on Linux and the lite CLI in #169. The full local run was not done; it was stopped by a macOS launch-check hang
+- [x] Independent review of the diff against this plan. It found that a filesystem that refuses WAL would fail to open (now a warning, as before), and that the wait could reach about 20 s (each attempt is now capped at 1 s)

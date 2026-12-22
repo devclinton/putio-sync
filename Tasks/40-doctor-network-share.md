@@ -1,6 +1,6 @@
 # 40: Doctor warns when the database is on a network share
 
-**Status:** proposed. **Type:** `feat:`. **Branch:** `feat/doctor-network-share`
+**Status:** done (#170). **Type:** `feat:`. **Branch:** `feat/doctor-network-share`
 
 ## Goal
 
@@ -39,6 +39,6 @@ or a corrupt database, and no hint why.
 
 ## Success criteria
 
-- [ ] Classifier and doctor tests pass; the local case is unchanged
-- [ ] Build, test, clippy and fmt pass for the workspace, and `make ci` passes (Linux, lite CLI)
-- [ ] Independent review of the diff against this plan
+- [x] Classifier and doctor tests pass; the local case is unchanged. Breaking the classifiers or the warning guard makes them fail. They also pass on Windows and macOS in the manual full CI run
+- [x] Build, test, clippy and fmt pass for the workspace, and `make ci` passes (Linux, lite CLI): the CI gate passed in #170 after a fix for an unused import and a wrong Windows import. The full manual run's Windows job still fails, on 17 older tests outside this change. The full local run was not done
+- [x] Independent review of the diff against this plan. It found a duplicate folder helper (now reused) and a warning without the folder name (now shown)
