@@ -46,7 +46,6 @@ sqlx = { workspace = true }
 dirs = { workspace = true }
 base64 = "0.23"
 futures-util = "0.3"
-sha2 = "0.10"
 # Event ids (feature 027)
 uuid = { version = "1.6", features = ["v4"] }
 chrono = { version = "0.4", features = ["serde"] }
