@@ -40,6 +40,8 @@ Found in review, both older than this change:
 - Switching a database that is not yet in WAL mode can collide the same way. Every tagged release
   already uses WAL.
 
+Both fixed by plan 39.
+
 ## Files touched
 
 - `putio-sync-db/src/lib.rs`: the two helpers and a test
