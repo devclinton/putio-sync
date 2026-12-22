@@ -212,7 +212,13 @@ mod tests {
     #[tokio::test]
     async fn database_path_with_query_characters_opens() {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join("what?#.db");
+        // Windows forbids `?` in a filename, so there only `#` is tried
+        let name = if cfg!(windows) {
+            "what#.db"
+        } else {
+            "what?#.db"
+        };
+        let path = dir.path().join(name);
         let db = Database::new(&path).await.unwrap();
         assert!(path.exists());
         db.shutdown().await;

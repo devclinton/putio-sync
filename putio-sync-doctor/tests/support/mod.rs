@@ -144,7 +144,11 @@ pub fn partial(root: &Path, rel: &str, age: Duration) -> PathBuf {
     let path = root.join(rel);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, b"partial").unwrap();
-    let when = filetime::FileTime::from_system_time(SystemTime::now() - age);
-    filetime::set_file_mtime(&path, when).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_times(std::fs::FileTimes::new().set_modified(SystemTime::now() - age))
+        .unwrap();
     path
 }

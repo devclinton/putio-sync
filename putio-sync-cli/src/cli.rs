@@ -1,5 +1,10 @@
 //! Command-line interface definitions using clap
 
+// clap's derived parser for this many commands has a large stack frame in unoptimized
+// builds only (Rust beta lints it); it runs once, at start, on the main thread's stack.
+// The attribute must be on the module, since the derived impls are items of their own.
+#![allow(unknown_lints, clippy::large_unopt_stack_frames)]
+
 use clap::{Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 

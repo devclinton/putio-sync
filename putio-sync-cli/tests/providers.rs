@@ -25,7 +25,7 @@ fn config(dir: &tempfile::TempDir) -> std::path::PathBuf {
     std::fs::write(
         &path,
         format!(
-            "[logging]\nfile = \"{}\"\n\n[provider]\nname = \"real-debrid\"\n\n[auth]\nauth_method = \"Token\"\ntoken = \"{TOKEN}\"\n",
+            "[logging]\nfile = '{}'\n\n[provider]\nname = \"real-debrid\"\n\n[auth]\nauth_method = \"Token\"\ntoken = \"{TOKEN}\"\n",
             log.display()
         ),
     )

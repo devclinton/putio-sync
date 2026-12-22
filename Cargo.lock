@@ -2510,7 +2510,6 @@ name = "putio-sync-doctor"
 version = "0.6.1"
 dependencies = [
  "chrono",
- "filetime",
  "futures-util",
  "mockito",
  "putio-sync-client",

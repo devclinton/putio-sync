@@ -1063,7 +1063,7 @@ default = 5
         );
         s.config
             .insert("library".into(), serde_json::json!("/srv/library"));
-        assert!(m.paths_needed(&s).contains(&"r:/srv/library".to_string()));
+        assert!(m.paths_needed(&s).iter().any(|s| s == "r:/srv/library"));
         s.config
             .insert("library".into(), serde_json::json!("relative/dir"));
         assert_eq!(m.paths_needed(&s).len(), 3);
