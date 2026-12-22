@@ -39,7 +39,7 @@ fn config(dir: &tempfile::TempDir, search: &str) -> std::path::PathBuf {
     std::fs::write(
         &path,
         format!(
-            "[logging]\nfile = \"{}\"\n\n{search}",
+            "[logging]\nfile = '{}'\n\n{search}",
             log.join("putio-sync.log").display()
         ),
     )

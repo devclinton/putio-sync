@@ -19,7 +19,7 @@ hosts = ["{fixed_host}"]
 host_from_config = ["server"]
 
 [permissions.files]
-read = ["{fixed_dir}"]
+read = ['{fixed_dir}']
 read_from_config = ["folder"]
 
 [[config]]
@@ -113,7 +113,11 @@ async fn an_action_reaches_only_approved_or_typed_hosts() {
     let dir = tempfile::tempdir().unwrap();
     let plugin = dir.path().join("probe");
     std::fs::create_dir_all(&plugin).unwrap();
-    std::fs::write(plugin.join("plugin.toml"), manifest(&host, "/nonexistent")).unwrap();
+    std::fs::write(
+        plugin.join("plugin.toml"),
+        manifest(&host, &dir.path().join("nonexistent").to_string_lossy()),
+    )
+    .unwrap();
     std::fs::write(plugin.join("main.lua"), SCRIPT).unwrap();
 
     // The fixed host is in the manifest but the person never approved it

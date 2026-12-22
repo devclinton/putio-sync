@@ -339,6 +339,11 @@ mod tests {
         assert!(wav[44..].iter().any(|b| *b != 0), "not silence");
     }
 
+    /// What `file_arg` should give for `path` on this platform
+    fn file_url(path: &str) -> String {
+        format!("file:{}", std::path::absolute(path).unwrap().display())
+    }
+
     #[test]
     fn ffprobe_is_limited_to_the_file_protocol() {
         let a: Vec<String> = probe_args(Path::new("/m/-evil.mkv"))
@@ -349,7 +354,9 @@ mod tests {
         let input = a.iter().position(|s| s == "-i").unwrap();
         assert!(wl < input);
         assert_eq!(a[wl + 1], "file");
-        assert_eq!(a.last().unwrap(), "file:/m/-evil.mkv");
+        // On Windows the absolute path takes the current drive: `file:D:\m\-evil.mkv`,
+        // which ffmpeg opens the same way
+        assert_eq!(a.last().unwrap(), &file_url("/m/-evil.mkv"));
     }
 
     #[test]
@@ -366,7 +373,8 @@ mod tests {
         assert_eq!(a[0], "-nostdin");
         assert!(a.windows(2).any(|w| w == ["-ss", "600.000"]));
         assert!(a.windows(2).any(|w| w == ["-t", "300.500"]));
-        assert!(a.windows(2).any(|w| w == ["-i", "file:/m/a b.mkv"]));
+        let input_url = file_url("/m/a b.mkv");
+        assert!(a.windows(2).any(|w| w == ["-i", input_url.as_str()]));
         // The whitelist comes before the input
         let wl = a.iter().position(|s| s == "-protocol_whitelist").unwrap();
         let input = a.iter().position(|s| s == "-i").unwrap();

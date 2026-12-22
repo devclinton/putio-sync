@@ -237,6 +237,11 @@ async fn downloads_go_on_by_themselves_once_the_folder_is_back() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg_attr(
+    windows,
+    ignore = "the test unmounts the share by renaming the folder, and Windows refuses to \
+              rename a folder while a file in it is open"
+)]
 async fn a_folder_that_goes_away_mid_download_deletes_nothing_and_fails_nothing() {
     use std::time::Duration;
 
