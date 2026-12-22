@@ -621,7 +621,7 @@ mod tests {
         c.chat.api_key = "k1".into();
         c.callback.headers.insert("X-A".into(), "v1".into());
         let v = c.secret_values();
-        assert!(v.contains(&"k1".to_string()) && v.contains(&"v1".to_string()));
+        assert!(v.iter().any(|s| s == "k1") && v.iter().any(|s| s == "v1"));
     }
 
     #[test]

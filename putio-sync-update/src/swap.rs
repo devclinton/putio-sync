@@ -277,10 +277,7 @@ mod tests {
         let mut seen = Vec::new();
         install_with(b"#!/bin/sh\necho new\n", &exe, &mut |step| {
             let names = names(dir.path());
-            assert!(
-                names.contains(&"putio-sync".to_string()),
-                "{step}: {names:?}"
-            );
+            assert!(names.iter().any(|s| s == "putio-sync"), "{step}: {names:?}");
             seen.push(step.to_string());
         })
         .unwrap();

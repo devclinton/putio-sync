@@ -306,7 +306,7 @@ async fn a_previous_database_is_rebuilt_whole_once_and_still_serves_the_previous
     let rows_before = dump(&raw).await;
     let extras_before = extras(&raw).await;
     raw.close().await;
-    assert!(rows_before.contains(&"pipeline_holds: 3 rows".to_string()));
+    assert!(rows_before.iter().any(|s| s == "pipeline_holds: 3 rows"));
     assert_eq!(
         extras_before
             .iter()

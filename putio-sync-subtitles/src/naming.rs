@@ -162,7 +162,7 @@ fn classify(tokens: &str) -> Option<(String, SlotKind)> {
         }
     }
     // `hi` next to another language is the hearing-impaired marker, alone it is Hindi
-    if langs.iter().any(|l| l != "hi") && langs.contains(&"hi".to_string()) {
+    if langs.iter().any(|l| l != "hi") && langs.iter().any(|l| l == "hi") {
         langs.retain(|l| l != "hi");
         if kind == SlotKind::Main {
             kind = SlotKind::Sdh;
