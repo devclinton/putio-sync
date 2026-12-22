@@ -562,8 +562,7 @@ fn build_authorize_url(config: &OAuthConfig) -> Result<(url::Url, String)> {
 fn new_csrf_token() -> Result<String> {
     use base64::Engine;
     let mut bytes = [0u8; 16];
-    getrandom::getrandom(&mut bytes)
-        .map_err(|e| anyhow!("No random bytes for the CSRF token: {e}"))?;
+    getrandom::fill(&mut bytes).map_err(|e| anyhow!("No random bytes for the CSRF token: {e}"))?;
     Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
 }
 
