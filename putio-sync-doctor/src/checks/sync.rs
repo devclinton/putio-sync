@@ -457,14 +457,19 @@ mod tests {
         let c = ctx("http://127.0.0.1:9", dir.path(), Some(db.clone()));
         let target = c.config.download.target_directory.clone();
         std::fs::create_dir_all(target.join("Movies")).unwrap();
-        let old = filetime::FileTime::from_unix_time(1_600_000_000, 0);
+        let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
         for name in [
             "Movies/.claimed.mkv.downloading",
             "Movies/.orphan.mkv.downloading",
             "done.mkv",
         ] {
             std::fs::write(target.join(name), "abc").unwrap();
-            filetime::set_file_mtime(target.join(name), old).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(target.join(name))
+                .unwrap()
+                .set_times(std::fs::FileTimes::new().set_modified(old))
+                .unwrap();
         }
         std::fs::write(target.join(".fresh.mkv.downloading"), "x").unwrap();
         db.queue()

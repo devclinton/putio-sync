@@ -571,10 +571,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let watch = dir.path().join("watch");
         std::fs::create_dir_all(&watch).unwrap();
-        let old = filetime::FileTime::from_unix_time(1_600_000_000, 0);
+        let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
         for name in ["stuck.torrent", "done.magnet", "notes.txt"] {
             std::fs::write(watch.join(name), "x").unwrap();
-            filetime::set_file_mtime(watch.join(name), old).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(watch.join(name))
+                .unwrap()
+                .set_times(std::fs::FileTimes::new().set_modified(old))
+                .unwrap();
         }
         std::fs::write(watch.join("new.torrent"), "x").unwrap();
 
