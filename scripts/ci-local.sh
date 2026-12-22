@@ -85,7 +85,7 @@ echo ""
 # sync with the audit job in .github/workflows/ci.yml.
 if command -v cargo-audit &> /dev/null; then
     print_step "Auditing dependencies..."
-    if cargo audit --deny warnings --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0543; then
+    if cargo audit --deny warnings --ignore RUSTSEC-2026-0543; then
         print_success "Dependency audit passed"
     else
         print_error "Dependency audit failed"

@@ -160,7 +160,6 @@ jobs:
         cargo +beta test --all-features
 
   # Known advisories with no fix we can take yet (keep in sync with scripts/ci-local.sh):
-  #   RUSTSEC-2023-0071  rsa, only reached through sqlx-mysql, which is not compiled
   #   RUSTSEC-2026-0543  chrono is flagged unmaintained; no drop-in replacement yet
   audit:
     name: Dependency audit
@@ -181,4 +180,4 @@ jobs:
       run: cargo install cargo-audit --locked --version 0.23.0
 
     - name: Audit Cargo.lock
-      run: cargo audit --deny warnings --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0543
+      run: cargo audit --deny warnings --ignore RUSTSEC-2026-0543
