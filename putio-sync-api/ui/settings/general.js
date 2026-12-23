@@ -3,6 +3,7 @@
 
 import { get } from "../api.js";
 import { h, toast } from "../app.js";
+import * as display from "../display.js";
 import { LANGUAGES, choice, nativeName, setLanguage } from "../i18n.js";
 import { groupCard } from "./form.js";
 import { profileCard } from "./profile.js";
@@ -16,7 +17,7 @@ const MODE_NAMES = { system: "System", light: "Light", dark: "Dark" };
 
 /** The groups whose fields the settings catalog lists (061); both update fields, as either may show */
 export const groups = [{ ...UPDATES, fields: [CHECK, AUTO_INSTALL] }];
-export const cards = (ctx) => [appearance(ctx), language(), profileCard(ctx), credentials(ctx), updates(ctx), tours()];
+export const cards = (ctx) => [appearance(ctx), displayFormats(ctx), language(), profileCard(ctx), credentials(ctx), updates(ctx), tours()];
 
 /** The update settings. Only an install that replaces itself can update automatically
  * (US4); elsewhere a save keeps auto_install as it is. */
@@ -47,6 +48,42 @@ function appearance(ctx) {
   document.addEventListener("appearancechange", sync);
   ctx.cleanup.push(() => document.removeEventListener("appearancechange", sync));
   return h("section", { class: "card", id: "card-appearance" }, h("h2", { text: "Appearance" }), form, h("p", { class: "muted spaced", text: "Saved in this browser only." }));
+}
+
+const DISPLAY_CHOICES = [
+  ["clock", "Clock", { auto: "Automatic", 12: "12-hour", 24: "24-hour" }],
+  ["date", "Date", { auto: "Automatic", iso: "2026-12-23" }],
+  ["size", "File sizes", { binary: "1024 (1.5 KB)", decimal: "1000 (1.5 kB)" }],
+];
+
+/** Clock, date and file-size formats (Tasks/51); a change is saved in this browser and shows on the next render or poll */
+function displayFormats(ctx) {
+  const form = h(
+    "form",
+    { class: "appearance-grid", onsubmit: (ev) => ev.preventDefault() },
+    DISPLAY_CHOICES.map(([name, title, labels]) =>
+      h(
+        "fieldset",
+        { class: "choice" },
+        h("legend", { text: title }),
+        h(
+          "div",
+          { class: "seg-control" },
+          display.CHOICES[name].map((value) =>
+            h("label", {}, h("input", { type: "radio", name, value, onchange: () => display.set({ [name]: value }) }), h("span", { text: labels[value] })),
+          ),
+        ),
+      ),
+    ),
+  );
+  const sync = () => {
+    const now = display.get();
+    for (const input of form.querySelectorAll("input")) input.checked = now[input.name] === input.value;
+  };
+  sync();
+  document.addEventListener("displaychange", sync);
+  ctx.cleanup.push(() => document.removeEventListener("displaychange", sync));
+  return h("section", { class: "card", id: "card-display" }, h("h2", { text: "Display" }), form, h("p", { class: "muted spaced", text: "Saved in this browser only." }));
 }
 
 /** The UI's language (feature 051): Automatic is the config's `[ui] language`, then the browser's (060); a change applies at once */
