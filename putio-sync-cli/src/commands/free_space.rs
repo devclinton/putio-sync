@@ -219,3 +219,212 @@ fn confirm(count: usize, bytes: i64) -> Result<bool> {
         format_bytes(bytes)
     ))?)
 }
+
+#[cfg(test)]
+mod tests {
+    //! `free_space` against a mock Put.io and a temp database: never a real account
+    use super::*;
+    use mockito::{Matcher, Mock, Server, ServerGuard};
+    use putio_sync_client::{PutioApiClient, RetryPolicy};
+    use putio_sync_db::models::DownloadStatus;
+    use tempfile::TempDir;
+
+    const GB: i64 = 1 << 30;
+
+    struct World {
+        server: ServerGuard,
+        dir: TempDir,
+        config: Config,
+    }
+
+    impl World {
+        async fn new() -> Self {
+            let server = Server::new_async().await;
+            let dir = TempDir::new().unwrap();
+            let mut config = Config::default();
+            config.download.target_directory = dir.path().join("downloads");
+            Self {
+                server,
+                dir,
+                config,
+            }
+        }
+
+        fn config_path(&self) -> PathBuf {
+            self.dir.path().join("config.toml")
+        }
+
+        /// Where `free_space` looks for the database: next to the config file
+        fn db_path(&self) -> PathBuf {
+            self.dir.path().join(putio_sync_core::database::FILE_NAME)
+        }
+
+        fn client(&self) -> Arc<dyn putio_sync_client::Provider> {
+            Arc::new(
+                PutioApiClient::with_base_url("t".into(), self.server.url()).with_retry_policy(
+                    RetryPolicy {
+                        max_attempts: 1,
+                        ..RetryPolicy::default()
+                    },
+                ),
+            )
+        }
+
+        async fn run(&self, dry_run: bool) -> Result<()> {
+            free_space(
+                &self.config,
+                self.client(),
+                Some(self.config_path()),
+                dry_run,
+                true,
+            )
+            .await
+        }
+
+        /// 100 GB with 95 used: the default target needs files deleted
+        async fn low_account(&mut self) {
+            self.server
+                .mock("GET", "/account/info")
+                .with_body(
+                    r#"{"status":"OK","info":{"user_id":1,"username":"u","mail":"m",
+                       "account_active":true,"disk":{"size":107374182400,
+                       "used":102005473280,"avail":5368709120}}}"#,
+                )
+                .create_async()
+                .await;
+        }
+
+        /// `f{id}.mkv` of `size` bytes in the root, downloaded, on disk (sparse) and
+        /// checked against Put.io's CRC32, so it may be deleted
+        async fn verified_download(&mut self, id: i64, size: i64) {
+            let file = format!(
+                r#"{{"id":{id},"name":"f{id}.mkv","size":{size},"file_type":"VIDEO",
+                   "parent_id":0,"is_folder":false,"is_shared":false,
+                   "created_at":"2026-01-01T00:00:00"}}"#
+            );
+            self.server
+                .mock("GET", "/files/list?parent_id=0")
+                .with_body(format!(
+                    r#"{{"status":"OK","files":[{file}],"parent":{{"id":0,"name":"root",
+                       "size":0,"file_type":"FOLDER","parent_id":null,"is_folder":true}}}}"#
+                ))
+                .create_async()
+                .await;
+            self.server
+                .mock("GET", "/transfers/list")
+                .with_body(r#"{"status":"OK","transfers":[]}"#)
+                .create_async()
+                .await;
+            self.server
+                .mock("GET", format!("/files/{id}").as_str())
+                .with_body(format!(r#"{{"status":"OK","file":{file}}}"#))
+                .create_async()
+                .await;
+            std::fs::create_dir_all(&self.config.download.target_directory).unwrap();
+            let path = self
+                .config
+                .download
+                .target_directory
+                .join(format!("f{id}.mkv"));
+            std::fs::File::create(&path)
+                .unwrap()
+                .set_len(size as u64)
+                .unwrap();
+            let db = Database::new(self.db_path()).await.unwrap();
+            let row = db
+                .downloads()
+                .insert(
+                    id,
+                    &format!("f{id}.mkv"),
+                    size,
+                    &path.to_string_lossy(),
+                    DownloadStatus::Completed,
+                )
+                .await
+                .unwrap();
+            db.downloads()
+                .set_verified(row, Some("0badc0de"), "crc32")
+                .await
+                .unwrap();
+            db.close().await.unwrap();
+        }
+
+        async fn delete(&mut self, ids: &str, status: usize) -> Mock {
+            self.server
+                .mock("POST", "/files/delete")
+                .match_body(Matcher::Json(serde_json::json!({ "file_ids": ids })))
+                .with_status(status)
+                .with_body(r#"{"status":"OK"}"#)
+                .create_async()
+                .await
+        }
+
+        /// Any delete at all; `expect(0)` it to show nothing was deleted
+        async fn any_delete(&mut self) -> Mock {
+            self.server
+                .mock("POST", "/files/delete")
+                .with_body(r#"{"status":"OK"}"#)
+                .create_async()
+                .await
+        }
+    }
+
+    #[tokio::test]
+    async fn without_a_database_it_refuses_and_creates_none() {
+        let mut w = World::new().await;
+        let account = w
+            .server
+            .mock("GET", Matcher::Any)
+            .expect(0)
+            .create_async()
+            .await;
+        let delete = w.any_delete().await.expect(0);
+
+        let err = w.run(false).await.unwrap_err().to_string();
+
+        assert!(err.contains("No download database"), "{err}");
+        assert!(!w.db_path().exists(), "the database was created");
+        account.assert_async().await;
+        delete.assert_async().await;
+    }
+
+    #[tokio::test]
+    #[cfg_attr(windows, ignore = "set_len makes real, not sparse, files on Windows")]
+    async fn a_dry_run_deletes_nothing() {
+        let mut w = World::new().await;
+        w.low_account().await;
+        w.verified_download(1, 20 * GB).await;
+        let delete = w.any_delete().await.expect(0);
+
+        w.run(true).await.unwrap();
+
+        delete.assert_async().await;
+    }
+
+    #[tokio::test]
+    #[cfg_attr(windows, ignore = "set_len makes real, not sparse, files on Windows")]
+    async fn with_yes_it_deletes_exactly_the_previewed_file() {
+        let mut w = World::new().await;
+        w.low_account().await;
+        w.verified_download(1, 20 * GB).await;
+        let delete = w.delete("1", 200).await.expect(1);
+
+        w.run(false).await.unwrap();
+
+        delete.assert_async().await;
+    }
+
+    #[tokio::test]
+    #[cfg_attr(windows, ignore = "set_len makes real, not sparse, files on Windows")]
+    async fn a_failed_delete_is_an_error() {
+        let mut w = World::new().await;
+        w.low_account().await;
+        w.verified_download(1, 20 * GB).await;
+        let delete = w.delete("1", 500).await.expect(1);
+
+        let err = w.run(false).await.unwrap_err().to_string();
+
+        assert!(err.contains("could not be deleted"), "{err}");
+        delete.assert_async().await;
+    }
+}
