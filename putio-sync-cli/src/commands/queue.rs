@@ -450,17 +450,13 @@ fn display_queue_table(items: &[QueueItem]) -> Result<()> {
     println!("{}", "─".repeat(100));
 
     for item in items {
-        let filename = if item.filename.len() > 40 {
-            format!("{}...", &item.filename[..37])
-        } else {
-            item.filename.clone()
-        };
+        let filename = crate::output::truncate(&item.filename, 40);
 
         println!(
-            "{:<8} {:<10} {:<40} {:>12} {:>8}",
+            "{:<8} {:<10} {} {:>12} {:>8}",
             item.file_id,
             item.status,
-            filename,
+            crate::output::pad(&filename, 40),
             format_bytes(item.file_size),
             item.priority
         );
@@ -512,5 +508,26 @@ mod tests {
         assert_eq!(format_bytes(1048576), "1.00 MB");
         assert_eq!(format_bytes(1073741824), "1.00 GB");
         assert_eq!(format_bytes(1099511627776), "1.00 TB");
+    }
+
+    #[test]
+    fn the_queue_table_prints_a_long_name_outside_ascii() {
+        let item: QueueItem = serde_json::from_value(serde_json::json!({
+            "id": 1,
+            "file_id": 42,
+            "filename": "これは非常に長い日本語のファイル名で、表の列に収まらないので切り詰める必要があります.mkv",
+            "file_size": 1024,
+            "download_url": "https://example.invalid/f",
+            "relative_path": "",
+            "priority": 0,
+            "status": "pending",
+            "created_at": "2026-01-01 00:00:00",
+            "updated_at": "2026-01-01 00:00:00",
+            "save_as": null,
+            "fixed_path": false,
+            "redownload": false,
+        }))
+        .unwrap();
+        display_queue_table(&[item]).unwrap();
     }
 }
