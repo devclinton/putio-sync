@@ -1,6 +1,6 @@
 # 45: A config file that does not load is reported, not replaced by defaults
 
-**Status:** in review. **Type:** `fix:`. **Branch:** `fix/cli-broken-config`
+**Status:** done (#185). **Type:** `fix:`. **Branch:** `fix/cli-broken-config`
 
 ## Problem
 
@@ -46,4 +46,4 @@ Unit tests, in each of the four files: a file that does not parse is an error na
 - [x] The four broken-file tests fail before the fix and pass after
 - [x] `cargo fmt --check`, strict clippy (full and lite) and the CLI tests pass
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green

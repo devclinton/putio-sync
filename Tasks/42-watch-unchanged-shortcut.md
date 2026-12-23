@@ -1,6 +1,6 @@
 # 42: The unchanged-file shortcut never hides a different watch file
 
-**Status:** in review. **Type:** `fix:`. **Branch:** `fix/watch-unchanged-shortcut`
+**Status:** done (#182). **Type:** `fix:`. **Branch:** `fix/watch-unchanged-shortcut`
 
 ## Problem
 
@@ -63,4 +63,4 @@ Unit tests in `watcher.rs`: deleting and archiving drop the entry; keeping the f
 - [x] The two new tests fail before the fix and pass after
 - [x] `cargo fmt --check`, strict clippy and the file-manager tests pass
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
