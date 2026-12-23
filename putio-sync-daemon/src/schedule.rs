@@ -462,15 +462,18 @@ mod tests {
         #[tokio::test]
         async fn a_failed_account_read_deletes_nothing_and_returns() {
             let mut w = World::new().await;
-            w.server
+            let account = w
+                .server
                 .mock("GET", "/account/info")
                 .with_status(500)
+                .expect(1)
                 .create_async()
                 .await;
             let delete = w.any_delete().await.expect(0);
 
             auto_free_once(&w.storage).await;
 
+            account.assert_async().await;
             delete.assert_async().await;
             assert!(w.storage.runs(5).await.unwrap().is_empty());
         }
@@ -505,9 +508,13 @@ mod tests {
                 let storage = w.storage.clone();
                 async move { storage.auto_run().await }
             });
-            tokio::task::spawn_blocking(move || started_rx.recv().unwrap())
-                .await
-                .unwrap();
+            tokio::task::spawn_blocking(move || {
+                started_rx
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .expect("the first run reached the account read")
+            })
+            .await
+            .unwrap();
 
             // Returns at once: no second account read, no delete
             tokio::time::timeout(
