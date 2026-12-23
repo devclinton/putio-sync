@@ -1302,21 +1302,7 @@ impl TorrentWatchCore {
                     return Err(e)
                         .with_context(|| format!("move to {}", archive_file_path.display()));
                 }
-                tokio::fs::copy(file_path, &archive_file_path)
-                    .await
-                    .with_context(|| format!("copy to {}", archive_file_path.display()))?;
-                // Make sure the copy is on disk before the original goes
-                tokio::fs::OpenOptions::new()
-                    .write(true)
-                    .open(&archive_file_path)
-                    .await
-                    .with_context(|| format!("open {}", archive_file_path.display()))?
-                    .sync_all()
-                    .await
-                    .with_context(|| format!("flush {}", archive_file_path.display()))?;
-                tokio::fs::remove_file(file_path)
-                    .await
-                    .context("remove after copy")?;
+                copy_sync_remove(file_path, &archive_file_path).await?;
             }
             Ok(Some(PostUploadAction::Archived(archive_file_path)))
         } else if delete_after_upload {
@@ -1326,6 +1312,27 @@ impl TorrentWatchCore {
             Ok(None)
         }
     }
+}
+
+/// Cross-filesystem move: copy `src` to `dest`, flush the copy to disk, then remove `src`.
+/// The original is removed only after the copy and the flush both succeeded.
+async fn copy_sync_remove(src: &Path, dest: &Path) -> Result<()> {
+    tokio::fs::copy(src, dest)
+        .await
+        .with_context(|| format!("copy to {}", dest.display()))?;
+    // Make sure the copy is on disk before the original goes
+    tokio::fs::OpenOptions::new()
+        .write(true)
+        .open(dest)
+        .await
+        .with_context(|| format!("open {}", dest.display()))?
+        .sync_all()
+        .await
+        .with_context(|| format!("flush {}", dest.display()))?;
+    tokio::fs::remove_file(src)
+        .await
+        .context("remove after copy")?;
+    Ok(())
 }
 
 impl Default for TorrentWatchCore {
@@ -2040,5 +2047,41 @@ mod tests {
             std::fs::read_to_string(archive.join("a.torrent.1")).unwrap(),
             "two"
         );
+    }
+
+    #[tokio::test]
+    async fn copy_sync_remove_moves_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a.torrent");
+        let dest = dir.path().join("b.torrent");
+        std::fs::write(&src, "payload").unwrap();
+        copy_sync_remove(&src, &dest).await.unwrap();
+        assert_eq!(std::fs::read_to_string(&dest).unwrap(), "payload");
+        assert!(!src.exists());
+    }
+
+    #[tokio::test]
+    async fn copy_sync_remove_keeps_the_original_when_the_copy_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a.torrent");
+        let dest = dir.path().join("missing-dir").join("b.torrent");
+        std::fs::write(&src, "payload").unwrap();
+        let err = copy_sync_remove(&src, &dest).await.unwrap_err();
+        assert!(format!("{err:#}").contains("copy to"), "{err:#}");
+        assert_eq!(std::fs::read_to_string(&src).unwrap(), "payload");
+        assert!(!dest.exists());
+    }
+
+    #[tokio::test]
+    async fn copy_sync_remove_overwrites_an_existing_destination() {
+        // Today's behaviour: the helper does not check for a clash (the caller picks a free name).
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a.torrent");
+        let dest = dir.path().join("b.torrent");
+        std::fs::write(&src, "new").unwrap();
+        std::fs::write(&dest, "old content that is longer").unwrap();
+        copy_sync_remove(&src, &dest).await.unwrap();
+        assert_eq!(std::fs::read_to_string(&dest).unwrap(), "new");
+        assert!(!src.exists());
     }
 }
