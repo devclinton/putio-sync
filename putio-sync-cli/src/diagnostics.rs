@@ -309,10 +309,10 @@ impl DiagnosticsCollector {
         };
 
         format!(
-            "Daemon Health - Uptime: {}, Downloads: {}/{} active, {} queued, Watch: {} dirs, {} processed",
+            "Daemon Health - Uptime: {}, Downloads: {} active ({} workers), {} queued, Watch: {} dirs, {} processed",
             uptime_str,
             download_status.downloads_active,
-            download_status.workers_active,
+            download_status.workers_configured,
             download_status.downloads_queued,
             watch_status.directories_accessible,
             watch_status.files_processed_total
@@ -354,8 +354,10 @@ impl DiagnosticsCollector {
                 .with_detail("errors", &status.api_errors_recent.to_string());
         }
 
-        if status.workers_active == 0 && status.downloads_queued > 0 {
-            return HealthCheck::warning("Download", "Downloads queued but no active workers")
+        // Not a warning: the counts come from the database, and from there a stopped or
+        // paused daemon, download hours and the gap between two files all look the same
+        if status.downloads_active == 0 && status.downloads_queued > 0 {
+            return HealthCheck::healthy("Download", "Downloads queued, none in progress")
                 .with_detail("queued", &status.downloads_queued.to_string());
         }
 
@@ -589,7 +591,7 @@ pub fn format_diagnostics_report(diag: &SystemDiagnostics) -> String {
     report.push_str("⬇️  Download Status\n");
     report.push_str(&format!(
         "  Workers: {}/{} active\n",
-        diag.download_status.downloads_active, diag.download_status.workers_configured
+        diag.download_status.workers_active, diag.download_status.workers_configured
     ));
     report.push_str(&format!(
         "  Queue: {} downloads pending\n",
@@ -652,6 +654,40 @@ fn format_timestamp(timestamp: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queued_downloads_with_none_in_progress_are_not_a_health_problem() {
+        let status = DownloadStatus {
+            workers_configured: 2,
+            downloads_queued: 5,
+            ..DownloadStatus::default()
+        };
+
+        let check = DiagnosticsCollector::new().check_download_health(&status);
+
+        assert_eq!(check.status, HealthStatus::Healthy);
+        assert_eq!(check.message, "Downloads queued, none in progress");
+        assert_eq!(check.details.get("queued"), Some(&"5".to_string()));
+    }
+
+    #[test]
+    fn the_summary_shows_active_downloads_and_configured_workers() {
+        let status = DownloadStatus {
+            workers_configured: 2,
+            workers_active: 2,
+            downloads_active: 3,
+            downloads_queued: 4,
+            ..DownloadStatus::default()
+        };
+
+        let summary =
+            DiagnosticsCollector::new().generate_health_summary(&status, &WatchStatus::default());
+
+        assert!(
+            summary.contains("Downloads: 3 active (2 workers), 4 queued"),
+            "{summary}"
+        );
+    }
 
     #[test]
     fn test_health_check_creation() {

@@ -41,7 +41,7 @@ pub async fn execute_status(
     let collector = DiagnosticsCollector::new();
 
     // Generate basic status information
-    let download_status = generate_download_status(&config).await?;
+    let download_status = generate_download_status(&config, config_file_path.as_deref()).await?;
     let watch_status = generate_watch_status(&config).await?;
 
     if detailed {
@@ -192,7 +192,7 @@ pub async fn execute_health(config_path: Option<PathBuf>) -> Result<()> {
     // Unlike `status`, a health check must not pass on defaults when the real config is broken
     let config = load_existing_config(config_file_path.as_deref())?;
 
-    let download_status = generate_download_status(&config).await?;
+    let download_status = generate_download_status(&config, config_file_path.as_deref()).await?;
     let watch_status = generate_watch_status(&config).await?;
 
     let health_checks =
@@ -231,12 +231,54 @@ pub async fn execute_health(config_path: Option<PathBuf>) -> Result<()> {
     }
 }
 
+/// Fill the download counts from the queue in the database, as `queue stats` reads
+/// them. This process is not the daemon, so the workers shown busy are the rows being
+/// downloaded, up to the number configured. Completed rows leave the queue after a few
+/// days, so that count is recent, not a lifetime total. Without a database the counts
+/// stay at zero and none is created; one that cannot be read is logged and the status
+/// goes on.
+async fn read_queue_counts(
+    status: &mut DownloadStatus,
+    config: &Config,
+    config_path: Option<&std::path::Path>,
+) {
+    let db_path = putio_sync_core::database::prepare(config, config_path).await;
+    if !db_path.is_file() {
+        return;
+    }
+    // Read-only: a status never migrates the database or waits on the daemon's writes
+    let stats = match putio_sync_db::Database::open_read_only(&db_path).await {
+        Ok(db) => db.queue().get_stats().await,
+        Err(e) => Err(e),
+    };
+    let stats = match stats {
+        Ok(stats) => stats,
+        Err(e) => {
+            tracing::warn!(
+                "Could not read the download queue from {}: {e}",
+                db_path.display()
+            );
+            return;
+        }
+    };
+    let count = |n: i64| usize::try_from(n).unwrap_or(0);
+    status.downloads_queued = count(stats.pending);
+    status.downloads_active = count(stats.downloading);
+    status.workers_active = status.downloads_active.min(status.workers_configured);
+    status.downloads_completed_total = count(stats.completed);
+    status.downloads_failed_total = count(stats.failed);
+}
+
 /// Generate download status from current configuration
-async fn generate_download_status(config: &Option<Config>) -> Result<DownloadStatus> {
+async fn generate_download_status(
+    config: &Option<Config>,
+    config_path: Option<&std::path::Path>,
+) -> Result<DownloadStatus> {
     let mut status = DownloadStatus::default();
 
     if let Some(config) = config {
         status.workers_configured = config.download.workers;
+        read_queue_counts(&mut status, config, config_path).await;
 
         // Check if target directory exists and is writable
         let target_dir = &config.download.target_directory;
@@ -628,5 +670,145 @@ mod folder_tests {
         let missing = DownloadFolder::check(&config(&dir.path().join("gone"))).await;
         assert_eq!(missing.held, Some(FolderReason::Missing));
         assert!(missing.line().contains("does not create it"));
+    }
+}
+
+#[cfg(test)]
+mod download_status_tests {
+    use super::*;
+    use putio_sync_db::models::QueueStatus;
+    use putio_sync_db::Database;
+
+    /// A config file's folder with a database beside it, and no sign-in (no API call)
+    struct World {
+        dir: tempfile::TempDir,
+        config: Config,
+    }
+
+    impl World {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let mut config = Config::default();
+            config.download.target_directory = dir.path().join("downloads");
+            config.download.workers = 2;
+            Self { dir, config }
+        }
+
+        fn config_path(&self) -> PathBuf {
+            self.dir.path().join("config.toml")
+        }
+
+        fn db_path(&self) -> PathBuf {
+            self.dir.path().join(putio_sync_core::database::FILE_NAME)
+        }
+
+        async fn status(&self) -> DownloadStatus {
+            generate_download_status(&Some(self.config.clone()), Some(&self.config_path()))
+                .await
+                .unwrap()
+        }
+    }
+
+    #[tokio::test]
+    async fn the_counts_come_from_the_queue() {
+        let w = World::new();
+        let db = Database::new(w.db_path()).await.unwrap();
+        let statuses = [
+            QueueStatus::Pending,
+            QueueStatus::Pending,
+            QueueStatus::Downloading,
+            QueueStatus::Completed,
+            QueueStatus::Completed,
+            QueueStatus::Completed,
+            QueueStatus::Failed,
+            QueueStatus::Paused,
+        ];
+        for (id, status) in statuses.into_iter().enumerate() {
+            let id = id as i64 + 1;
+            db.queue()
+                .add(
+                    id,
+                    &format!("f{id}.mkv"),
+                    10,
+                    "https://example.invalid/f",
+                    "",
+                    0,
+                    QueueStatus::Pending,
+                )
+                .await
+                .unwrap();
+            db.queue().update_status(id, status).await.unwrap();
+        }
+        drop(db);
+
+        let status = w.status().await;
+
+        assert_eq!(status.downloads_queued, 2);
+        assert_eq!(status.downloads_active, 1);
+        assert_eq!(status.workers_active, 1);
+        assert_eq!(status.downloads_completed_total, 3);
+        assert_eq!(status.downloads_failed_total, 1);
+        assert_eq!(status.workers_configured, 2);
+    }
+
+    #[tokio::test]
+    async fn more_downloading_rows_than_workers_shows_every_worker_busy() {
+        let w = World::new();
+        let db = Database::new(w.db_path()).await.unwrap();
+        for id in 1..=3_i64 {
+            db.queue()
+                .add(
+                    id,
+                    "f.mkv",
+                    10,
+                    "https://example.invalid/f",
+                    "",
+                    0,
+                    QueueStatus::Pending,
+                )
+                .await
+                .unwrap();
+            db.queue()
+                .update_status(id, QueueStatus::Downloading)
+                .await
+                .unwrap();
+        }
+        drop(db);
+
+        let status = w.status().await;
+
+        assert_eq!((status.downloads_active, status.workers_active), (3, 2));
+    }
+
+    #[tokio::test]
+    async fn an_empty_queue_gives_zero_counts() {
+        let w = World::new();
+        drop(Database::new(w.db_path()).await.unwrap());
+
+        let status = w.status().await;
+
+        assert_eq!(
+            (
+                status.downloads_queued,
+                status.downloads_active,
+                status.workers_active,
+                status.downloads_completed_total,
+                status.downloads_failed_total
+            ),
+            (0, 0, 0, 0, 0)
+        );
+        // The queue was read, not skipped: `queue stats` reads an empty one the same way
+        let db = Database::new(w.db_path()).await.unwrap();
+        assert_eq!(db.queue().get_stats().await.unwrap().total, 0);
+    }
+
+    #[tokio::test]
+    async fn without_a_database_the_counts_are_zero_and_none_is_created() {
+        let w = World::new();
+
+        let status = w.status().await;
+
+        assert_eq!((status.downloads_queued, status.downloads_active), (0, 0));
+        assert!(!w.db_path().exists(), "status created a database");
     }
 }
