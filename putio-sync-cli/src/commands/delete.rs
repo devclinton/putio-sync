@@ -215,16 +215,24 @@ fn filter_files(
                 }
             }
 
-            // Apply date filter
+            // The date filter deletes what is known to be older. A file whose date is
+            // missing or cannot be read is not known to be older: it is left out.
             if let Some(date) = before_date {
-                if let Some(created_at) = &file.created_at {
-                    if let Ok(file_date) = NaiveDate::parse_from_str(
-                        &created_at[..10], // Extract date part (YYYY-MM-DD)
-                        "%Y-%m-%d",
-                    ) {
-                        if file_date >= *date {
-                            return false;
-                        }
+                let created = file
+                    .created_at
+                    .as_deref()
+                    .and_then(|at| at.get(..10)) // the date part (YYYY-MM-DD)
+                    .and_then(|day| NaiveDate::parse_from_str(day, "%Y-%m-%d").ok());
+                match created {
+                    Some(created) if created < *date => {}
+                    Some(_) => return false,
+                    None => {
+                        tracing::warn!(
+                            "Left out of --before: {} ({}) has no readable creation date",
+                            file.name,
+                            file.id
+                        );
+                        return false;
                     }
                 }
             }
@@ -721,5 +729,52 @@ mod tests {
         let filtered = filter_files(files, None, Some(&before));
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].name, "old_file.txt");
+    }
+
+    fn dated(id: i64, created_at: Option<&str>) -> FileEntry {
+        FileEntry {
+            id: id.into(),
+            name: format!("f{id}.txt"),
+            size: 1,
+            file_type: "FILE".to_string(),
+            parent_id: Some(0.into()),
+            content_type: None,
+            created_at: created_at.map(str::to_string),
+            first_accessed_at: None,
+            is_folder: false,
+            is_shared: false,
+            screenshot: None,
+            opensubtitles_hash: None,
+            crc32: None,
+            extension: None,
+            sort_by: None,
+        }
+    }
+
+    /// `--before` deletes what is known to be older. A file whose date is missing or
+    /// cannot be read is not known to be older, so it is left out.
+    #[test]
+    fn a_file_without_a_readable_date_is_not_older_than_anything() {
+        let before = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
+        for created_at in [
+            None,
+            Some("not a date"),
+            Some("2024"),
+            Some("日本語日本語"),
+            Some(""),
+        ] {
+            let files = vec![dated(1, Some("2024-12-01T00:00:00Z")), dated(2, created_at)];
+
+            let filtered = filter_files(files, None, Some(&before));
+
+            let ids: Vec<String> = filtered.iter().map(|f| f.id.to_string()).collect();
+            assert_eq!(ids, ["1"], "created_at {created_at:?}");
+        }
+    }
+
+    #[test]
+    fn without_a_date_filter_an_undated_file_is_kept_in_the_list() {
+        let filtered = filter_files(vec![dated(2, None)], None, None);
+        assert_eq!(filtered.len(), 1);
     }
 }
