@@ -123,9 +123,7 @@ fn load_config(config_path: Option<PathBuf>) -> Result<Config> {
         Config::default_path().expect("Failed to determine default config path")
     });
 
-    Config::load(&path)
-        .or_else(|_| Ok::<Config, anyhow::Error>(Config::default()))
-        .context("Failed to load configuration")
+    super::config_or_default(&path)
 }
 
 /// Parse action string to HistoryAction
@@ -382,6 +380,26 @@ fn truncate_string(s: &str, max_len: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_config_file_that_does_not_parse_is_an_error_naming_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "[download\nworkers = 2\n").unwrap();
+
+        let error = load_config(Some(path.clone())).unwrap_err().to_string();
+
+        assert!(error.contains(&path.display().to_string()), "{error}");
+    }
+
+    #[test]
+    fn without_a_config_file_the_defaults_are_used() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let config = load_config(Some(dir.path().join("config.toml"))).unwrap();
+
+        assert_eq!(config.download.workers, Config::default().download.workers);
+    }
 
     #[test]
     fn test_format_bytes() {

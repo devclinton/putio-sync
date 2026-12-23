@@ -192,9 +192,25 @@ pub(crate) fn owner_name(
         .map(|p| p.name())
 }
 
+/// The config file at `path`: the default config when no file is there (not set up
+/// yet), an error naming the file when it exists but cannot be read or parsed. Running
+/// on defaults instead points the command at another database and shows an empty queue
+/// or history, with nothing to say why.
+pub(crate) fn config_or_default(
+    path: &std::path::Path,
+) -> anyhow::Result<putio_sync_core::config::Config> {
+    use putio_sync_core::config::Config;
+    // Only a file known to be absent is "not set up yet". One that cannot be looked at
+    // (a broken link, a folder without access) is reported like any other failure.
+    if matches!(path.try_exists(), Ok(false)) && path.symlink_metadata().is_err() {
+        return Ok(Config::default());
+    }
+    Config::load(path)
+        .map_err(|e| anyhow::anyhow!("Could not load config file {}: {e}", path.display()))
+}
+
 /// The config at `path` (the default path without one) and that path, for a command
-/// that also saves a renewed sign-in to it. A missing or unreadable file is the default
-/// config, as these commands have always read it.
+/// that also saves a renewed sign-in to it. See [`config_or_default`].
 pub(crate) fn config_and_path(
     path: Option<std::path::PathBuf>,
 ) -> anyhow::Result<(putio_sync_core::config::Config, std::path::PathBuf)> {
@@ -203,7 +219,7 @@ pub(crate) fn config_and_path(
         Some(path) => path,
         None => Config::default_path()?,
     };
-    let config = Config::load(&path).unwrap_or_default();
+    let config = config_or_default(&path)?;
     Ok((config, path))
 }
 
@@ -332,4 +348,65 @@ pub(crate) fn check_filter(text: &str) -> anyhow::Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::config_and_path;
+
+    #[test]
+    fn a_config_file_that_does_not_parse_is_an_error_naming_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "[download\nworkers = 2\n").unwrap();
+
+        let error = config_and_path(Some(path.clone())).unwrap_err().to_string();
+
+        assert!(error.contains(&path.display().to_string()), "{error}");
+    }
+
+    #[test]
+    fn without_a_config_file_the_defaults_are_used() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+
+        let (config, used) = config_and_path(Some(path.clone())).unwrap();
+
+        assert_eq!(used, path);
+        assert!(config.auth.is_none());
+    }
+
+    #[test]
+    fn a_folder_in_place_of_the_config_file_is_an_error_naming_it() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let error = config_and_path(Some(dir.path().to_path_buf()))
+            .unwrap_err()
+            .to_string();
+
+        assert!(error.contains(&dir.path().display().to_string()), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_config_link_that_points_nowhere_is_an_error_naming_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::os::unix::fs::symlink(dir.path().join("gone.toml"), &path).unwrap();
+
+        let error = config_and_path(Some(path.clone())).unwrap_err().to_string();
+
+        assert!(error.contains(&path.display().to_string()), "{error}");
+    }
+
+    #[test]
+    fn a_valid_config_file_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "[download]\nworkers = 7\n").unwrap();
+
+        let (config, _) = config_and_path(Some(path)).unwrap();
+
+        assert_eq!(config.download.workers, 7);
+    }
 }
