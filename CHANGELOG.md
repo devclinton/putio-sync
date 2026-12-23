@@ -49,6 +49,9 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 - `queue`, `history`, `stat`, `transfers` and `queue add` stop with an error naming the
   config file when it cannot be read or parsed. They ran on default settings instead, so
   a typo in the file showed an empty queue or history.
+- `login` stops with an error when the config file is there but does not load, and leaves
+  it alone. It used to sign in, then save a new default config over it, losing every
+  other setting.
 - A file downloaded again over its earlier copy, after a verify run found a mismatch,
   now updates its download record. The record kept the old copy's date and check
   result, and the new copy's check was not saved.
