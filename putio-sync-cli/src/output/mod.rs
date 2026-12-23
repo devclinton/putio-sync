@@ -130,3 +130,42 @@ pub fn format_timestamp(timestamp: &Option<String>) -> String {
         })
         .unwrap_or_else(|| "-".to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::truncate;
+    use unicode_width::UnicodeWidthStr;
+
+    #[test]
+    fn a_short_string_is_left_alone() {
+        assert_eq!(truncate("short", 10), "short");
+        assert_eq!(truncate("exact length!", 13), "exact length!");
+        assert_eq!(truncate("日本語", 6), "日本語");
+    }
+
+    #[test]
+    fn a_long_ascii_string_is_cut_to_the_width() {
+        assert_eq!(
+            truncate("this is a very long string", 15),
+            "this is a ve..."
+        );
+    }
+
+    #[test]
+    fn wide_characters_are_cut_whole_and_fit_the_width() {
+        // Each character is two columns wide and three bytes long
+        let cut = truncate("日本語のファイル名です", 10);
+        assert_eq!(cut, "日本語...");
+        assert!(cut.width() <= 10);
+    }
+
+    #[test]
+    fn accented_names_are_cut_between_characters() {
+        assert_eq!(truncate("éééééééééé", 8), "ééééé...");
+    }
+
+    #[test]
+    fn a_width_under_the_ellipsis_still_returns() {
+        assert_eq!(truncate("abcdef", 2), "...");
+    }
+}

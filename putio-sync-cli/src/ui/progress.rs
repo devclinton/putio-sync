@@ -256,11 +256,7 @@ fn create_file_progress_bar(filename: &str, file_size: u64) -> ProgressBar {
     let bar = ProgressBar::new(file_size);
 
     // Truncate filename if too long
-    let display_name = if filename.len() > 40 {
-        format!("{}...", &filename[..37])
-    } else {
-        filename.to_string()
-    };
+    let display_name = crate::output::truncate(filename, 40);
 
     bar.set_style(
         IndicatifStyle::default_bar()
@@ -302,6 +298,15 @@ fn format_duration(seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_bar_takes_a_long_name_outside_ascii() {
+        let bar = create_file_progress_bar(
+            "これは非常に長い日本語のファイル名で、表の列に収まらないので切り詰める必要があります.mkv",
+            10,
+        );
+        assert_eq!(bar.length(), Some(10));
+    }
 
     #[test]
     fn test_format_speed() {

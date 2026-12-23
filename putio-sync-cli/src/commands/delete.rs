@@ -103,9 +103,9 @@ async fn delete(
     for file in &files_to_delete {
         let file_type = if file.is_folder { "Folder" } else { "File" };
         println!(
-            "{:<12} {:<50} {:<15} {}",
+            "{:<12} {} {:<15} {}",
             file.id,
-            truncate_string(&file.name, 50),
+            crate::output::pad(&truncate_string(&file.name, 50), 50),
             format_bytes(file.size),
             file_type
         );
@@ -300,11 +300,7 @@ fn format_bytes(bytes: i64) -> String {
 
 /// Truncate string to max length with ellipsis
 fn truncate_string(s: &str, max_len: usize) -> String {
-    if s.len() <= max_len {
-        s.to_string()
-    } else {
-        format!("{}...", &s[..max_len - 3])
-    }
+    crate::output::truncate(s, max_len)
 }
 
 #[cfg(test)]
@@ -615,6 +611,14 @@ mod tests {
             truncate_string("this is a very long string", 15),
             "this is a ve..."
         );
+    }
+
+    #[test]
+    fn a_long_name_outside_ascii_is_cut_between_characters() {
+        let name = "これは非常に長い日本語のファイル名で、表の列に収まらないので切り詰める必要があります.mkv";
+        let cut = truncate_string(name, 40);
+        assert!(cut.ends_with("..."));
+        assert!(name.starts_with(cut.trim_end_matches("...")));
     }
 
     #[test]

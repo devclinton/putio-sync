@@ -224,10 +224,10 @@ fn display_table(
         for entry in entries {
             let speed_display = entry.speed.as_deref().unwrap_or("-");
             println!(
-                "{:<20} {:<12} {:<40} {:<12} {}",
+                "{:<20} {:<12} {} {:<12} {}",
                 entry.timestamp,
                 entry.action,
-                truncate_string(&entry.filename, 40),
+                crate::output::pad(&truncate_string(&entry.filename, 40), 40),
                 entry.size,
                 speed_display
             );
@@ -376,11 +376,7 @@ fn format_speed(bytes_per_second: f64) -> String {
 
 /// Truncate string to max length with ellipsis
 fn truncate_string(s: &str, max_len: usize) -> String {
-    if s.len() <= max_len {
-        s.to_string()
-    } else {
-        format!("{}...", &s[..max_len - 3])
-    }
+    crate::output::truncate(s, max_len)
 }
 
 #[cfg(test)]
@@ -434,6 +430,14 @@ mod tests {
             truncate_string("this is a very long string", 15),
             "this is a ve..."
         );
+    }
+
+    #[test]
+    fn a_long_name_outside_ascii_is_cut_between_characters() {
+        let name = "これは非常に長い日本語のファイル名で、表の列に収まらないので切り詰める必要があります.mkv";
+        let cut = truncate_string(name, 40);
+        assert!(cut.ends_with("..."));
+        assert!(name.starts_with(cut.trim_end_matches("...")));
     }
 
     #[test]
