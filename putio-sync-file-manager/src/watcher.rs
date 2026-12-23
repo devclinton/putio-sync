@@ -172,6 +172,9 @@ pub struct TorrentWatchCore {
     /// Files the database has as uploaded, by size and modified time: a kept file that
     /// has not changed is not read and hashed again on each scan
     known_unchanged: Mutex<HashMap<PathBuf, (u64, std::time::SystemTime)>>,
+    /// The content checksum each processed path had when it was marked: a different file
+    /// that reuses the name is new, not the one already handled
+    processed_content: Mutex<HashMap<PathBuf, String>>,
 }
 
 impl TorrentWatchCore {
@@ -183,6 +186,7 @@ impl TorrentWatchCore {
             precheck: None,
             folder_paths: Mutex::new(HashMap::new()),
             known_unchanged: Mutex::new(HashMap::new()),
+            processed_content: Mutex::new(HashMap::new()),
         }
     }
 
@@ -194,6 +198,7 @@ impl TorrentWatchCore {
             precheck: None,
             folder_paths: Mutex::new(HashMap::new()),
             known_unchanged: Mutex::new(HashMap::new()),
+            processed_content: Mutex::new(HashMap::new()),
         }
     }
 
@@ -447,6 +452,11 @@ impl TorrentWatchCore {
                         .lock()
                         .unwrap_or_else(|e| e.into_inner());
                     processed.insert(path.to_path_buf());
+                    drop(processed);
+                    self.processed_content
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(path.to_path_buf(), checksum);
                     if let Some(signature) = signature {
                         self.known_unchanged
                             .lock()
@@ -458,16 +468,36 @@ impl TorrentWatchCore {
             }
         }
 
-        // Check if already processed (in-memory fallback)
-        {
-            let processed = self
-                .processed_files
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            if processed.contains(path) {
+        // Check if already processed (in-memory fallback). The set is keyed by path, so
+        // a different file that reuses the name of one handled earlier (and since
+        // deleted, archived or overwritten) must not be taken for it: it would be
+        // cleaned up without ever being sent.
+        let seen = self
+            .processed_files
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(path);
+        if seen {
+            if !self.content_changed(path).await {
                 debug!("File already processed: {}", path.display());
                 return Ok(ProcessOutcome::AlreadyUploaded);
             }
+            debug!(
+                "A new file reuses the name of a processed one: {}",
+                path.display()
+            );
+            self.processed_files
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(path);
+            self.processed_content
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(path);
+            self.known_unchanged
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(path);
         }
 
         // Verify file still exists and is a torrent/magnet
@@ -520,6 +550,13 @@ impl TorrentWatchCore {
             None => None,
         };
 
+        // What the file holds now, before it is sent: if it is overwritten while the upload
+        // runs, the next scan sees other content and treats it as new
+        let sent_checksum = self
+            .content_checksum(path)
+            .await
+            .map(|(checksum, _)| checksum);
+
         // Process based on file type
         let transfer_result = if self.is_magnet_file(path) {
             // Read magnet link from file and add as URL
@@ -567,13 +604,7 @@ impl TorrentWatchCore {
                 }
 
                 // Mark as processed
-                {
-                    let mut processed = self
-                        .processed_files
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner());
-                    processed.insert(path.to_path_buf());
-                }
+                self.mark_processed(path, sent_checksum);
 
                 // Record in database if available
                 if let Some(db) = database {
@@ -655,13 +686,7 @@ impl TorrentWatchCore {
                     warn!("⚠️  Transfer already exists for {}, treating as success for archive/delete", path.display());
 
                     // Mark as processed
-                    {
-                        let mut processed = self
-                            .processed_files
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner());
-                        processed.insert(path.to_path_buf());
-                    }
+                    self.mark_processed(path, sent_checksum);
 
                     // Record in database if available (same logic as success case)
                     if let Some(db) = database {
@@ -971,12 +996,45 @@ impl TorrentWatchCore {
         if let Err(e) = tokio::fs::rename(path, &to).await {
             warn!(path = %path.display(), error = %e, "Failed to rename rejected watch file");
             // Keep it from being checked again this run
-            self.processed_files
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(path.to_path_buf());
+            let checksum = self
+                .content_checksum(path)
+                .await
+                .map(|(checksum, _)| checksum);
+            self.mark_processed(path, checksum);
         }
         ProcessOutcome::Rejected(message)
+    }
+
+    /// Remember `path` as processed, with the checksum of the content that was handled
+    fn mark_processed(&self, path: &Path, checksum: Option<String>) {
+        self.processed_files
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(path.to_path_buf());
+        let mut content = self
+            .processed_content
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        match checksum {
+            Some(checksum) => content.insert(path.to_path_buf(), checksum),
+            None => content.remove(path),
+        };
+    }
+
+    /// Whether a processed path now holds something other than what was processed.
+    /// Without a remembered checksum, or when the file cannot be read, it counts as
+    /// unchanged.
+    async fn content_changed(&self, path: &Path) -> bool {
+        let was = self
+            .processed_content
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(path)
+            .cloned();
+        match (was, self.content_checksum(path).await) {
+            (Some(was), Some((now, _))) => was != now,
+            _ => false,
+        }
     }
 
     /// The checksum a watch file is remembered by, and its magnet link
@@ -1216,6 +1274,11 @@ impl TorrentWatchCore {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         processed.clear();
+        drop(processed);
+        self.processed_content
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
         self.known_unchanged
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -1683,6 +1746,11 @@ impl TorrentWatcher {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .retain(|p| p != path && p.canonicalize().ok() != canonical);
+        self.core
+            .processed_content
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|p, _| p != path && p.canonicalize().ok() != canonical);
     }
 
     /// Get runtime statistics
