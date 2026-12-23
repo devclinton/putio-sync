@@ -1,6 +1,6 @@
 # 46: Reading the config file prints nothing
 
-**Status:** in review. **Type:** `fix:`. **Branch:** `fix/config-load-noise`
+**Status:** done (#186). **Type:** `fix:`. **Branch:** `fix/config-load-noise`
 
 ## Problem
 
@@ -46,4 +46,4 @@ prints its own warning, and the default path cannot be pointed at a temp folder.
 - [x] The stderr test fails before the fix
 - [x] It passes after; `cargo fmt --check`, strict clippy and the core and CLI tests pass
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green

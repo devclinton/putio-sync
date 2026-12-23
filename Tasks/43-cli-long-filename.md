@@ -1,6 +1,6 @@
 # 43: A long file name outside ASCII no longer crashes CLI tables
 
-**Status:** in review. **Type:** `fix:`. **Branch:** `fix/cli-long-filename`
+**Status:** done (#183). **Type:** `fix:`. **Branch:** `fix/cli-long-filename`
 
 ## Problem
 
@@ -46,4 +46,4 @@ Applied as well: padding by columns in the three tables.
 - [x] The four call-site tests fail before the fix and pass after
 - [x] `cargo fmt --check`, strict clippy and the CLI tests pass (full and lite features)
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green

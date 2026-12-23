@@ -1,6 +1,6 @@
 # 44: `status` shows the real download counts
 
-**Status:** in review. **Type:** `fix:`. **Branch:** `fix/status-download-counts`
+**Status:** done (#184). **Type:** `fix:`. **Branch:** `fix/status-download-counts`
 
 ## Problem
 
@@ -55,4 +55,4 @@ Unit tests in `status.rs` against a temp database and a config without sign-in (
 - [x] The two count tests fail before the fix and pass after
 - [x] `cargo fmt --check`, strict clippy (full and lite) and the CLI tests pass
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
