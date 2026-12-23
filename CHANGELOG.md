@@ -27,6 +27,10 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 - A watch folder file that reuses the name of one uploaded earlier, with different
   content, is uploaded. It was taken for the earlier file until the next restart: left
   alone, or deleted or archived without being sent to Put.io.
+- A watch folder file that takes the name of one already cleaned up, with the same size
+  and modified time but different content (a copy that preserves times), is uploaded. It
+  was deleted or archived without being sent. On Linux and macOS a kept file replaced
+  that way is uploaded too.
 - Two processes opening an older database at once (a command while the daemon starts) no
   longer fail with "database is locked" when the database still uses the older journal
   mode, or when its pipeline table from before 0.2.0 needs rebuilding.

@@ -171,7 +171,7 @@ pub struct TorrentWatchCore {
     folder_paths: Mutex<HashMap<i64, String>>,
     /// Files the database has as uploaded, by size and modified time: a kept file that
     /// has not changed is not read and hashed again on each scan
-    known_unchanged: Mutex<HashMap<PathBuf, (u64, std::time::SystemTime)>>,
+    known_unchanged: Mutex<HashMap<PathBuf, FileSignature>>,
     /// The content checksum each processed path had when it was marked: a different file
     /// that reuses the name is new, not the one already handled
     processed_content: Mutex<HashMap<PathBuf, String>>,
@@ -387,18 +387,19 @@ impl TorrentWatchCore {
         let parent_id = parent_id.filter(|_| client.capabilities().save_into_folder);
         // A kept file the database already has, unchanged since: skip the read and hash
         let signature = file_signature(path).await;
-        if let Some(signature) = signature {
-            let known = self
-                .known_unchanged
+        let known = signature.is_some_and(|signature| {
+            self.known_unchanged
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .get(path)
-                .is_some_and(|s| *s == signature);
-            if known {
-                debug!("File already processed (unchanged): {}", path.display());
-                return Ok(ProcessOutcome::AlreadyUploaded);
-            }
+                .is_some_and(|s| *s == signature)
+        });
+        if known {
+            debug!("File already processed (unchanged): {}", path.display());
+            return Ok(ProcessOutcome::AlreadyUploaded);
         }
+        // Changed or unreadable: what was recorded no longer describes the file
+        self.forget_unchanged(path);
 
         // Check if already processed using checksum if database is available
         if let Some(db) = database {
@@ -1328,6 +1329,15 @@ impl TorrentWatchCore {
         }
     }
 
+    /// The file at `path` is gone: whatever arrives under that name next is read and
+    /// hashed, not taken for it because size and modified time happen to match
+    fn forget_unchanged(&self, path: &Path) {
+        self.known_unchanged
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(path);
+    }
+
     /// Handle post-upload actions (archive or delete)
     ///
     /// Returns None when neither action is configured.
@@ -1367,9 +1377,11 @@ impl TorrentWatchCore {
                 }
                 copy_sync_remove(file_path, &archive_file_path).await?;
             }
+            self.forget_unchanged(file_path);
             Ok(Some(PostUploadAction::Archived(archive_file_path)))
         } else if delete_after_upload {
             tokio::fs::remove_file(file_path).await.context("delete")?;
+            self.forget_unchanged(file_path);
             Ok(Some(PostUploadAction::Deleted))
         } else {
             Ok(None)
@@ -1452,10 +1464,35 @@ async fn shutdown_signal() {
     }
 }
 
-/// Size and modified time of a file, to tell whether it changed since it was last seen
-async fn file_signature(path: &Path) -> Option<(u64, std::time::SystemTime)> {
+/// What tells, without reading a file, whether it changed since it was last seen
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct FileSignature {
+    len: u64,
+    modified: std::time::SystemTime,
+    /// Unix: the inode change time. A write or a replacement moves it even when the
+    /// modified time is set back (a copy that preserves times), and no program can set it.
+    /// Elsewhere: the creation time, which a new file of the same name gets afresh.
+    changed: Option<(i64, i64)>,
+}
+
+async fn file_signature(path: &Path) -> Option<FileSignature> {
     let meta = tokio::fs::metadata(path).await.ok()?;
-    Some((meta.len(), meta.modified().ok()?))
+    #[cfg(unix)]
+    let changed = {
+        use std::os::unix::fs::MetadataExt;
+        Some((meta.ctime(), meta.ctime_nsec()))
+    };
+    #[cfg(not(unix))]
+    let changed = meta
+        .created()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| (d.as_secs() as i64, i64::from(d.subsec_nanos())));
+    Some(FileSignature {
+        len: meta.len(),
+        modified: meta.modified().ok()?,
+        changed,
+    })
 }
 
 /// A `.torrent` or `.magnet` name, by extension only (no stat)
@@ -1748,6 +1785,11 @@ impl TorrentWatcher {
             .retain(|p| p != path && p.canonicalize().ok() != canonical);
         self.core
             .processed_content
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|p, _| p != path && p.canonicalize().ok() != canonical);
+        self.core
+            .known_unchanged
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .retain(|p, _| p != path && p.canonicalize().ok() != canonical);
@@ -2115,6 +2157,62 @@ mod tests {
             std::fs::read_to_string(archive.join("a.torrent.1")).unwrap(),
             "two"
         );
+    }
+
+    /// A core that remembers `path` as unchanged, as after a database checksum match
+    async fn core_remembering(path: &Path) -> TorrentWatchCore {
+        let core = TorrentWatchCore::new();
+        let signature = file_signature(path).await.unwrap();
+        core.known_unchanged
+            .lock()
+            .unwrap()
+            .insert(path.to_path_buf(), signature);
+        core
+    }
+
+    #[tokio::test]
+    async fn deleting_a_watch_file_forgets_it_as_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.magnet");
+        std::fs::write(&path, "magnet:?xt=urn:btih:aaa").unwrap();
+        let core = core_remembering(&path).await;
+
+        core.handle_post_upload_action(&path, None, true)
+            .await
+            .unwrap();
+
+        assert!(!path.exists());
+        assert!(core.known_unchanged.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn archiving_a_watch_file_forgets_it_as_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.magnet");
+        let archive = dir.path().join("archive");
+        std::fs::write(&path, "magnet:?xt=urn:btih:aaa").unwrap();
+        let core = core_remembering(&path).await;
+
+        core.handle_post_upload_action(&path, Some(&archive), false)
+            .await
+            .unwrap();
+
+        assert!(archive.join("a.magnet").exists());
+        assert!(core.known_unchanged.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_kept_watch_file_stays_remembered_as_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.magnet");
+        std::fs::write(&path, "magnet:?xt=urn:btih:aaa").unwrap();
+        let core = core_remembering(&path).await;
+
+        core.handle_post_upload_action(&path, None, false)
+            .await
+            .unwrap();
+
+        assert_eq!(core.known_unchanged.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]
