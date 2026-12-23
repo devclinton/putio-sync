@@ -73,3 +73,32 @@ fn completions_print_a_script() {
         .stdout(predicate::str::contains("putio-sync"))
         .stderr(predicate::str::is_empty());
 }
+
+/// Reading the config file is not worth a line on stderr
+#[test]
+fn a_command_that_reads_the_config_prints_nothing_about_it() {
+    let dir = assert_fs::TempDir::new().unwrap();
+    let config = dir.child("config.toml");
+    config.write_str("[download]\nworkers = 2\n").unwrap();
+    cli()
+        .arg("--config")
+        .arg(config.path())
+        .args(["queue", "list", "-o", "json"])
+        .assert()
+        .success()
+        .stderr(predicate::str::is_empty());
+}
+
+/// A config file that does not parse still says so
+#[test]
+fn a_config_file_that_does_not_parse_is_still_reported() {
+    let dir = assert_fs::TempDir::new().unwrap();
+    let config = dir.child("config.toml");
+    config.write_str("[download\nworkers = 2\n").unwrap();
+    cli()
+        .arg("--config")
+        .arg(config.path())
+        .args(["files", "list"])
+        .assert()
+        .stderr(predicate::str::contains("parse"));
+}

@@ -1566,7 +1566,9 @@ impl Config {
 
     /// Load configuration from a file
     ///
-    /// Creates the parent directory if it doesn't exist.
+    /// Prints nothing when the file loads or is not there. A file that cannot be read,
+    /// parsed or have its paths expanded is also reported on stderr, because some
+    /// callers go on with defaults and would otherwise say nothing.
     ///
     /// # Arguments
     ///
@@ -1582,22 +1584,14 @@ impl Config {
     /// ```
     pub fn load<P: AsRef<Path>>(path: P) -> CoreResult<Self> {
         let path = path.as_ref();
-        eprintln!("🔍 Config::load - checking path: {}", path.display());
-
         if !path.exists() {
-            eprintln!("❌ Config file does not exist: {}", path.display());
             return Err(CoreError::config_not_found(path));
         }
-        eprintln!("✅ Config file exists");
-
-        eprintln!("📖 Reading config file contents...");
         let contents = fs::read_to_string(path).map_err(|e| {
             eprintln!("❌ Failed to read config file: {}", e);
             CoreError::ConfigError(format!("Failed to read config file: {}", e))
         })?;
 
-        eprintln!("📝 Config file size: {} bytes", contents.len());
-        eprintln!("🔧 Parsing TOML configuration...");
         let mut config: Config = toml::from_str(&contents).map_err(|e| {
             // Not the error's own text: it quotes the offending source line, which
             // may hold a token or password
@@ -1606,8 +1600,6 @@ impl Config {
             CoreError::ConfigError(summary)
         })?;
 
-        eprintln!("✅ TOML parsing successful");
-        eprintln!("📁 Expanding paths in configuration...");
         // Automatically expand paths during loading
         config.expand_paths().map_err(|e| {
             eprintln!("❌ Path expansion failed: {}", e);
@@ -1621,7 +1613,6 @@ impl Config {
             );
         }
 
-        eprintln!("✅ Configuration loaded and processed successfully");
         Ok(config)
     }
 
