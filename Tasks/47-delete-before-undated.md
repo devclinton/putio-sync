@@ -14,10 +14,20 @@ older. A date shorter than 10 bytes, or with a multibyte character at the cut, p
 
 - With `--before`, a file is kept in the delete list only when its creation date is readable
   and older. Any other file is left out, with a warning naming it. No panic.
+- Files named by id: if any has no readable date, the command stops with an error naming
+  them and deletes nothing, instead of reporting "No files to delete".
 - Without `--before` nothing changes.
 - Behaviour change, intended and in the safe direction: fewer files can be deleted. A
   provider that reports no creation dates deletes nothing under `--before`.
 - No public API change, no schema change, no new dependency.
+
+## Review
+
+Nothing blocking. Applied: the by-id error above, a same-day boundary test, a by-id test, and
+the changelog names the crash. Noted, not changed: with `--recursive`, a folder older than
+the date is deleted with newer files inside it (as before); the storage budget keeps undated
+files eligible but deletes them last, and only with a verified local copy. No other delete
+path treats an unknown date as old.
 
 ## Files touched
 
@@ -34,6 +44,6 @@ undated file stays.
 ## Success criteria
 
 - [x] The undated-file test fails before the fix
-- [ ] It passes after; `cargo fmt --check`, strict clippy (full and lite) and the CLI tests pass
-- [ ] Independent review, findings handled
+- [x] It passes after; `cargo fmt --check`, strict clippy (full and lite) and the CLI tests pass
+- [x] Independent review, findings handled
 - [ ] PR CI green

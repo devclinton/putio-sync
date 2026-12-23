@@ -79,6 +79,22 @@ async fn delete(
         for file_id in &files {
             fetched_files.push(client.file(file_id.clone()).await?);
         }
+        // A file named by id whose age cannot be told: say so instead of skipping it
+        // quietly and reporting that there was nothing to delete
+        if before_date.is_some() {
+            let undated: Vec<String> = fetched_files
+                .iter()
+                .filter(|file| created_on(file).is_none())
+                .map(|file| format!("{} ({})", file.name, file.id))
+                .collect();
+            if !undated.is_empty() {
+                anyhow::bail!(
+                    "--before cannot be applied: no readable creation date for {}. \
+                     Nothing was deleted. Leave out --before to delete by id.",
+                    undated.join(", ")
+                );
+            }
+        }
         filter_files(fetched_files, filter.as_deref(), before_date.as_ref())
     };
 
@@ -198,6 +214,15 @@ fn load_config(path: &std::path::Path) -> Result<Config> {
     Config::load(path).context("Failed to load configuration. Run 'putio-sync login' first.")
 }
 
+/// The day a file was created, from the date part (YYYY-MM-DD) of its creation time;
+/// None when the provider gave none or it does not read as a date
+fn created_on(file: &FileEntry) -> Option<NaiveDate> {
+    file.created_at
+        .as_deref()
+        .and_then(|at| at.get(..10))
+        .and_then(|day| NaiveDate::parse_from_str(day, "%Y-%m-%d").ok())
+}
+
 /// Filter files based on pattern and date
 fn filter_files(
     files: Vec<FileEntry>,
@@ -218,12 +243,7 @@ fn filter_files(
             // The date filter deletes what is known to be older. A file whose date is
             // missing or cannot be read is not known to be older: it is left out.
             if let Some(date) = before_date {
-                let created = file
-                    .created_at
-                    .as_deref()
-                    .and_then(|at| at.get(..10)) // the date part (YYYY-MM-DD)
-                    .and_then(|day| NaiveDate::parse_from_str(day, "%Y-%m-%d").ok());
-                match created {
+                match created_on(file) {
                     Some(created) if created < *date => {}
                     Some(_) => return false,
                     None => {
@@ -469,6 +489,39 @@ mod tests {
 
             one.assert_async().await;
             other.assert_async().await;
+        }
+
+        #[tokio::test]
+        async fn a_named_file_without_a_date_refuses_before_and_deletes_nothing() {
+            let mut server = Server::new_async().await;
+            server
+                .mock("GET", "/files/7")
+                .with_status(200)
+                .with_header("content-type", "application/json")
+                .with_body(
+                    r#"{"status":"OK","file":{"id":7,"name":"undated.mkv","size":10,
+                       "file_type":"FILE","parent_id":0,"is_folder":false,"is_shared":false}}"#,
+                )
+                .create_async()
+                .await;
+            let none = no_other_delete(&mut server).await;
+
+            let error = delete(
+                &client(&server),
+                ids(&[7]),
+                false,
+                None,
+                false,
+                Some("2026-01-01".to_string()),
+                false,
+                true,
+            )
+            .await
+            .unwrap_err()
+            .to_string();
+
+            assert!(error.contains("undated.mkv"), "{error}");
+            none.assert_async().await;
         }
 
         #[tokio::test]
@@ -770,6 +823,20 @@ mod tests {
             let ids: Vec<String> = filtered.iter().map(|f| f.id.to_string()).collect();
             assert_eq!(ids, ["1"], "created_at {created_at:?}");
         }
+    }
+
+    #[test]
+    fn a_file_created_on_the_day_itself_is_not_before_it() {
+        let before = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
+        let files = vec![
+            dated(1, Some("2024-12-31T23:59:59")),
+            dated(2, Some("2025-01-01T00:00:00")),
+        ];
+
+        let filtered = filter_files(files, None, Some(&before));
+
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].id.to_string(), "1");
     }
 
     #[test]
