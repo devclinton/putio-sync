@@ -494,6 +494,10 @@ impl TorrentWatchCore {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .remove(path);
+            self.known_unchanged
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(path);
         }
 
         // Verify file still exists and is a torrent/magnet
@@ -546,6 +550,13 @@ impl TorrentWatchCore {
             None => None,
         };
 
+        // What the file holds now, before it is sent: if it is overwritten while the upload
+        // runs, the next scan sees other content and treats it as new
+        let sent_checksum = self
+            .content_checksum(path)
+            .await
+            .map(|(checksum, _)| checksum);
+
         // Process based on file type
         let transfer_result = if self.is_magnet_file(path) {
             // Read magnet link from file and add as URL
@@ -593,7 +604,7 @@ impl TorrentWatchCore {
                 }
 
                 // Mark as processed
-                self.mark_processed(path).await;
+                self.mark_processed(path, sent_checksum);
 
                 // Record in database if available
                 if let Some(db) = database {
@@ -675,7 +686,7 @@ impl TorrentWatchCore {
                     warn!("⚠️  Transfer already exists for {}, treating as success for archive/delete", path.display());
 
                     // Mark as processed
-                    self.mark_processed(path).await;
+                    self.mark_processed(path, sent_checksum);
 
                     // Record in database if available (same logic as success case)
                     if let Some(db) = database {
@@ -985,17 +996,17 @@ impl TorrentWatchCore {
         if let Err(e) = tokio::fs::rename(path, &to).await {
             warn!(path = %path.display(), error = %e, "Failed to rename rejected watch file");
             // Keep it from being checked again this run
-            self.mark_processed(path).await;
+            let checksum = self
+                .content_checksum(path)
+                .await
+                .map(|(checksum, _)| checksum);
+            self.mark_processed(path, checksum);
         }
         ProcessOutcome::Rejected(message)
     }
 
-    /// Remember `path` as processed, with the checksum of what it holds now
-    async fn mark_processed(&self, path: &Path) {
-        let checksum = self
-            .content_checksum(path)
-            .await
-            .map(|(checksum, _)| checksum);
+    /// Remember `path` as processed, with the checksum of the content that was handled
+    fn mark_processed(&self, path: &Path, checksum: Option<String>) {
         self.processed_files
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -1735,6 +1746,11 @@ impl TorrentWatcher {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .retain(|p| p != path && p.canonicalize().ok() != canonical);
+        self.core
+            .processed_content
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|p, _| p != path && p.canonicalize().ok() != canonical);
     }
 
     /// Get runtime statistics

@@ -50,11 +50,14 @@ set when the checksum is known.
 - [x] `cargo fmt --check` and `cargo clippy -p putio-sync-file-manager --all-targets
   --all-features -- -D warnings`: pass.
 - [ ] PR CI green (the workspace gate).
-- [ ] Independent review.
+- [x] Independent review: nothing blocking. Applied: the checksum is taken before the upload
+  (a file overwritten while the upload runs is seen as new on the next scan), `forget` drops
+  the remembered checksum, and a reused name clears the path's size-and-time shortcut.
 
 ## Not covered
 
 - A real `.torrent` file (the tests use magnets; the checksum path differs only in how the
   content is hashed).
-- The long-running watcher (`TorrentWatcher::forget`) is unchanged; it removes the path from
-  the set, and a stale checksum entry is overwritten when the path is marked again.
+- Left for a separate change: the `known_unchanged` shortcut matches on size and modified
+  time alone. A different file with exactly the same size and timestamp (coarse timestamps on
+  FAT or some SMB shares, `cp -p`) is still taken for the recorded one.
