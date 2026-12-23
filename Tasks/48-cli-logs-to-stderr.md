@@ -20,6 +20,14 @@ At the default level that is several INFO lines in front of the result, so
   formats are unchanged.
 - No config or schema change, no new dependency.
 
+## Review
+
+Nothing blocking. Every service (Docker, snap, launchd, Windows) runs `daemon`, which keeps
+stdout; nothing in tests, scripts or packaging reads log lines from a one-shot command's
+stdout. Applied: the test clears `RUST_LOG`, and the changelog says scripts must read stderr
+and names `transfers add --watch`. Left: the fallback `logging::init`, used only when the
+normal setup fails, still writes to stdout.
+
 ## Files touched
 
 - `putio-sync-core/src/logging.rs`, `putio-sync-cli/src/main.rs`
@@ -36,6 +44,6 @@ config-reading lines appear.
 ## Success criteria
 
 - [x] The JSON test fails before the fix and passes after
-- [ ] `cargo fmt --check`, strict clippy and the core and CLI tests pass
-- [ ] Independent review, findings handled
+- [x] `cargo fmt --check`, strict clippy and the core and CLI tests pass
+- [x] Independent review, findings handled
 - [ ] PR CI green

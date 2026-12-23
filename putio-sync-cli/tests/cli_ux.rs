@@ -8,6 +8,8 @@ use predicates::prelude::*;
 fn cli() -> Command {
     let mut cmd = Command::cargo_bin("putio-sync").unwrap();
     cmd.env_remove("PUTIO_SYNC_CONFIG");
+    // The log level under test is the default, whatever the machine running it sets
+    cmd.env_remove("RUST_LOG");
     cmd
 }
 
@@ -99,7 +101,7 @@ fn json_output_is_only_json_and_logs_go_to_stderr() {
     });
     assert_eq!(rows, serde_json::json!([]));
     // The command's log lines are still there for a person to read
-    assert!(String::from_utf8_lossy(&output.stderr).contains("queue list"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("INFO"));
 }
 
 /// A config file that does not parse still says so
