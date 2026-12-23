@@ -41,6 +41,8 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   no longer delete a Put.io file while a verify run's problem with its local copy is
   open: a mismatch from a report-only run or on a file changed after download, or a local
   file found missing or unreadable. The Put.io copy is kept until a later check passes.
+- `status` shows the real number of queued, active, recently completed and failed
+  downloads. It always showed 0, whatever the queue held.
 - A verify run no longer downloads over a file that was changed on disk after it was
   downloaded, by a post-processing script for example. It reports the mismatch and
   leaves the file alone.
