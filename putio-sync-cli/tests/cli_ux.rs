@@ -74,19 +74,32 @@ fn completions_print_a_script() {
         .stderr(predicate::str::is_empty());
 }
 
-/// Reading the config file is not worth a line on stderr
+/// A one-shot command's stdout is its result alone: log lines go to stderr, so JSON output
+/// parses without `--quiet`. Reading the config file is not worth a line at all.
 #[test]
-fn a_command_that_reads_the_config_prints_nothing_about_it() {
+fn json_output_is_only_json_and_logs_go_to_stderr() {
     let dir = assert_fs::TempDir::new().unwrap();
     let config = dir.child("config.toml");
     config.write_str("[download]\nworkers = 2\n").unwrap();
-    cli()
+    let output = cli()
         .arg("--config")
         .arg(config.path())
         .args(["queue", "list", "-o", "json"])
         .assert()
         .success()
-        .stderr(predicate::str::is_empty());
+        .stderr(predicate::str::contains("Config::load").not())
+        .stderr(predicate::str::contains("TOML parsing").not())
+        .get_output()
+        .clone();
+    let rows: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
+        panic!(
+            "stdout is not JSON ({e}): {}",
+            String::from_utf8_lossy(&output.stdout)
+        )
+    });
+    assert_eq!(rows, serde_json::json!([]));
+    // The command's log lines are still there for a person to read
+    assert!(String::from_utf8_lossy(&output.stderr).contains("queue list"));
 }
 
 /// A config file that does not parse still says so

@@ -43,6 +43,9 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   file found missing or unreadable. The Put.io copy is kept until a later check passes.
 - `status` shows the real number of queued, active, recently completed and failed
   downloads. It always showed 0, whatever the queue held.
+- Commands other than `daemon` and `server` write their log lines to stderr, so a result
+  on stdout (`-o json`, `--json`, `--csv`) can be piped without `--quiet`. The log lines
+  used to come first on stdout.
 - A verify run no longer downloads over a file that was changed on disk after it was
   downloaded, by a post-processing script for example. It reports the mismatch and
   leaves the file alone.
