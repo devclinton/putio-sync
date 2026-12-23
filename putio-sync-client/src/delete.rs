@@ -156,6 +156,198 @@ mod tests {
         assert!(result.is_ok());
     }
 
+    fn entry(id: i64, name: &str, folder: bool) -> String {
+        format!(
+            r#"{{"id":{id},"name":"{name}","size":1,"file_type":"{}","parent_id":null,
+               "is_folder":{folder},"created_at":"2026-01-01T00:00:00"}}"#,
+            if folder { "FOLDER" } else { "VIDEO" }
+        )
+    }
+
+    fn listing(entries: &[String]) -> String {
+        format!(
+            r#"{{"status":"OK","files":[{}],"parent":{{"id":0,"name":"p","size":0,
+               "file_type":"FOLDER","parent_id":null,"is_folder":true}}}}"#,
+            entries.join(",")
+        )
+    }
+
+    fn details(id: i64, folder: bool) -> String {
+        format!(r#"{{"status":"OK","file":{}}}"#, entry(id, "x", folder))
+    }
+
+    /// No retries, so a failure answer is final
+    fn client(url: String) -> ApiClient {
+        ApiClient::with_base_url("test_token".to_string(), url).with_retry_policy(
+            crate::client::RetryPolicy {
+                max_attempts: 1,
+                ..crate::client::RetryPolicy::default()
+            },
+        )
+    }
+
+    /// Expect exactly one delete of exactly these ids
+    async fn expect_delete(server: &mut mockito::ServerGuard, ids: &str) -> mockito::Mock {
+        server
+            .mock("POST", "/files/delete")
+            .match_body(mockito::Matcher::Json(
+                serde_json::json!({ "file_ids": ids }),
+            ))
+            .with_body(r#"{"status":"OK"}"#)
+            .expect(1)
+            .create_async()
+            .await
+    }
+
+    /// A delete of any other ids: must never happen
+    async fn no_other_delete(server: &mut mockito::ServerGuard) -> mockito::Mock {
+        server
+            .mock("POST", "/files/delete")
+            .with_body(r#"{"status":"OK"}"#)
+            .expect(0)
+            .create_async()
+            .await
+    }
+
+    #[tokio::test]
+    async fn a_folder_is_deleted_with_its_files_and_subfolders_and_nothing_else() {
+        // 10/ holds files 11 and 12 and folder 13/, which holds file 14
+        let mut server = Server::new_async().await;
+        server
+            .mock("GET", "/files/10")
+            .with_body(details(10, true))
+            .create_async()
+            .await;
+        server
+            .mock("GET", "/files/list?parent_id=10")
+            .with_body(listing(&[
+                entry(11, "a.mkv", false),
+                entry(13, "Extras", true),
+                entry(12, "b.mkv", false),
+            ]))
+            .create_async()
+            .await;
+        server
+            .mock("GET", "/files/13")
+            .with_body(details(13, true))
+            .create_async()
+            .await;
+        server
+            .mock("GET", "/files/list?parent_id=13")
+            .with_body(listing(&[entry(14, "c.mkv", false)]))
+            .create_async()
+            .await;
+        let deletes = [
+            expect_delete(&mut server, "14").await,
+            expect_delete(&mut server, "13").await,
+            expect_delete(&mut server, "11,12").await,
+            expect_delete(&mut server, "10").await,
+        ];
+        let other = no_other_delete(&mut server).await;
+
+        client(server.url())
+            .delete_folder_recursive(10)
+            .await
+            .unwrap();
+
+        for d in &deletes {
+            d.assert_async().await;
+        }
+        other.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn a_file_id_deletes_only_that_file_without_listing() {
+        let mut server = Server::new_async().await;
+        server
+            .mock("GET", "/files/7")
+            .with_body(details(7, false))
+            .create_async()
+            .await;
+        let list = server
+            .mock("GET", mockito::Matcher::Regex("^/files/list".into()))
+            .expect(0)
+            .create_async()
+            .await;
+        let delete = expect_delete(&mut server, "7").await;
+        let other = no_other_delete(&mut server).await;
+
+        client(server.url())
+            .delete_folder_recursive(7)
+            .await
+            .unwrap();
+
+        delete.assert_async().await;
+        other.assert_async().await;
+        list.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn a_folder_that_cannot_be_listed_deletes_nothing() {
+        let mut server = Server::new_async().await;
+        server
+            .mock("GET", "/files/10")
+            .with_body(details(10, true))
+            .create_async()
+            .await;
+        server
+            .mock("GET", "/files/list?parent_id=10")
+            .with_status(500)
+            .create_async()
+            .await;
+        let other = no_other_delete(&mut server).await;
+
+        let result = client(server.url()).delete_folder_recursive(10).await;
+
+        assert!(result.is_err());
+        other.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn a_failed_subfolder_delete_stops_before_the_parent_folder() {
+        // 10/ holds file 11 and folder 13/, which holds file 14; deleting 14 fails
+        let mut server = Server::new_async().await;
+        server
+            .mock("GET", "/files/10")
+            .with_body(details(10, true))
+            .create_async()
+            .await;
+        server
+            .mock("GET", "/files/list?parent_id=10")
+            .with_body(listing(&[
+                entry(13, "Extras", true),
+                entry(11, "a.mkv", false),
+            ]))
+            .create_async()
+            .await;
+        server
+            .mock("GET", "/files/13")
+            .with_body(details(13, true))
+            .create_async()
+            .await;
+        server
+            .mock("GET", "/files/list?parent_id=13")
+            .with_body(listing(&[entry(14, "c.mkv", false)]))
+            .create_async()
+            .await;
+        let failing = server
+            .mock("POST", "/files/delete")
+            .match_body(mockito::Matcher::Json(
+                serde_json::json!({ "file_ids": "14" }),
+            ))
+            .with_status(500)
+            .expect(1)
+            .create_async()
+            .await;
+        let other = no_other_delete(&mut server).await;
+
+        let result = client(server.url()).delete_folder_recursive(10).await;
+
+        assert!(result.is_err());
+        failing.assert_async().await;
+        other.assert_async().await;
+    }
+
     #[tokio::test]
     async fn test_delete_single_file() {
         let mut server = Server::new_async().await;
