@@ -1,6 +1,6 @@
 # 41: A watch file that reuses an uploaded file's name is uploaded
 
-**Status:** in review. **Type:** `fix:`. **Branch:** `fix/watch-reused-name`
+**Status:** done (#180). **Type:** `fix:`. **Branch:** `fix/watch-reused-name`
 
 ## Problem
 
@@ -49,7 +49,7 @@ set when the checksum is known.
 - [x] `cargo test -p putio-sync-file-manager --all-features`: all pass (51 tests in 8 files).
 - [x] `cargo fmt --check` and `cargo clippy -p putio-sync-file-manager --all-targets
   --all-features -- -D warnings`: pass.
-- [ ] PR CI green (the workspace gate).
+- [x] PR CI green (the workspace gate).
 - [x] Independent review: nothing blocking. Applied: the checksum is taken before the upload
   (a file overwritten while the upload runs is seen as new on the next scan), `forget` drops
   the remembered checksum, and a reused name clears the path's size-and-time shortcut.
