@@ -308,4 +308,226 @@ mod tests {
             None
         );
     }
+
+    mod auto_free {
+        //! `auto_free_once`, the daily free-up the storage loop runs: against a mock
+        //! Put.io and a temp database, never a real account
+        use super::super::auto_free_once;
+        use mockito::{Matcher, Mock, Server, ServerGuard};
+        use putio_sync_client::{PutioApiClient, RetryPolicy};
+        use putio_sync_core::config::Config;
+        use putio_sync_db::models::DownloadStatus;
+        use putio_sync_db::Database;
+        use putio_sync_storage::StorageService;
+        use std::sync::{mpsc, Arc, Mutex};
+        use tempfile::TempDir;
+
+        const GB: i64 = 1 << 30;
+
+        struct World {
+            server: ServerGuard,
+            dir: TempDir,
+            db: Arc<Database>,
+            storage: Arc<StorageService>,
+        }
+
+        impl World {
+            async fn new() -> Self {
+                let server = Server::new_async().await;
+                let dir = TempDir::new().unwrap();
+                let db = Arc::new(Database::new(dir.path().join("test.db")).await.unwrap());
+                let client = Arc::new(
+                    PutioApiClient::with_base_url("t".into(), server.url()).with_retry_policy(
+                        RetryPolicy {
+                            max_attempts: 1,
+                            ..RetryPolicy::default()
+                        },
+                    ),
+                );
+                let mut config = Config::default();
+                config.storage.auto_free = true;
+                config.download.target_directory = dir.path().to_path_buf();
+                let storage = Arc::new(StorageService::from_config(
+                    client,
+                    Some(db.clone()),
+                    &config,
+                ));
+                Self {
+                    server,
+                    dir,
+                    db,
+                    storage,
+                }
+            }
+
+            fn account_body(size: i64, used: i64) -> String {
+                format!(
+                    r#"{{"status":"OK","info":{{"user_id":1,"username":"u","mail":"m",
+                       "account_active":true,"disk":{{"size":{size},"used":{used},"avail":{}}}}}}}"#,
+                    size - used
+                )
+            }
+
+            async fn account(&mut self, size: i64, used: i64) -> Mock {
+                self.server
+                    .mock("GET", "/account/info")
+                    .with_body(Self::account_body(size, used))
+                    .create_async()
+                    .await
+            }
+
+            /// `f{id}.mkv` of `size` bytes in the root, downloaded, on disk (sparse) and
+            /// checked against Put.io's CRC32, so the free-up may delete it
+            async fn verified_download(&mut self, id: i64, size: i64) {
+                let file = format!(
+                    r#"{{"id":{id},"name":"f{id}.mkv","size":{size},"file_type":"VIDEO",
+                       "parent_id":0,"is_folder":false,"is_shared":false,
+                       "created_at":"2026-01-01T00:00:00"}}"#
+                );
+                self.server
+                    .mock("GET", "/files/list?parent_id=0")
+                    .with_body(format!(
+                        r#"{{"status":"OK","files":[{file}],"parent":{{"id":0,"name":"root",
+                           "size":0,"file_type":"FOLDER","parent_id":null,"is_folder":true}}}}"#
+                    ))
+                    .create_async()
+                    .await;
+                self.server
+                    .mock("GET", "/transfers/list")
+                    .with_body(r#"{"status":"OK","transfers":[]}"#)
+                    .create_async()
+                    .await;
+                self.server
+                    .mock("GET", format!("/files/{id}").as_str())
+                    .with_body(format!(r#"{{"status":"OK","file":{file}}}"#))
+                    .create_async()
+                    .await;
+                let path = self.dir.path().join(format!("f{id}.mkv"));
+                std::fs::File::create(&path)
+                    .unwrap()
+                    .set_len(size as u64)
+                    .unwrap();
+                let row = self
+                    .db
+                    .downloads()
+                    .insert(
+                        id,
+                        &format!("f{id}.mkv"),
+                        size,
+                        &path.to_string_lossy(),
+                        DownloadStatus::Completed,
+                    )
+                    .await
+                    .unwrap();
+                self.db
+                    .downloads()
+                    .set_verified(row, Some("0badc0de"), "crc32")
+                    .await
+                    .unwrap();
+            }
+
+            /// Any delete at all; `expect(0)` it to show nothing was deleted
+            async fn any_delete(&mut self) -> Mock {
+                self.server
+                    .mock("POST", "/files/delete")
+                    .with_body(r#"{"status":"OK"}"#)
+                    .create_async()
+                    .await
+            }
+        }
+
+        #[tokio::test]
+        #[cfg_attr(windows, ignore = "set_len makes real, not sparse, files on Windows")]
+        async fn low_space_deletes_the_verified_download_and_records_a_schedule_run() {
+            let mut w = World::new().await;
+            w.account(100 * GB, 95 * GB).await;
+            w.verified_download(1, 20 * GB).await;
+            let delete = w
+                .server
+                .mock("POST", "/files/delete")
+                .match_body(Matcher::Json(serde_json::json!({ "file_ids": "1" })))
+                .with_body(r#"{"status":"OK"}"#)
+                .expect(1)
+                .create_async()
+                .await;
+
+            auto_free_once(&w.storage).await;
+
+            delete.assert_async().await;
+            let runs = w.storage.runs(5).await.unwrap();
+            assert_eq!(runs.len(), 1);
+            assert_eq!(runs[0].trigger, "schedule");
+        }
+
+        #[tokio::test]
+        async fn a_failed_account_read_deletes_nothing_and_returns() {
+            let mut w = World::new().await;
+            let account = w
+                .server
+                .mock("GET", "/account/info")
+                .with_status(500)
+                .expect(1)
+                .create_async()
+                .await;
+            let delete = w.any_delete().await.expect(0);
+
+            auto_free_once(&w.storage).await;
+
+            account.assert_async().await;
+            delete.assert_async().await;
+            assert!(w.storage.runs(5).await.unwrap().is_empty());
+        }
+
+        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+        async fn a_run_in_progress_makes_the_scheduled_run_skip() {
+            let mut w = World::new().await;
+            // The first run holds the lock while its account read is held open; the
+            // account reads 50% free, so it deletes nothing once let go
+            let (started_tx, started_rx) = mpsc::channel::<()>();
+            let (release_tx, release_rx) = mpsc::channel::<()>();
+            let started_tx = Mutex::new(started_tx);
+            let release_rx = Mutex::new(release_rx);
+            let account = w
+                .server
+                .mock("GET", "/account/info")
+                .with_body_from_request(move |_| {
+                    // Errors are ignored: a failing test drops the other ends, and a
+                    // panic here would abort the whole test binary
+                    let _ = started_tx.lock().map(|tx| tx.send(()));
+                    let _ = release_rx
+                        .lock()
+                        .map(|rx| rx.recv_timeout(std::time::Duration::from_secs(30)));
+                    World::account_body(100 * GB, 50 * GB).into_bytes()
+                })
+                .expect(1)
+                .create_async()
+                .await;
+            let delete = w.any_delete().await.expect(0);
+
+            let first = tokio::spawn({
+                let storage = w.storage.clone();
+                async move { storage.auto_run().await }
+            });
+            tokio::task::spawn_blocking(move || {
+                started_rx
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .expect("the first run reached the account read")
+            })
+            .await
+            .unwrap();
+
+            // Returns at once: no second account read, no delete
+            tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                auto_free_once(&w.storage),
+            )
+            .await
+            .expect("the skipped run returns without waiting for the first");
+
+            release_tx.send(()).unwrap();
+            assert!(first.await.unwrap().unwrap().is_none());
+            account.assert_async().await;
+            delete.assert_async().await;
+        }
+    }
 }
