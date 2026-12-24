@@ -1,0 +1,44 @@
+# 55: Text size and motion choices in the web UI
+
+**Status:** in review. **Type:** `feat:`. **Branch:** `feat/ui-accessibility-choices`
+
+## Problem
+
+The UI's text is one size, and its entrance animations and transitions follow only the
+system's reduce-motion setting. On a TV-sized or high-density screen, or for someone who
+finds the motion distracting but shares the machine's settings, there was nothing to change
+short of the browser's zoom, which also scales the layout.
+
+## Change
+
+- The appearance setting (`ui/theme.js`, `putio-sync.appearance`) gains `text`: `default`,
+  `large` (112.5%) or `larger` (125%), and `motion`: `system` (as before) or `reduced`.
+  Both are put on `<html>` before the first paint.
+- `app.css`: every font size is already in rem, so the root size scales all text; reduced
+  motion stops animations and transitions everywhere.
+- Settings, General, Appearance gets Text size and Motion choices.
+- Defaults are the UI as it was. Nothing reaches the daemon or the config. No new
+  dependency. A higher-contrast choice from the same list item is a separate change: it
+  needs its own palettes.
+
+## Files touched
+
+- `putio-sync-api/ui/theme.js`, `ui/app.css`, `ui/settings/general.js`, `ui/i18n/en.json`
+- `putio-sync-api/tests/ui/reading.test.mjs` (new), `tests/ui/density.test.mjs`
+- `CHANGELOG.md` (Unreleased/Added)
+
+## Test plan
+
+Node tests run `theme.js` in a fake page: defaults put nothing on the page; a choice is
+applied and saved; saved choices are applied on load; old or unknown saved values are the
+defaults; the choices do not disturb each other; the stylesheet has the three rules. All
+six fail before the change. The look is checked in a browser.
+
+## Success criteria
+
+- [x] The new tests fail before the change and pass after
+- [x] The whole UI node suite passes
+- [ ] `ui_assets`, `ui_i18n` and `ui_js` tests pass
+- [ ] Checked in a browser
+- [ ] Independent review, findings handled
+- [ ] PR CI green

@@ -52,7 +52,7 @@ test("compact is applied at once, saved, and announced", () => {
 test("a saved compact choice is on the page before anything else runs", () => {
   const { appearance, attrs } = page(JSON.stringify({ mode: "dark", accent: "teal", density: "compact" }));
   assert.equal(attrs.get("data-density"), "compact");
-  assert.deepEqual({ ...appearance.get() }, { mode: "dark", accent: "teal", density: "compact" });
+  assert.deepEqual({ ...appearance.get() }, { mode: "dark", accent: "teal", density: "compact", text: "default", motion: "system" });
 });
 
 test("a choice saved before density existed, or an unknown one, is comfortable", () => {
@@ -66,7 +66,7 @@ test("a choice saved before density existed, or an unknown one, is comfortable",
 test("changing the density keeps the mode and accent, and the other way round", () => {
   const { appearance } = page(JSON.stringify({ mode: "light", accent: "pink" }));
   appearance.set({ density: "compact" });
-  assert.deepEqual({ ...appearance.get() }, { mode: "light", accent: "pink", density: "compact" });
+  assert.deepEqual({ ...appearance.get() }, { mode: "light", accent: "pink", density: "compact", text: "default", motion: "system" });
   appearance.set({ accent: "green" });
   assert.equal(appearance.get().density, "compact");
 });

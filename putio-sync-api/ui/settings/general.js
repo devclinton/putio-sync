@@ -15,6 +15,8 @@ const AUTO_INSTALL = ["auto_install", "Install updates automatically", "Waits un
 const PUTIO_AUTH = { token: "OAuth token set", app_password: "app password set", none: "not set" };
 const MODE_NAMES = { system: "System", light: "Light", dark: "Dark" };
 const DENSITY_NAMES = { comfortable: "Comfortable", compact: "Compact" };
+const TEXT_NAMES = { default: "Default", large: "Large", larger: "Larger" };
+const MOTION_NAMES = { system: "System", reduced: "Reduced" };
 
 /** The groups whose fields the settings catalog lists (061); both update fields, as either may show */
 export const groups = [{ ...UPDATES, fields: [CHECK, AUTO_INSTALL] }];
@@ -32,7 +34,7 @@ function updates(ctx) {
 
 /** Mode and accent radios; a change applies at once and is saved in this browser. */
 function appearance(ctx) {
-  const { MODES, ACCENTS, DENSITIES } = window.appearance;
+  const { MODES, ACCENTS, DENSITIES, TEXT_SIZES, MOTIONS } = window.appearance;
   const radio = (name, value, label, attrs = {}) =>
     h("label", attrs, h("input", { type: "radio", name, value, onchange: () => window.appearance.set({ [name]: value }) }), h("span", { text: label }));
   const form = h(
@@ -40,6 +42,8 @@ function appearance(ctx) {
     { class: "appearance-grid", onsubmit: (ev) => ev.preventDefault() },
     h("fieldset", { class: "choice" }, h("legend", { text: "Mode" }), h("div", { class: "seg-control" }, MODES.map((m) => radio("mode", m, MODE_NAMES[m])))),
     h("fieldset", { class: "choice" }, h("legend", { text: "Density" }), h("div", { class: "seg-control" }, DENSITIES.map((d) => radio("density", d, DENSITY_NAMES[d])))),
+    h("fieldset", { class: "choice" }, h("legend", { text: "Text size" }), h("div", { class: "seg-control" }, TEXT_SIZES.map((t) => radio("text", t, TEXT_NAMES[t])))),
+    h("fieldset", { class: "choice" }, h("legend", { text: "Motion" }), h("div", { class: "seg-control" }, MOTIONS.map((m) => radio("motion", m, MOTION_NAMES[m])))),
     h("fieldset", { class: "choice swatches" }, h("legend", { text: "Accent" }), ACCENTS.map((a) => radio("accent", a, a[0].toUpperCase() + a.slice(1), { dataset: { accent: a } }))),
   );
   const sync = () => {

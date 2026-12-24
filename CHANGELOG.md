@@ -17,6 +17,8 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 - Settings, General, has a Display card: choose a 12-hour or 24-hour clock, year-month-day
   dates, and decimal (1000, kB) or binary (1024, KB) file sizes. Saved in the browser, and
   the defaults are what the UI showed before.
+- Settings, General, Appearance has Text size (Default, Large, Larger) and Motion (System,
+  Reduced) choices. Saved in the browser.
 - The Files, put.io and Transfers lists in the web UI have a Columns menu: untick a column
   to hide it. Remembered per list in the browser.
 - Settings, General, Appearance has a Density choice: Compact tightens table rows so more

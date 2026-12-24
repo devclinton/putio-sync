@@ -70,6 +70,12 @@
 *, *::before, *::after { box-sizing: border-box; }
 
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--bg); }
+/* Text size and motion (Settings, Appearance; theme.js puts them on <html>). Every font
+   size is in rem, so the root size scales all text. Reduced stops the entrance animations
+   and transitions even where the system setting does not ask for it. */
+[data-text="large"] { font-size: 112.5%; }
+[data-text="larger"] { font-size: 125%; }
+[data-motion="reduced"] *, [data-motion="reduced"] *::before, [data-motion="reduced"] *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 
 body {
   margin: 0;
