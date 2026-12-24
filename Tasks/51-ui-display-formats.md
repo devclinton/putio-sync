@@ -53,6 +53,6 @@ stored values; no `window`. Then the Rust UI asset and i18n tests.
 
 - [x] The display tests fail before the change and pass after
 - [x] The whole UI node suite passes
-- [ ] `ui_assets` and `ui_i18n` tests pass
+- [x] `ui_assets`, `ui_i18n` and `ui_js` tests pass
 - [x] Checked in a browser against a local daemon: the card renders, a click saves the choice and changes the formatted output (the card was mounted by hand: the daemon had no sign-in, so the Settings page itself was not reached)
 - [ ] PR CI green
