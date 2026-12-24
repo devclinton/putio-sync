@@ -53,7 +53,7 @@ export function mount(el, { path = [], query } = {}) {
   else crumbs = [ROOT, { id: null, name: "…" }, { id: folder, name: String(folder) }]; // a direct link, until walkUp names it
 
   files = [];
-  ctl = listControls({ name: "putio", query, columns: COLUMNS, onChange: renderList });
+  ctl = listControls({ name: "putio", optional: { type: "Type", size: "Size", date: "Date" }, query, columns: COLUMNS, onChange: renderList });
   els = {
     crumbs: h("nav", { class: "crumbs", "aria-label": "Folder" }),
     clean: h("button", { type: "button", class: "btn", title: "Find and delete empty folders in the whole Put.io account", onclick: (ev) => onCleanEmpty(ev.currentTarget) }, "Remove empty folders"),
@@ -71,7 +71,7 @@ export function mount(el, { path = [], query } = {}) {
   renderCrumbs();
   if (crumbs[1] && crumbs[1].id == null) walkUp(folder);
   el.append(
-    h("div", { class: "page-head" }, h("div", {}, h("h1", { text: "Put.io" }), els.crumbs), h("div", { class: "toolbar" }, ctl.filter, ctl.menu, els.org, els.clean)),
+    h("div", { class: "page-head" }, h("div", {}, h("h1", { text: "Put.io" }), els.crumbs), h("div", { class: "toolbar" }, ctl.filter, ctl.menu, ctl.chooser, els.org, els.clean)),
     h("div", { class: "stack" }, folder === 0 ? storageCard(load).el : null, rule.el, els.details, els.list),
   );
   // 069: cleaning up and organising folders need a provider that has folders
@@ -371,7 +371,7 @@ function renderList() {
     h(
       "table",
       { class: "table" },
-      h("thead", {}, h("tr", {}, h("th", { class: "select-cell" }, h("span", { class: "visually-hidden", text: "Select" })), ctl.th("name"), h("th", { text: "Type" }), ctl.th("size", { class: "right" }), ctl.th("date"), h("th", { class: "right", text: "Actions" }))),
+      h("thead", {}, h("tr", {}, h("th", { class: "select-cell" }, h("span", { class: "visually-hidden", text: "Select" })), ctl.th("name"), ctl.shows("type") ? h("th", { text: "Type" }) : null, ctl.th("size", { class: "right" }), ctl.th("date"), h("th", { class: "right", text: "Actions" }))),
       h("tbody", {}, shown.map(fileRow)),
     ),
   );
@@ -398,13 +398,13 @@ function fileRow(f) {
     { class: mark != null && f.name === mark ? "marked" : null },
     sel.box(f.id, { label: `Select ${f.name}`, disabled: keep, title: keep ? "In the queue; skip or cancel it to delete" : null }),
     h("td", { class: "name-cell name", "data-label": "Name" }, name, on ? h("span", { class: "badge", title: "The provider it is on", text: on }) : null),
-    h(
+    !ctl.shows("type") ? null : h(
       "td",
       { "data-label": "Type" },
       h("span", { class: "badges" }, h("span", { class: "badge", text: isFolder(f) ? "folder" : (f.file_type || "file").toLowerCase() }), verdict ? h("span", { class: "badge warn", title: verdict.why, text: verdict.badge }) : null),
     ),
-    h("td", { class: "num right", "data-label": "Size", text: bytes(f.size) }),
-    h("td", { "data-label": "Date", text: dateTime(utc(f.created_at)) }),
+    ctl.shows("size") ? h("td", { class: "num right", "data-label": "Size", text: bytes(f.size) }) : null,
+    ctl.shows("date") ? h("td", { "data-label": "Date", text: dateTime(utc(f.created_at)) }) : null,
     h(
       "td",
       { class: "actions-cell", "data-label": "Actions" },
