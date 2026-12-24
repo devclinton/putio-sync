@@ -1,6 +1,6 @@
 # 47: `files delete --before` leaves out files without a readable date
 
-**Status:** in review. **Type:** `fix:`. **Branch:** `fix/delete-before-undated`
+**Status:** done (#188). **Type:** `fix:`. **Branch:** `fix/delete-before-undated`
 
 ## Problem
 
@@ -46,4 +46,4 @@ undated file stays.
 - [x] The undated-file test fails before the fix
 - [x] It passes after; `cargo fmt --check`, strict clippy (full and lite) and the CLI tests pass
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green

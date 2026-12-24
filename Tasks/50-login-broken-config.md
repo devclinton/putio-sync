@@ -1,6 +1,6 @@
 # 50: Signing in never replaces a config file that does not load
 
-**Status:** in review. **Type:** `fix:`. **Branch:** `fix/login-broken-config`
+**Status:** done (#190). **Type:** `fix:`. **Branch:** `fix/login-broken-config`
 
 Touches the sign-in command, so it was raised with the owner first; the sign-in itself (the
 OAuth exchange, tokens, what is saved for a config that loads) is not changed.
@@ -55,4 +55,4 @@ both providers and leaves the file alone; no file and an empty file give the def
 - [x] The broken-file test fails before the fix
 - [x] It passes after; `cargo fmt --check`, strict clippy (full and lite) and the CLI tests pass
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
