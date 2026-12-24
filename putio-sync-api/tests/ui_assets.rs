@@ -248,6 +248,7 @@ fn contrast(a: &str, b: &str) -> f64 {
 /// `[data-accent="..."]`, keyed by selector; a rule with a selector list counts for each
 fn theme_rules(
     css: &str,
+    wanted: impl Fn(&str) -> bool,
 ) -> std::collections::BTreeMap<String, std::collections::BTreeMap<String, [String; 2]>> {
     let mut rules = std::collections::BTreeMap::new();
     for block in css.split('}') {
@@ -271,7 +272,7 @@ fn theme_rules(
             }
         }
         for part in selector.split(',').map(str::trim) {
-            if part == ":root" || part.starts_with("[data-accent=") {
+            if wanted(part) {
                 let rule: &mut std::collections::BTreeMap<_, _> =
                     rules.entry(part.to_string()).or_default();
                 rule.extend(tokens.clone());
@@ -285,7 +286,7 @@ fn theme_rules(
 async fn theme_contrast_meets_aa() {
     let app = test_app().await;
     let css = body_text(public_get(&app, "/assets/app.css").await).await;
-    let rules = theme_rules(&css);
+    let rules = theme_rules(&css, |s| s == ":root" || s.starts_with("[data-accent="));
     let root = rules.get(":root").expect(":root tokens");
     let accents: Vec<&String> = rules.keys().filter(|k| *k != ":root").collect();
     assert!(accents.len() >= 6, "accents: {accents:?}");
@@ -318,6 +319,52 @@ async fn theme_contrast_meets_aa() {
     assert!(
         failures.is_empty(),
         "below WCAG AA:\n{}",
+        failures.join("\n")
+    );
+}
+
+/// Higher contrast (Tasks/57): text is 7:1 (WCAG AAA) on every surface and borders are 3:1,
+/// for the page and for each accent, in both modes
+#[tokio::test]
+async fn higher_contrast_meets_aaa() {
+    let app = test_app().await;
+    let css = body_text(public_get(&app, "/assets/app.css").await).await;
+    const MORE: &str = "[data-contrast=\"more\"]";
+    let rules = theme_rules(&css, |s| s.starts_with(MORE) && !s.contains(' '));
+    let base = rules.get(MORE).expect("the higher-contrast tokens");
+    let accents: Vec<&String> = rules.keys().filter(|k| *k != MORE).collect();
+    assert_eq!(accents.len(), 7, "accents: {accents:?}");
+
+    let mut failures = Vec::new();
+    for selector in std::iter::once(&MORE.to_string()).chain(accents) {
+        let mut theme = base.clone();
+        theme.extend(rules[selector].clone());
+        for (mode, i) in [("light", 0), ("dark", 1)] {
+            let get = |name: &str| -> &str {
+                &theme
+                    .get(name)
+                    .unwrap_or_else(|| panic!("{selector} has no --{name}"))[i]
+            };
+            let mut pairs = vec![("on-accent", "accent", 7.0), ("on-bad", "bad", 7.0)];
+            for bg in ["bg", "surface", "surface-2"] {
+                for fg in ["text", "muted", "accent", "ok", "warn", "bad"] {
+                    pairs.push((fg, bg, 7.0));
+                }
+                pairs.push(("line", bg, 3.0));
+            }
+            for (fg, bg, least) in pairs {
+                let ratio = contrast(get(fg), get(bg));
+                if ratio < least {
+                    failures.push(format!(
+                        "{selector} {mode}: --{fg} on --{bg} = {ratio:.2}, wanted {least}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "too little contrast:\n{}",
         failures.join("\n")
     );
 }

@@ -73,7 +73,7 @@ test("the new choices keep the others, and the other way round", () => {
   const { appearance } = page(JSON.stringify({ mode: "light", accent: "pink", density: "compact" }));
   appearance.set({ text: "large" });
   appearance.set({ accent: "green" });
-  assert.deepEqual({ ...appearance.get() }, { mode: "light", accent: "green", density: "compact", text: "large", motion: "system" });
+  assert.deepEqual({ ...appearance.get() }, { mode: "light", accent: "green", density: "compact", text: "large", motion: "system", contrast: "system" });
 });
 
 test("the stylesheet scales text from the root and stops motion", () => {

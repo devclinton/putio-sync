@@ -3,7 +3,8 @@
    Mode: color-scheme on <html> picks the light or dark half of each light-dark() value.
    Accent: [data-accent] on <html> (theme.js) swaps the tinted neutrals and the accent.
    Accent values come from specs/012-ui-themes/themes.py, which checks WCAG AA;
-   the theme_contrast_meets_aa test checks them again. */
+   the theme_contrast_meets_aa test checks them again. [data-contrast="more"] is a
+   higher-contrast palette, further down. */
 
 /* Tokens */
 
@@ -62,6 +63,27 @@
   --shadow: var(--shadow-1);
   --bar: var(--accent);
 }
+
+/* Higher contrast (Settings, Appearance, or the system's wish; theme.js puts it on <html>).
+   Untinted neutrals for every accent; text is 7:1 on every surface and borders 3:1. From
+   `themes.py --contrast`; the higher_contrast_meets_aaa test checks it. After the accent
+   rules above, which it overrides at the same weight; the second selector is for the accent
+   swatches, which set their own tokens. */
+[data-contrast="more"], [data-contrast="more"] [data-accent] { --bg: light-dark(#f4f4f6, #000000); --surface: light-dark(#ffffff, #0d0d10); --surface-2: light-dark(#e9e9ee, #1b1b20); --line: light-dark(#62626e, #9696a2); --text: light-dark(#000000, #ffffff); --muted: light-dark(#33333b, #d4d4dc); --ok: light-dark(#005929, #55d08f); --warn: light-dark(#714100, #f0b544); --bad: light-dark(#981616, #ff8178); --on-bad: light-dark(#ffffff, #000000); }
+[data-contrast="more"], [data-contrast="more"][data-accent="blue"], [data-contrast="more"] [data-accent="blue"] { --accent: light-dark(#0047a4, #62a9ff); --on-accent: light-dark(#ffffff, #000000); }
+[data-contrast="more"][data-accent="indigo"], [data-contrast="more"] [data-accent="indigo"] { --accent: light-dark(#4235ba, #a39dff); --on-accent: light-dark(#ffffff, #000000); }
+[data-contrast="more"][data-accent="teal"], [data-contrast="more"] [data-accent="teal"] { --accent: light-dark(#005651, #3cc8be); --on-accent: light-dark(#ffffff, #000000); }
+[data-contrast="more"][data-accent="green"], [data-contrast="more"] [data-accent="green"] { --accent: light-dark(#005928, #5ccf86); --on-accent: light-dark(#ffffff, #000000); }
+[data-contrast="more"][data-accent="orange"], [data-contrast="more"] [data-accent="orange"] { --accent: light-dark(#833400, #ff9e4a); --on-accent: light-dark(#ffffff, #000000); }
+[data-contrast="more"][data-accent="pink"], [data-contrast="more"] [data-accent="pink"] { --accent: light-dark(#96094e, #ff80b8); --on-accent: light-dark(#ffffff, #000000); }
+[data-contrast="more"][data-accent="graphite"], [data-contrast="more"] [data-accent="graphite"] { --accent: light-dark(#474c59, #c4c8d2); --on-accent: light-dark(#ffffff, #000000); }
+[data-contrast="more"], [data-contrast="more"] [data-accent] { --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent); --ring: var(--line); }
+[data-contrast="more"] :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible, [data-contrast="more"] .choice input:focus-visible + span { outline-width: 3px; }
+/* The few places that dim or tint with something other than a token */
+[data-contrast="more"] .chip.zero { opacity: 1; }
+[data-contrast="more"] .bar { box-shadow: inset 0 0 0 1px var(--line); }
+[data-contrast="more"] .btn-primary { background: var(--accent); }
+[data-contrast="more"] ::placeholder { color: var(--muted); opacity: 1; }
 
 :root[data-mode="light"] { color-scheme: light; }
 :root[data-mode="dark"] { color-scheme: dark; }
