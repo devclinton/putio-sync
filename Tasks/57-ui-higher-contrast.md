@@ -1,6 +1,6 @@
 # 57: Higher-contrast choice in the web UI
 
-**Status:** in review. **Type:** `feat:`. **Branch:** `feat/ui-higher-contrast`
+**Status:** done (#200). **Type:** `feat:`. **Branch:** `feat/ui-higher-contrast`
 
 ## Problem
 
@@ -47,7 +47,7 @@ axis; card outlines are box shadows, which Windows forced colours drops (as befo
 - [x] JS tests, `cargo fmt --check`, strict clippy and the API tests pass
 - [x] Looked at in a browser, light and dark
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
 
 ## Files touched
 
