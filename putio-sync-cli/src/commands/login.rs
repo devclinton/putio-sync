@@ -645,7 +645,7 @@ fn load_for_sign_in(path: &std::path::Path) -> Result<Config> {
 }
 
 /// Load existing config or create a new default config
-fn load_or_create_config(config_path: &PathBuf) -> Result<Config> {
+fn load_or_create_config(config_path: &std::path::Path) -> Result<Config> {
     // Ensure parent directory exists
     if let Some(parent) = config_path.parent() {
         if !parent.exists() {

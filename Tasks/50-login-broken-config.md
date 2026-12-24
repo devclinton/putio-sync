@@ -27,6 +27,18 @@ command loads its own config and stops on a broken one. The startup warning in `
 only concerns the logging settings, and `status`/`debug` go on by design to show what is
 wrong.
 
+## Review
+
+Nothing blocking. Every sign-in path stops before a network call, browser or prompt, and
+every save in `login.rs` goes through the function that now refuses. The other config
+writers (API settings and providers, the setup wizard, daemon and server start) already
+refuse or back up a file that does not load. Left as they are: `--no-save` refuses too (the
+file is needed to know the provider); a config link that points nowhere counts as no file.
+
+Follow-up for the owner, not done here because it changes what a sign-in writes: for a
+config that loads, `login` rewrites the whole file, which drops comments and unknown keys and
+expands `~` paths. `Config::edit_sign_ins` already saves a sign-in without that.
+
 ## Files touched
 
 - `putio-sync-cli/src/commands/login.rs`
@@ -41,6 +53,6 @@ both providers and leaves the file alone; no file and an empty file give the def
 ## Success criteria
 
 - [x] The broken-file test fails before the fix
-- [ ] It passes after; `cargo fmt --check`, strict clippy (full and lite) and the CLI tests pass
-- [ ] Independent review, findings handled
+- [x] It passes after; `cargo fmt --check`, strict clippy (full and lite) and the CLI tests pass
+- [x] Independent review, findings handled
 - [ ] PR CI green
