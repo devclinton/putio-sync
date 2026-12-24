@@ -1,6 +1,6 @@
 # 48: A command's log lines go to stderr, so its output can be piped
 
-**Status:** in review. **Type:** `fix:`. **Branch:** `fix/cli-logs-to-stderr`
+**Status:** done (#189). **Type:** `fix:`. **Branch:** `fix/cli-logs-to-stderr`
 
 ## Problem
 
@@ -46,4 +46,4 @@ config-reading lines appear.
 - [x] The JSON test fails before the fix and passes after
 - [x] `cargo fmt --check`, strict clippy and the core and CLI tests pass
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
