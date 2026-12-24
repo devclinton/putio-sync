@@ -1,6 +1,6 @@
 # 55: Text size and motion choices in the web UI
 
-**Status:** in review. **Type:** `feat:`. **Branch:** `feat/ui-accessibility-choices`
+**Status:** done (#197). **Type:** `feat:`. **Branch:** `feat/ui-accessibility-choices`
 
 ## Problem
 
@@ -51,4 +51,4 @@ six fail before the change. The look is checked in a browser.
 - [x] `ui_assets`, `ui_i18n` and `ui_js` tests pass
 - [x] Checked in a browser against a local daemon: the root size goes 16, 18, 20 px and the text follows; buttons and the segmented controls do not clip; Reduced sets every transition to none, including during a mode change; at phone width with Larger nothing overflows sideways and the space kept for the tab bar grows to 75 px. The sidebar and tab bar themselves are hidden without a sign-in and were not seen
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
