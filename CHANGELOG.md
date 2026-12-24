@@ -17,6 +17,9 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 - Settings, General, has a Display card: choose a 12-hour or 24-hour clock, year-month-day
   dates, and decimal (1000, kB) or binary (1024, KB) file sizes. Saved in the browser, and
   the defaults are what the UI showed before.
+- The web UI remembers the sort order of the Files, put.io and Transfers lists in the
+  browser. A link that names a sort still wins, and "Default order" forgets it. The filter
+  is not remembered.
 - The doctor warns when the database is on a network share (NFS, SMB/CIFS, AFP, WebDAV,
   9p), where SQLite locking is unreliable, and suggests a local disk.
 
