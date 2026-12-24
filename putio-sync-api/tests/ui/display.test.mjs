@@ -4,7 +4,8 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import * as display from "../../ui/display.js";
-import { bytes, dateTime, speed } from "../../ui/format.js";
+import { rate } from "../../ui/bandwidth.js";
+import { bytes, dateTime, hourCycle, isoDay, speed } from "../../ui/format.js";
 
 afterEach(() => {
   delete globalThis.localStorage;
@@ -104,4 +105,34 @@ test("storage that throws is tolerated", () => {
 test("works with no window or document", () => {
   assert.equal(typeof window, "undefined");
   assert.doesNotThrow(() => display.set({ clock: "24" }));
+});
+
+test("a value that rounds up to a full unit moves to the next unit", () => {
+  assert.equal(bytes(1024 * 1024 - 1), "1.0 MB");
+  display.set({ size: "decimal" });
+  assert.equal(bytes(999_949), "999.9 kB");
+  assert.equal(bytes(999_950), "1.0 MB");
+  assert.equal(bytes(999_999), "1.0 MB");
+});
+
+test("a bandwidth limit follows the size unit", () => {
+  assert.equal(rate(5242880), "5.0 MB/s");
+  assert.equal(rate(524288), "512 KB/s");
+  display.set({ size: "decimal" });
+  assert.equal(rate(5_000_000), "5.0 MB/s");
+  assert.equal(rate(512_000), "512 kB/s");
+  assert.equal(rate(999), "999 B/s");
+  assert.equal(rate("unlimited"), "Unlimited");
+});
+
+test("views with their own time and date wording follow the choice", () => {
+  const d = new Date(2026, 11, 3, 15, 5);
+  assert.deepEqual(hourCycle(), {});
+  assert.deepEqual(hourCycle({ hour12: false }), { hour12: false });
+  assert.equal(isoDay(d), null);
+  display.set({ clock: "12", date: "iso" });
+  assert.deepEqual(hourCycle({ hour12: false }), { hourCycle: "h12" });
+  assert.equal(isoDay(d), "2026-12-03");
+  display.set({ clock: "24" });
+  assert.deepEqual(hourCycle(), { hourCycle: "h23" });
 });

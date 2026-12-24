@@ -5,6 +5,7 @@
 import { get, post, put } from "./api.js";
 import { h, toast, toastError } from "./app.js";
 import { CONSENT_TEXT } from "./consent.js";
+import { dateTime } from "./format.js";
 
 /** Fill `card` (a section element) with the usage stats controls */
 export async function fillUsageStats(card, alive = () => true) {
@@ -28,7 +29,7 @@ export async function fillUsageStats(card, alive = () => true) {
       : !v.endpoint_set
         ? "On, but no receiver is set up yet, so nothing is sent."
         : v.last_sent
-          ? `Last sent ${new Date(v.last_sent).toLocaleString()}.`
+          ? `Last sent ${dateTime(v.last_sent)}.`
           : "On: sent about once a day. Not sent yet.";
   };
   const run = async (fn, undo) => {

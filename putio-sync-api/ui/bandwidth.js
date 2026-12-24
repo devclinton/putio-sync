@@ -2,16 +2,22 @@
 // schedule editor to and from `[download] bandwidth_schedule` entries. No DOM here, so
 // tests/ui/bandwidth.test.mjs runs it in node.
 
+import { get as displayChoice } from "./display.js";
+
+// The schedule editor's MB/s field is the config's unit, whatever sizes are shown in
 const MIB = 1048576;
 
-/** A limit for people: "Unlimited", "Paused", "5.0 MB/s", "512 KB/s" */
+/** A limit for people: "Unlimited", "Paused", "5.0 MB/s", "512 KB/s"; in 1000s ("kB/s")
+ * when that is the chosen size unit (display.js) */
 export function rate(limit) {
   if (limit == null || limit === "unlimited") return "Unlimited";
   if (limit === "paused" || limit === 0) return "Paused";
   const n = Number(limit);
   if (!Number.isFinite(n)) return String(limit);
-  if (n >= MIB) return `${(n / MIB).toFixed(1)} MB/s`;
-  if (n >= 1024) return `${Math.floor(n / 1024)} KB/s`;
+  const decimal = displayChoice().size === "decimal";
+  const k = decimal ? 1000 : 1024;
+  if (n >= k * k) return `${(n / (k * k)).toFixed(1)} MB/s`;
+  if (n >= k) return `${Math.floor(n / k)} ${decimal ? "kB" : "KB"}/s`;
   return `${n} B/s`;
 }
 

@@ -24,6 +24,11 @@ export function bytes(n) {
     value /= base;
     unit += 1;
   }
+  // 999 950 would print as "1000.0 kB": a value that rounds up to a full unit moves up one
+  if (unit > 0 && unit < units.length - 1 && Math.abs(Number(value.toFixed(1))) >= base) {
+    value /= base;
+    unit += 1;
+  }
   return unit === 0 ? `${Math.round(value)} B` : `${value.toFixed(1)} ${units[unit]}`;
 }
 
@@ -67,15 +72,27 @@ export function utc(t) {
   return `${t.replace(" ", "T")}Z`;
 }
 
+/** `Intl` options for the chosen clock: none for automatic. `auto` is what automatic means
+ * where the view has its own default (the log's times are 24-hour). */
+export function hourCycle(auto = {}) {
+  const { clock } = displayChoice();
+  return clock === "auto" ? auto : { hourCycle: clock === "12" ? "h12" : "h23" };
+}
+
+/** A Date's local day as "2026-12-23" when that is the chosen date format, else null: the
+ * caller then keeps its own wording. */
+export function isoDay(d) {
+  return displayChoice().date === "iso" ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` : null;
+}
+
 /** An ISO time as local date and time: the browser's format, or the chosen clock and date ("2026-12-23 15:05"). */
 export function dateTime(iso) {
   if (!iso) return DASH;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return DASH;
-  const { clock, date } = displayChoice();
-  const cycle = clock === "auto" ? {} : { hourCycle: clock === "12" ? "h12" : "h23" };
-  if (date === "auto") return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", ...cycle });
-  const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const cycle = hourCycle();
+  const day = isoDay(d);
+  if (!day) return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", ...cycle });
   return `${day} ${d.toLocaleTimeString(undefined, { timeStyle: "short", ...cycle })}`;
 }
 

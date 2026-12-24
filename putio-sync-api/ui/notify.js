@@ -2,6 +2,7 @@
 // event choices, and the bundled notifier plugins as rows. No DOM here, so
 // tests/ui/notify.test.mjs runs it in node.
 
+import { dateTime } from "./format.js";
 import { MASK, fromStatus, tick, ticked, toSettings } from "./plugins.js";
 
 /** Event types a person would want told about, in the order the page lists them */
@@ -66,7 +67,7 @@ export function emailBody(form) {
 
 const when = (at) => {
   const d = new Date(at);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? "" : dateTime(at);
 };
 
 /** What the email channel has sent, in a line */

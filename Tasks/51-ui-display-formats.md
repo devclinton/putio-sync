@@ -25,6 +25,17 @@ NAS and `ls -h --si` show has no way to say so.
 - One asset line in `putio-sync-api/src/ui.rs`. No API route, config, schema or dependency.
   Five new English strings in `ui/i18n/en.json`, untranslated; catalogs stay above 90%.
 
+## Review
+
+Nothing blocking. The review found displays that formatted on their own and would have
+ignored the choice; they now follow it: the bandwidth limit on Status and in Settings, the
+log view's time, the Stats chart labels, the storage forecast's day, and the "last sent"
+times of notifications and usage statistics (those two now use the UI's usual date and time
+format, without seconds). A size that rounds up to a full unit ("1000.0 kB") now moves to
+the next unit; this also fixes the same case in 1024 mode. Left: the workbench's memory
+figures stay in KiB/MiB; another open tab picks the change up on reload; the Settings
+hints that explain config units (MiB) are unchanged because the config's unit is.
+
 ## Files touched
 
 - `putio-sync-api/ui/{display,format}.js`, `putio-sync-api/ui/settings/general.js`
@@ -40,8 +51,8 @@ stored values; no `window`. Then the Rust UI asset and i18n tests.
 
 ## Success criteria
 
-- [ ] The display tests fail before the change and pass after
-- [ ] The whole UI node suite passes
+- [x] The display tests fail before the change and pass after
+- [x] The whole UI node suite passes
 - [ ] `ui_assets` and `ui_i18n` tests pass
-- [ ] Checked by eye in a browser: the card changes times and sizes on the next poll
+- [x] Checked in a browser against a local daemon: the card renders, a click saves the choice and changes the formatted output (the card was mounted by hand: the daemon had no sign-in, so the Settings page itself was not reached)
 - [ ] PR CI green
