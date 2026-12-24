@@ -46,6 +46,19 @@ export function listControls({ query, columns, onChange, label = "Filter by name
     ),
   );
   chooser.hidden = optionalKeys.length === 0;
+  // Open, the menu closes on Escape or a click outside it. The listeners are on the
+  // document only while it is open, and go when the page has been left.
+  const close = (ev) => {
+    if (!chooser.isConnected) return unlisten();
+    if (ev.type === "keydown" ? ev.key !== "Escape" : chooser.contains(ev.target)) return;
+    chooser.open = false;
+    if (ev.type === "keydown") chooser.querySelector("summary").focus();
+  };
+  const unlisten = () => ["click", "keydown"].forEach((type) => document.removeEventListener(type, close));
+  chooser.addEventListener("toggle", () => {
+    unlisten();
+    if (chooser.open) ["click", "keydown"].forEach((type) => document.addEventListener(type, close));
+  });
 
   function toggle(k, show) {
     hidden = optionalKeys.filter((o) => (o === k ? !show : hidden.includes(o)));

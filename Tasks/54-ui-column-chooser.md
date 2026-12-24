@@ -20,6 +20,16 @@ for someone who never reads the Kind or Speed column, that is width taken from t
 - Sorting by a hidden column still works from the Sort menu.
 - Nothing reaches the daemon or the config. No new dependency. One new string: "Columns".
 
+## Review
+
+Nothing blocking. Confirmed by the reviewer: in each page a column's heading and cells are
+gated by the same key, nothing in these pages addresses cells by position or uses a
+colspan, the rename row and the highlights find their cells by class, and the menu is
+built once per visit so it stays open across redraws. Fixed: on a phone the panel could
+hang off the screen edge, so it now opens in the flow under the button; the menu closes on
+Escape or a click outside. Left: a toggle made while a file is being renamed applies when
+the rename ends.
+
 ## Files touched
 
 - `putio-sync-api/ui/listprefs.js`, `ui/listctl.js`, `ui/pages/{files,putio,transfers}.js`,
@@ -40,5 +50,5 @@ so they are checked in a browser.
 - [x] The whole UI node suite passes
 - [ ] `ui_assets`, `ui_i18n` and `ui_js` tests pass
 - [ ] Checked in a browser
-- [ ] Independent review, findings handled
+- [x] Independent review, findings handled
 - [ ] PR CI green
