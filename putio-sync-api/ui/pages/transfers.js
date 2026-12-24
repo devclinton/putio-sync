@@ -57,7 +57,7 @@ export function mount(el, { query } = {}) {
   target = id && /^\d+$/.test(id) ? Number(id) : null;
   scrolled = false;
   // A filter or sort change redraws the last list at once
-  ctl = listControls({ name: "transfers", query, columns: COLUMNS, onChange: () => ((shown = null), els && render(current)) });
+  ctl = listControls({ name: "transfers", optional: { status: "Status", progress: "Progress", size: "Size", speed: "Speed" }, query, columns: COLUMNS, onChange: () => ((shown = null), els && render(current)) });
   els = {
     url: h("input", { type: "text", class: "input grow", name: "url", placeholder: "Magnet link or torrent URL", "aria-label": "Magnet link or torrent URL", autocomplete: "off" }),
     file: h("input", { type: "file", class: "input", accept: ".torrent,application/x-bittorrent", "aria-label": "Torrent file" }),
@@ -85,7 +85,7 @@ export function mount(el, { query } = {}) {
       h("form", { class: "card add-form", onsubmit: onAdd }, h("h2", { text: "Add a transfer" }), h("div", { class: "toolbar" }, els.url, els.file, els.to, els.add),
         h("label", { class: "pick-later" }, els.choose, h("span", {}, "Choose files first", h("small", { class: "muted block", text: "A .torrent file shows its files before it is added. A magnet link or URL is added and held: nothing of it downloads until you choose its files here, once Put.io has listed them." }))),
       ),
-      h("div", { class: "toolbar" }, ctl.filter, els.only, ctl.menu),
+      h("div", { class: "toolbar" }, ctl.filter, els.only, ctl.menu, ctl.chooser),
       els.list,
     ),
   );
@@ -369,7 +369,7 @@ function render(list) {
       h(
         "thead",
         {},
-        h("tr", {}, h("th", { class: "select-cell" }, h("span", { class: "visually-hidden", text: "Select" })), ctl.th("name"), ctl.th("status"), ctl.th("progress"), ctl.th("size", { class: "right" }), h("th", { class: "right", text: "Speed" }), h("th", { class: "right", text: "Actions" })),
+        h("tr", {}, h("th", { class: "select-cell" }, h("span", { class: "visually-hidden", text: "Select" })), ctl.th("name"), ctl.th("status"), ctl.th("progress"), ctl.th("size", { class: "right" }), ctl.shows("speed") ? h("th", { class: "right", text: "Speed" }) : null, h("th", { class: "right", text: "Actions" })),
       ),
       h("tbody", {}, rows.map(row)),
     ),
@@ -405,7 +405,7 @@ function row(t) {
       t.choice === "pending" ? h("small", { class: "warn-text block", text: "Waiting for you to choose its files; nothing of it downloads until then." }) : null,
       t.choice === "chosen" ? h("small", { class: "muted block", text: "You chose its files; the folder rules don't decide for it." }) : null,
     ),
-    h(
+    !ctl.shows("status") ? null : h(
       "td",
       { "data-label": "Status" },
       h(
@@ -415,9 +415,9 @@ function row(t) {
         stall ? h("span", { class: "badge warn", title: stall.reason, text: `stalled ${duration(stall.seconds)}` }) : null,
       ),
     ),
-    h("td", { class: "num", "data-label": "Progress" }, h("div", {}, percent(pct), h("div", { class: "bar" }, h("span", { style: `width:${pct}%` })))),
-    h("td", { class: "num right", "data-label": "Size", text: bytes(t.size) }),
-    h("td", { class: "num right", "data-label": "Speed", text: t.down_speed ? speed(t.down_speed) : "—" }),
+    !ctl.shows("progress") ? null : h("td", { class: "num", "data-label": "Progress" }, h("div", {}, percent(pct), h("div", { class: "bar" }, h("span", { style: `width:${pct}%` })))),
+    ctl.shows("size") ? h("td", { class: "num right", "data-label": "Size", text: bytes(t.size) }) : null,
+    ctl.shows("speed") ? h("td", { class: "num right", "data-label": "Speed", text: t.down_speed ? speed(t.down_speed) : "—" }) : null,
     h(
       "td",
       { class: "actions-cell", "data-label": "Actions" },

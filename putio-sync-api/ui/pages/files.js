@@ -50,7 +50,7 @@ export function mount(el, { path: route = [], query } = {}) {
   entries = [];
   editing = null;
   shown = null;
-  ctl = listControls({ name: "files", query, columns: COLUMNS, onChange: () => shown && !editing && renderList(...shown) });
+  ctl = listControls({ name: "files", optional: { kind: "Kind", size: "Size", modified: "Modified" }, query, columns: COLUMNS, onChange: () => shown && !editing && renderList(...shown) });
   sel = selection({
     actions: [
       h("button", { type: "button", class: "btn btn-small", onclick: onVerifySelected }, "Verify"),
@@ -64,7 +64,7 @@ export function mount(el, { path: route = [], query } = {}) {
   };
   el.append(
     h("div", { class: "page-head" }, h("div", {}, h("h1", { text: "Local files" }), els.crumbs), els.roots),
-    h("div", { class: "stack" }, h("div", { class: "toolbar" }, ctl.filter, ctl.menu), els.list),
+    h("div", { class: "stack" }, h("div", { class: "toolbar" }, ctl.filter, ctl.menu, ctl.chooser), els.list),
   );
   refresh = poll(load, REFRESH_MS);
 }
@@ -323,7 +323,7 @@ function renderList(current, truncated) {
     h(
       "table",
       { class: "table" },
-      h("thead", {}, h("tr", {}, h("th", { class: "select-cell" }, h("span", { class: "visually-hidden", text: "Select" })), ctl.th("name"), h("th", { text: "Kind" }), ctl.th("size", { class: "right" }), ctl.th("modified"), h("th", { class: "right", text: "Actions" }))),
+      h("thead", {}, h("tr", {}, h("th", { class: "select-cell" }, h("span", { class: "visually-hidden", text: "Select" })), ctl.th("name"), ctl.shows("kind") ? h("th", { text: "Kind" }) : null, ctl.th("size", { class: "right" }), ctl.th("modified"), h("th", { class: "right", text: "Actions" }))),
       h("tbody", {}, rows.map((e) => row(current, e))),
     ),
   );
@@ -365,9 +365,9 @@ function row(current, e) {
     { class: marked != null && e.name === marked ? "marked" : null, dataset: { path: e.path } },
     sel.box(e.path, { label: `Select ${e.name}`, disabled: !canAct(e), title: e.in_use ? "A download is writing here; cancel it in the Queue to delete" : null }),
     h("td", { class: "name-cell name", "data-label": "Name" }, name, e.partial ? h("small", { class: "muted", text: ` → ${e.partial}` }) : null),
-    h("td", { "data-label": "Kind" }, badges(e)),
-    h("td", { class: "num right nowrap", "data-label": "Size", text: e.kind === "dir" ? "—" : bytes(e.size) }),
-    h("td", { class: "nowrap", "data-label": "Modified", text: dateTime(e.modified) }),
+    ctl.shows("kind") ? h("td", { "data-label": "Kind" }, badges(e)) : null,
+    ctl.shows("size") ? h("td", { class: "num right nowrap", "data-label": "Size", text: e.kind === "dir" ? "—" : bytes(e.size) }) : null,
+    ctl.shows("modified") ? h("td", { class: "nowrap", "data-label": "Modified", text: dateTime(e.modified) }) : null,
     h("td", { class: "actions-cell", "data-label": "Actions" }, h("div", { class: "row-actions" }, actions)),
   );
 }
