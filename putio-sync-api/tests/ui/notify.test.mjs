@@ -79,3 +79,19 @@ test("notifier rows follow the bundled order and keep other plugins", () => {
 test("every event choice is a real event name", () => {
   for (const [t] of EVENTS) assert.match(t, /^[a-z]+\.[a-z_]+$/);
 });
+
+test("quiet hours go to the API as typed, trimmed, and come back into the form", () => {
+  assert.equal(emailForm(stored).quiet_hours, "");
+  assert.equal(emailBody(emailForm(stored)).quiet_hours, "");
+  const form = emailForm({ ...stored, quiet_hours: "22:00-07:00" });
+  assert.equal(form.quiet_hours, "22:00-07:00");
+  assert.equal(emailBody({ ...form, quiet_hours: "  23:00-06:30 " }).quiet_hours, "23:00-06:30");
+  // Not two times: sent as typed, so the save names the field
+  assert.equal(emailBody({ ...form, quiet_hours: "night" }).quiet_hours, "night");
+});
+
+test("email held for the quiet hours is counted in the status line", () => {
+  assert.equal(emailStatusText({ enabled: true, sent: 2, failed: 0, held: 3, last: null }), "On. 2 sent, 0 failed since the daemon started, 3 held for the quiet hours.");
+  assert.equal(emailStatusText({ enabled: true, sent: 2, failed: 0, held: 0, last: null }), "On. 2 sent, 0 failed since the daemon started.");
+  assert.equal(emailStatusText({ enabled: true, sent: 2, failed: 0, last: null }), "On. 2 sent, 0 failed since the daemon started.");
+});

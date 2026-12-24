@@ -1,7 +1,8 @@
 //! Email notifications (feature 030): the chosen events from the internal event bus, sent
 //! over SMTP as plain text, with repeats of one kind grouped into a summary the way the
 //! bundled notifier plugins do. Settings are `[notifications.smtp]`
-//! ([`putio_sync_core::email::SmtpConfig`]).
+//! ([`putio_sync_core::email::SmtpConfig`]). During its quiet hours email is held, and
+//! sent as one summary once they end.
 
 pub mod message;
 pub mod smtp;
@@ -10,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveTime, Utc};
 use putio_sync_core::email::SmtpConfig;
 use putio_sync_core::events::{self, Event, EventType};
 use serde::Serialize;
@@ -20,6 +21,10 @@ use message::{Grouper, Message};
 
 /// Emails waiting to be sent; past this new ones are dropped
 const QUEUE_LIMIT: usize = 100;
+/// Emails held through quiet hours; past this they are counted, not kept
+const HELD_LIMIT: usize = 200;
+/// Held emails listed in the summary; the rest are counted
+const HELD_LISTED: usize = 50;
 /// How often closed grouping windows are summarised
 const TICK: Duration = Duration::from_secs(15);
 /// Waits before each new try of an email the server did not take: a mail server that is
@@ -52,7 +57,19 @@ pub struct EmailStatus {
     pub failed: u64,
     /// The last email sent or tried, the test included
     pub last: Option<Delivery>,
+    /// Emails held by the quiet hours, to be sent when they end
+    pub held: usize,
 }
+
+/// Email waiting for the quiet hours to end
+#[derive(Default)]
+struct Held {
+    messages: Vec<Message>,
+    /// Held past [`HELD_LIMIT`]: counted only
+    uncounted: usize,
+}
+
+type Clock = Arc<dyn Fn() -> NaiveTime + Send + Sync>;
 
 struct Inner {
     config: RwLock<SmtpConfig>,
@@ -66,6 +83,9 @@ struct Inner {
     window_opened: tokio::sync::Notify,
     /// [`RETRY_DELAYS`]; shorter in tests
     retry_delays: RwLock<Vec<Duration>>,
+    held: Mutex<Held>,
+    /// The local time of day, for the quiet hours; a fixed one in tests
+    clock: RwLock<Clock>,
 }
 
 /// Sends the chosen events as email. Cheap to clone.
@@ -91,6 +111,7 @@ impl EmailService {
                     sent: 0,
                     failed: 0,
                     last: None,
+                    held: 0,
                 }),
                 config: RwLock::new(config),
                 host: Mutex::new(String::new()),
@@ -99,6 +120,8 @@ impl EmailService {
                 started: AtomicBool::new(false),
                 window_opened: tokio::sync::Notify::new(),
                 retry_delays: RwLock::new(RETRY_DELAYS.to_vec()),
+                held: Mutex::new(Held::default()),
+                clock: RwLock::new(Arc::new(|| chrono::Local::now().time())),
             }),
         }
     }
@@ -123,8 +146,9 @@ impl EmailService {
         let ticker = self.clone();
         tokio::spawn(async move {
             loop {
-                // With no window open there is nothing to close: sleep until one opens
-                if !ticker.has_open_window() {
+                // With no window open and no email held there is nothing to do: sleep
+                // until there is
+                if !ticker.has_open_window() && !ticker.has_held() {
                     ticker.inner.window_opened.notified().await;
                 }
                 tokio::time::sleep(TICK).await;
@@ -147,6 +171,73 @@ impl EmailService {
             .retry_delays
             .write()
             .unwrap_or_else(|e| e.into_inner()) = delays;
+    }
+
+    /// Read the time of day from `clock` instead of the machine's local time. For tests.
+    #[doc(hidden)]
+    pub fn set_clock(&self, clock: impl Fn() -> NaiveTime + Send + Sync + 'static) {
+        *self.inner.clock.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(clock);
+    }
+
+    /// Whether the quiet hours are on now
+    fn quiet_now(&self) -> bool {
+        let now = (self.inner.clock.read().unwrap_or_else(|e| e.into_inner()))();
+        self.inner
+            .config
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_quiet(now)
+    }
+
+    fn has_held(&self) -> bool {
+        let held = self.inner.held.lock().unwrap_or_else(|e| e.into_inner());
+        !held.messages.is_empty() || held.uncounted > 0
+    }
+
+    /// Keep `messages` until the quiet hours end
+    fn hold(&self, messages: Vec<Message>) {
+        let mut held = self.inner.held.lock().unwrap_or_else(|e| e.into_inner());
+        for message in messages {
+            if held.messages.len() < HELD_LIMIT {
+                held.messages.push(message);
+            } else {
+                held.uncounted += 1;
+            }
+        }
+        drop(held);
+        self.inner.window_opened.notify_one();
+    }
+
+    /// What was held, as the email to send now: the one message itself, or a summary
+    fn release_held(&self) -> Option<Message> {
+        let held = std::mem::take(&mut *self.inner.held.lock().unwrap_or_else(|e| e.into_inner()));
+        let total = held.messages.len() + held.uncounted;
+        if total == 0 {
+            return None;
+        }
+        if total == 1 {
+            return held.messages.into_iter().next();
+        }
+        let mut text: Vec<String> = held
+            .messages
+            .iter()
+            .take(HELD_LISTED)
+            .map(|m| {
+                if m.text.is_empty() {
+                    m.title.clone()
+                } else {
+                    format!("{}: {}", m.title, m.text)
+                }
+            })
+            .collect();
+        let listed = text.len();
+        if total > listed {
+            text.push(format!("and {} more", total - listed));
+        }
+        Some(Message {
+            title: format!("{total} notifications from quiet hours"),
+            text: text.join("\n"),
+        })
     }
 
     /// Send `message`, trying again after each of the retry delays while it fails. The
@@ -204,7 +295,14 @@ impl EmailService {
 
     /// Counts and the last delivery
     pub fn status(&self) -> EmailStatus {
-        self.status_mut().clone()
+        // Counted from what is held now, so it cannot go stale
+        let held = {
+            let held = self.inner.held.lock().unwrap_or_else(|e| e.into_inner());
+            held.messages.len() + held.uncounted
+        };
+        let mut status = self.status_mut().clone();
+        status.held = held;
+        status
     }
 
     /// Whether email is on for `event_type`
@@ -248,6 +346,17 @@ impl EmailService {
         self.queue(due);
     }
 
+    /// Send what the quiet hours held, once they are over (or were turned off). With
+    /// email off, what was held is dropped, as a queued email is.
+    fn release_when_loud(&self) {
+        if !self.has_held() || self.quiet_now() {
+            return;
+        }
+        if let Some(message) = self.release_held() {
+            self.send_now(vec![message]);
+        }
+    }
+
     fn on_event(&self, event: &Event) {
         if !self.wants(event.event_type()) {
             return;
@@ -263,7 +372,20 @@ impl EmailService {
         self.queue(out);
     }
 
+    /// Send `messages`, or hold them through the quiet hours
     fn queue(&self, messages: Vec<Message>) {
+        if messages.is_empty() {
+            return self.release_when_loud();
+        }
+        if self.quiet_now() {
+            return self.hold(messages);
+        }
+        // What was held goes first, so email keeps its order
+        self.release_when_loud();
+        self.send_now(messages);
+    }
+
+    fn send_now(&self, messages: Vec<Message>) {
         for message in messages {
             if self.inner.queue.try_send(message).is_err() {
                 tracing::warn!("email queue full; dropped a notification");
@@ -325,5 +447,48 @@ async fn dispatch(service: EmailService, mut rx: broadcast::Receiver<Arc<Event>>
             }
             Err(broadcast::error::RecvError::Closed) => break,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(n: usize) -> Message {
+        Message {
+            title: format!("Downloaded {n}"),
+            text: format!("file-{n}.mkv"),
+        }
+    }
+
+    #[test]
+    fn a_long_night_is_one_summary_that_lists_some_and_counts_the_rest() {
+        let email = EmailService::new(SmtpConfig::default());
+        let total = HELD_LIMIT + 30;
+        email.hold((0..total).map(message).collect());
+        assert_eq!(email.status().held, total);
+
+        let summary = email.release_held().unwrap();
+        assert_eq!(
+            summary.title,
+            format!("{total} notifications from quiet hours")
+        );
+        let lines: Vec<&str> = summary.text.lines().collect();
+        assert_eq!(lines.len(), HELD_LISTED + 1);
+        assert_eq!(lines[0], "Downloaded 0: file-0.mkv");
+        assert_eq!(
+            lines[HELD_LISTED],
+            format!("and {} more", total - HELD_LISTED)
+        );
+        // Released: nothing is held, and nothing is released twice
+        assert_eq!(email.status().held, 0);
+        assert!(email.release_held().is_none());
+    }
+
+    #[test]
+    fn nothing_held_releases_nothing() {
+        let email = EmailService::new(SmtpConfig::default());
+        assert!(email.release_held().is_none());
+        assert!(!email.has_held());
     }
 }

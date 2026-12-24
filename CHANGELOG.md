@@ -17,6 +17,10 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 - Settings, General, has a Display card: choose a 12-hour or 24-hour clock, year-month-day
   dates, and decimal (1000, kB) or binary (1024, KB) file sizes. Saved in the browser, and
   the defaults are what the UI showed before.
+- Quiet hours for email notifications: `[notifications.smtp] quiet_hours = "22:00-07:00"`
+  (also in Settings, Notifications). Email from those hours is held and sent as one
+  summary when they end; a restart in between loses what was held. Times are the
+  daemon's local time (set `TZ` in Docker). Hooks and notifier plugins are not held.
 - Settings, General, Appearance has Text size (Default, Large, Larger) and Motion (System,
   Reduced) choices. Saved in the browser.
 - The Files, put.io and Transfers lists in the web UI have a Columns menu: untick a column

@@ -75,6 +75,10 @@ pub struct SmtpConfig {
     pub events: Vec<String>,
     /// Later events of one type within this time are sent as one summary; 0 sends each
     pub group_minutes: u32,
+    /// Hours with no email, as `"22:00-07:00"` in the daemon's local time (set `TZ` in
+    /// Docker, otherwise UTC); may run past midnight. Email from those hours is held and sent as one summary when they end.
+    /// Empty (the default) holds nothing.
+    pub quiet_hours: String,
 }
 
 impl Default for SmtpConfig {
@@ -90,6 +94,7 @@ impl Default for SmtpConfig {
             to: Vec::new(),
             events: default_events(),
             group_minutes: default_group_minutes(),
+            quiet_hours: String::new(),
         }
     }
 }
@@ -114,6 +119,7 @@ impl std::fmt::Debug for SmtpConfig {
             .field("to", &self.to)
             .field("events", &self.events)
             .field("group_minutes", &self.group_minutes)
+            .field("quiet_hours", &self.quiet_hours)
             .finish()
     }
 }
@@ -142,6 +148,25 @@ impl SmtpConfig {
     /// Whether nothing was set, so the section can be left out of the file
     pub fn is_default(&self) -> bool {
         *self == SmtpConfig::default()
+    }
+
+    /// The start and end of the quiet hours; `None` when unset or not two different
+    /// `HH:MM` times
+    pub fn quiet_range(&self) -> Option<(chrono::NaiveTime, chrono::NaiveTime)> {
+        let (start, end) = self.quiet_hours.split_once('-')?;
+        let time = |text: &str| chrono::NaiveTime::parse_from_str(text.trim(), "%H:%M").ok();
+        let (start, end) = (time(start)?, time(end)?);
+        (start != end).then_some((start, end))
+    }
+
+    /// Whether `now` (local time) is inside the quiet hours. The start is quiet, the end
+    /// is not; a range that ends before it starts runs past midnight.
+    pub fn is_quiet(&self, now: chrono::NaiveTime) -> bool {
+        match self.quiet_range() {
+            Some((start, end)) if start < end => start <= now && now < end,
+            Some((start, end)) => now >= start || now < end,
+            None => false,
+        }
     }
 
     /// The port to connect to
@@ -175,6 +200,12 @@ impl SmtpConfig {
         }
         if self.port == Some(0) {
             return bad("port", "must be 1 to 65535");
+        }
+        if !self.quiet_hours.trim().is_empty() && self.quiet_range().is_none() {
+            return bad(
+                "quiet_hours",
+                "two different times are needed, such as \"22:00-07:00\"; leave it empty for none",
+            );
         }
         if !self.enabled {
             return Ok(());
@@ -384,5 +415,65 @@ mod tests {
             ..shown
         };
         assert_eq!(typed.try_unmasked(&stored).unwrap().password, "mine");
+    }
+
+    fn at(h: u32, m: u32) -> chrono::NaiveTime {
+        chrono::NaiveTime::from_hms_opt(h, m, 0).unwrap()
+    }
+
+    #[test]
+    fn no_quiet_hours_by_default() {
+        let c = SmtpConfig::default();
+        assert_eq!(c.quiet_hours, "");
+        assert!(c.is_default());
+        assert!(!c.is_quiet(at(3, 0)));
+        // A config written before the setting existed still loads
+        let old: SmtpConfig = toml::from_str("group_minutes = 3").unwrap();
+        assert_eq!(old.quiet_hours, "");
+    }
+
+    #[test]
+    fn quiet_hours_over_midnight_hold_the_night_and_end_on_time() {
+        let c: SmtpConfig = toml::from_str("quiet_hours = \"22:00-07:00\"").unwrap();
+        c.validate().unwrap();
+        for quiet in [at(22, 0), at(23, 59), at(0, 0), at(6, 59)] {
+            assert!(c.is_quiet(quiet), "{quiet}");
+        }
+        for loud in [at(7, 0), at(12, 0), at(21, 59)] {
+            assert!(!c.is_quiet(loud), "{loud}");
+        }
+    }
+
+    #[test]
+    fn quiet_hours_within_a_day() {
+        let c: SmtpConfig = toml::from_str("quiet_hours = \" 13:00 - 14:30 \"").unwrap();
+        c.validate().unwrap();
+        assert!(c.is_quiet(at(13, 0)));
+        assert!(c.is_quiet(at(14, 29)));
+        assert!(!c.is_quiet(at(14, 30)));
+        assert!(!c.is_quiet(at(12, 59)));
+    }
+
+    #[test]
+    fn quiet_hours_that_do_not_read_as_two_times_are_refused_and_hold_nothing() {
+        for bad in [
+            "22:00",
+            "22-7",
+            "25:00-07:00",
+            "22:00-07:60",
+            "22:00-22:00",
+            "night",
+        ] {
+            let c = SmtpConfig {
+                quiet_hours: bad.to_string(),
+                ..SmtpConfig::default()
+            };
+            let error = c.validate().unwrap_err().to_string();
+            assert!(
+                error.contains("notifications.smtp.quiet_hours"),
+                "{bad}: {error}"
+            );
+            assert!(!c.is_quiet(at(23, 0)), "{bad}");
+        }
     }
 }
