@@ -3,27 +3,36 @@
 // typing doesn't add history or remount the page). The language is in query.js.
 
 import { h } from "./app.js";
+import { recall, remember } from "./listprefs.js";
 import { filterMatcher, formatSort, parseSort, sortRows } from "./query.js";
 
 /**
  * `columns`: `{ key: { label, value: (row) => sortable } }`, with a `name` column (what
- * the filter matches). `onChange` runs after the filter or sort changes.
+ * the filter matches). `onChange` runs after the filter or sort changes. `name` is the
+ * list's own name: its sort is then remembered in this browser (listprefs.js) and used
+ * when the address names none.
  */
-export function listControls({ query, columns, onChange, label = "Filter by name" }) {
+export function listControls({ query, columns, onChange, label = "Filter by name", name = null }) {
   const keys = Object.keys(columns);
   let text = (query && query.get("q")) || "";
-  let sort = parseSort(query && query.get("sort"), keys);
+  let sort = parseSort(query && query.get("sort"), keys) || (name ? recall(name, keys) : null);
   let match = filterMatcher(text);
   const values = Object.fromEntries(keys.map((k) => [k, columns[k].value]));
 
   const filter = h("input", { type: "search", class: "input", placeholder: "Filter: *.mkv -sample", title: "Spaces: all must match. OR, | or a comma: either. -word or NOT: leave out. * and ? are wildcards.", "aria-label": label, value: text, oninput: () => ((text = filter.value), (match = filterMatcher(text)), changed()) });
   const menu = h(
     "select",
-    { class: "input sort-menu", "aria-label": "Sort", onchange: () => ((sort = parseSort(menu.value, keys)), changed()) },
+    { class: "input sort-menu", "aria-label": "Sort", onchange: () => ((sort = parseSort(menu.value, keys)), chose()) },
     h("option", { value: "", text: "Default order" }),
     keys.flatMap((k) => [false, true].map((desc) => h("option", { value: formatSort({ key: k, desc }), text: `${columns[k].label} ${desc ? "↓" : "↑"}` }))),
   );
   menu.value = sort ? formatSort(sort) : "";
+
+  /** The person picked a sort: remember it, then show it */
+  function chose() {
+    if (name) remember(name, sort);
+    changed();
+  }
 
   function changed() {
     menu.value = sort ? formatSort(sort) : "";
@@ -38,7 +47,7 @@ export function listControls({ query, columns, onChange, label = "Filter by name
   /** A heading that sorts by `key` on click, and again the other way */
   function th(key, attrs = {}) {
     const on = sort && sort.key === key;
-    const flip = () => ((sort = on && !sort.desc ? { key, desc: true } : { key, desc: false }), changed());
+    const flip = () => ((sort = on && !sort.desc ? { key, desc: true } : { key, desc: false }), chose());
     return h(
       "th",
       { ...attrs, "aria-sort": on ? (sort.desc ? "descending" : "ascending") : null },

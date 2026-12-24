@@ -53,7 +53,7 @@ export function mount(el, { path = [], query } = {}) {
   else crumbs = [ROOT, { id: null, name: "…" }, { id: folder, name: String(folder) }]; // a direct link, until walkUp names it
 
   files = [];
-  ctl = listControls({ query, columns: COLUMNS, onChange: renderList });
+  ctl = listControls({ name: "putio", query, columns: COLUMNS, onChange: renderList });
   els = {
     crumbs: h("nav", { class: "crumbs", "aria-label": "Folder" }),
     clean: h("button", { type: "button", class: "btn", title: "Find and delete empty folders in the whole Put.io account", onclick: (ev) => onCleanEmpty(ev.currentTarget) }, "Remove empty folders"),

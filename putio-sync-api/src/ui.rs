@@ -45,6 +45,7 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
     ("select.js", JS, include_bytes!("../ui/select.js")),
     ("query.js", JS, include_bytes!("../ui/query.js")),
     ("listctl.js", JS, include_bytes!("../ui/listctl.js")),
+    ("listprefs.js", JS, include_bytes!("../ui/listprefs.js")),
     ("fuzzy.js", JS, include_bytes!("../ui/fuzzy.js")),
     ("crash.js", JS, include_bytes!("../ui/crash.js")),
     ("consent.js", JS, include_bytes!("../ui/consent.js")),

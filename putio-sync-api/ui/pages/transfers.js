@@ -57,7 +57,7 @@ export function mount(el, { query } = {}) {
   target = id && /^\d+$/.test(id) ? Number(id) : null;
   scrolled = false;
   // A filter or sort change redraws the last list at once
-  ctl = listControls({ query, columns: COLUMNS, onChange: () => ((shown = null), els && render(current)) });
+  ctl = listControls({ name: "transfers", query, columns: COLUMNS, onChange: () => ((shown = null), els && render(current)) });
   els = {
     url: h("input", { type: "text", class: "input grow", name: "url", placeholder: "Magnet link or torrent URL", "aria-label": "Magnet link or torrent URL", autocomplete: "off" }),
     file: h("input", { type: "file", class: "input", accept: ".torrent,application/x-bittorrent", "aria-label": "Torrent file" }),

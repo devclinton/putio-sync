@@ -50,7 +50,7 @@ export function mount(el, { path: route = [], query } = {}) {
   entries = [];
   editing = null;
   shown = null;
-  ctl = listControls({ query, columns: COLUMNS, onChange: () => shown && !editing && renderList(...shown) });
+  ctl = listControls({ name: "files", query, columns: COLUMNS, onChange: () => shown && !editing && renderList(...shown) });
   sel = selection({
     actions: [
       h("button", { type: "button", class: "btn btn-small", onclick: onVerifySelected }, "Verify"),
