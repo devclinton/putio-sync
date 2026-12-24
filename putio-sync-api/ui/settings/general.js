@@ -14,6 +14,7 @@ const CHECK = ["check", "Check for updates", "Asks GitHub once a day for a newer
 const AUTO_INSTALL = ["auto_install", "Install updates automatically", "Waits until no transfer is running, then updates and restarts putio-sync", "b"];
 const PUTIO_AUTH = { token: "OAuth token set", app_password: "app password set", none: "not set" };
 const MODE_NAMES = { system: "System", light: "Light", dark: "Dark" };
+const DENSITY_NAMES = { comfortable: "Comfortable", compact: "Compact" };
 
 /** The groups whose fields the settings catalog lists (061); both update fields, as either may show */
 export const groups = [{ ...UPDATES, fields: [CHECK, AUTO_INSTALL] }];
@@ -31,13 +32,14 @@ function updates(ctx) {
 
 /** Mode and accent radios; a change applies at once and is saved in this browser. */
 function appearance(ctx) {
-  const { MODES, ACCENTS } = window.appearance;
+  const { MODES, ACCENTS, DENSITIES } = window.appearance;
   const radio = (name, value, label, attrs = {}) =>
     h("label", attrs, h("input", { type: "radio", name, value, onchange: () => window.appearance.set({ [name]: value }) }), h("span", { text: label }));
   const form = h(
     "form",
     { class: "appearance-grid", onsubmit: (ev) => ev.preventDefault() },
     h("fieldset", { class: "choice" }, h("legend", { text: "Mode" }), h("div", { class: "seg-control" }, MODES.map((m) => radio("mode", m, MODE_NAMES[m])))),
+    h("fieldset", { class: "choice" }, h("legend", { text: "Density" }), h("div", { class: "seg-control" }, DENSITIES.map((d) => radio("density", d, DENSITY_NAMES[d])))),
     h("fieldset", { class: "choice swatches" }, h("legend", { text: "Accent" }), ACCENTS.map((a) => radio("accent", a, a[0].toUpperCase() + a.slice(1), { dataset: { accent: a } }))),
   );
   const sync = () => {
