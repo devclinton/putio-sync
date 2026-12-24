@@ -1,6 +1,6 @@
 # 56: Quiet hours for email notifications
 
-**Status:** in review. **Type:** `feat:`. **Branch:** `feat/notify-quiet-hours`
+**Status:** done (#198). **Type:** `feat:`. **Branch:** `feat/notify-quiet-hours`
 
 Adds a config setting and a field to an API answer; the owner approved quiet hours first.
 
@@ -60,4 +60,4 @@ turned off while held; the waits no longer rely on fixed sleeps.
 - [x] `cargo fmt --check`, strict clippy (full and lite) and the core, notify, API and CLI tests pass
 - [x] Config reference page regenerated and its check passes
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
