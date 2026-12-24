@@ -124,6 +124,7 @@ function email(ctx) {
         text("from", "From", "Such as putio-sync <nas@example.com>"),
         text("to", "To", "One or more addresses, separated by commas"),
         text("group_minutes", "Group repeats for (minutes)", "0 sends each event", { type: "number", min: 0 }),
+        text("quiet_hours", "Quiet hours", "Such as 22:00-07:00, in the daemon's local time. Email from those hours comes as one summary when they end. Empty for none."),
         eventBoxes("set-notifications-smtp-events", form.events, (type, on) => {
           form.events = on ? [...form.events, type] : form.events.filter((t) => t !== type);
           dirty();

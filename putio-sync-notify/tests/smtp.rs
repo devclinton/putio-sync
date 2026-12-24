@@ -228,3 +228,93 @@ async fn a_failed_email_is_tried_again() {
     assert_eq!(email.status().failed, 0);
     assert!(seen.lock().unwrap().messages[0].contains("Late file"));
 }
+
+/// A clock the test moves: seconds since midnight
+fn clock_at(
+    shared: &Arc<std::sync::atomic::AtomicU32>,
+) -> impl Fn() -> chrono::NaiveTime + Send + Sync {
+    let shared = shared.clone();
+    move || {
+        chrono::NaiveTime::from_num_seconds_from_midnight_opt(
+            shared.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+        )
+        .unwrap()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn quiet_hours_hold_email_and_send_one_digest_when_they_end() {
+    let _turn = SERIAL.lock().await;
+    let (port, seen) = server().await;
+    let email = EmailService::new(SmtpConfig {
+        quiet_hours: "22:00-07:00".to_string(),
+        group_minutes: 0,
+        ..config(port, SmtpSecurity::None)
+    });
+    // 23:00: inside the quiet hours
+    let seconds = Arc::new(std::sync::atomic::AtomicU32::new(23 * 3600));
+    email.set_clock(clock_at(&seconds));
+    email.start();
+    events::emit(finished("Night file 1"));
+    events::emit(finished("Night file 2"));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    email.tick();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(email.status().sent, 0, "held, not sent");
+    assert_eq!(email.status().held, 2);
+    assert!(seen.lock().unwrap().messages.is_empty());
+
+    // 07:00: they are over; the next tick sends what was held, as one email
+    seconds.store(7 * 3600, std::sync::atomic::Ordering::SeqCst);
+    email.tick();
+    wait_for("the digest", || email.status().sent == 1).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let status = email.status();
+    assert_eq!((status.sent, status.failed, status.held), (1, 0, 0));
+    assert_eq!(
+        status.last.unwrap().subject,
+        "2 notifications from quiet hours"
+    );
+    let message = seen.lock().unwrap().messages[0].clone();
+    assert!(message.contains("Night file 1"), "{message}");
+    assert!(message.contains("Night file 2"), "{message}");
+
+    // Daytime: sent at once again
+    events::emit(finished("Day file"));
+    wait_for("the daytime email", || email.status().sent == 2).await;
+    assert!(seen.lock().unwrap().messages[1].contains("Day file"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_email_held_in_quiet_hours_is_sent_as_it_is_and_the_test_email_is_never_held() {
+    let _turn = SERIAL.lock().await;
+    let (port, seen) = server().await;
+    let quiet = SmtpConfig {
+        quiet_hours: "22:00-07:00".to_string(),
+        group_minutes: 0,
+        ..config(port, SmtpSecurity::None)
+    };
+    let email = EmailService::new(quiet.clone());
+    let seconds = Arc::new(std::sync::atomic::AtomicU32::new(2 * 3600));
+    email.set_clock(clock_at(&seconds));
+    email.start();
+
+    // The test button works at night
+    email.test(&quiet).await.unwrap();
+    assert_eq!(email.status().sent, 1);
+
+    events::emit(finished("Only file"));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(email.status().held, 1);
+
+    // Quiet hours taken out of the settings: the held email goes out on the next tick
+    email.configure(SmtpConfig {
+        quiet_hours: String::new(),
+        ..quiet
+    });
+    email.tick();
+    wait_for("the held email", || email.status().sent == 2).await;
+    assert_eq!(email.status().last.unwrap().subject, "Downloaded");
+    assert!(seen.lock().unwrap().messages[1].contains("Only file"));
+}

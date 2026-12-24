@@ -43,6 +43,7 @@ export function emailForm(smtp) {
     to: (s.to || []).join(", "),
     events: [...(s.events || [])],
     group_minutes: String(s.group_minutes ?? 5),
+    quiet_hours: s.quiet_hours || "",
   };
 }
 
@@ -62,6 +63,8 @@ export function emailBody(form) {
     to: form.to.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean),
     events: EVENTS.map(([t]) => t).filter((t) => form.events.includes(t)).concat(form.events.filter((t) => !EVENTS.some(([e]) => e === t))),
     group_minutes: minutes && Number.isInteger(Number(minutes)) ? Number(minutes) : minutes || 0,
+    // As typed: the save names the field when it is not two times
+    quiet_hours: form.quiet_hours.trim(),
   };
 }
 
@@ -73,7 +76,8 @@ const when = (at) => {
 /** What the email channel has sent, in a line */
 export function emailStatusText(status) {
   if (!status) return "";
-  const counts = `${status.sent} sent, ${status.failed} failed since the daemon started`;
+  const held = status.held > 0 ? `, ${status.held} held for the quiet hours` : "";
+  const counts = `${status.sent} sent, ${status.failed} failed since the daemon started${held}`;
   const last = status.last;
   if (!last) return status.enabled ? `On. ${counts}.` : "Off.";
   const result = last.error ? `failed: ${last.error}` : "sent";

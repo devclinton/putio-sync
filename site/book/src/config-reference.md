@@ -206,6 +206,7 @@ The email channel (feature 030), separate from the legacy fields above
 | `to` | list of strings | `[]` |  | live | Recipients |
 | `events` | list of strings | `["download.finished", "download.failed", "transfer.failed", "transfer.stuck", "sync.completed", "storage.low", "doctor.problem"]` |  | live | Event types to send |
 | `group_minutes` | whole number | `5` |  | live | Later events of one type within this time are sent as one summary; 0 sends each |
+| `quiet_hours` | string | `""` |  | live | Hours with no email, as `"22:00-07:00"` in this machine's local time; may run past midnight. Email from those hours is held and sent as one summary when they end. Empty (the default) holds nothing. |
 
 ## `[api]`
 

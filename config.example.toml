@@ -780,6 +780,12 @@ to = []              # such as ["me@example.com"]
 # Minutes to group repeats of one kind into a summary; 0 sends each event. Default: 5
 group_minutes = 5
 
+# Hours with no email, as "HH:MM-HH:MM" in this machine's local time; may run past
+# midnight. Email from those hours is held (not dropped) and sent as one summary when
+# they end; a restart during them loses what was held. The test button always sends.
+# Email only: hooks and notifier plugins are not held. Default: "" (none)
+# quiet_hours = "22:00-07:00"
+
 # ============================================================================
 # Logging Configuration
 # ============================================================================
