@@ -63,11 +63,16 @@ pub async fn execute_login(
 ) -> Result<()> {
     // This is Put.io's sign-in. A config that names another provider is told so
     // before a browser opens (feature 069); no config yet means Put.io.
-    let existing = config_path
+    // A config that is there but does not load stops the sign-in here, before a browser
+    // opens: signing in saves the file, and would replace it.
+    let existing = match config_path
         .clone()
         .or_else(|| Config::default_path().ok())
         .filter(|path| path.exists())
-        .and_then(|path| Config::load(&path).ok());
+    {
+        Some(path) => Some(load_for_sign_in(&path)?),
+        None => None,
+    };
     // `--provider`: the install's default provider signs in as it always did; another
     // one is added beside it (feature 071)
     let default = existing
@@ -625,8 +630,22 @@ fn determine_config_path(config_path: Option<PathBuf>) -> Result<PathBuf> {
     }
 }
 
+/// The config file a sign-in is about to be saved into. One that does not load is an
+/// error, never the defaults: saving those plus the new sign-in over the file would lose
+/// every other setting in it.
+fn load_for_sign_in(path: &std::path::Path) -> Result<Config> {
+    Config::load(path).map_err(|e| {
+        anyhow::anyhow!(
+            "Could not load config file {}: {e}. Signing in saves this file and would \
+             replace it, losing its other settings. Fix the file or move it away, then \
+             sign in again.",
+            path.display()
+        )
+    })
+}
+
 /// Load existing config or create a new default config
-fn load_or_create_config(config_path: &PathBuf) -> Result<Config> {
+fn load_or_create_config(config_path: &std::path::Path) -> Result<Config> {
     // Ensure parent directory exists
     if let Some(parent) = config_path.parent() {
         if !parent.exists() {
@@ -637,17 +656,7 @@ fn load_or_create_config(config_path: &PathBuf) -> Result<Config> {
 
     if config_path.exists() {
         debug!("Loading existing config from: {}", config_path.display());
-        match Config::load(config_path) {
-            Ok(config) => Ok(config),
-            Err(e) => {
-                debug!(
-                    "Failed to load existing config: {}, using default config",
-                    e
-                );
-                // If config is corrupted or empty, use default
-                Ok(Config::default())
-            }
-        }
+        load_for_sign_in(config_path)
     } else {
         debug!("Creating new config (file does not exist)");
         Ok(Config::default())
@@ -657,6 +666,53 @@ fn load_or_create_config(config_path: &PathBuf) -> Result<Config> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Signing in saves the config. Starting from defaults when the file does not load
+    /// would replace every other setting in it.
+    #[test]
+    fn a_config_that_does_not_load_is_an_error_and_is_left_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let broken = "[download\ntarget_directory = \"/data\"\n";
+        std::fs::write(&path, broken).unwrap();
+
+        let error = load_or_create_config(&path).unwrap_err().to_string();
+
+        assert!(error.contains(&path.display().to_string()), "{error}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
+    }
+
+    /// The refusal comes before any sign-in step: no browser, no network, no prompt
+    #[tokio::test]
+    async fn signing_in_with_a_config_that_does_not_load_stops_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let broken = "[download\ntarget_directory = \"/data\"\n";
+        std::fs::write(&path, broken).unwrap();
+
+        for provider in [None, Some("real-debrid".to_string())] {
+            let error = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                execute_login(false, true, provider, false, Some(path.clone())),
+            )
+            .await
+            .expect("the sign-in went on instead of stopping")
+            .unwrap_err()
+            .to_string();
+            assert!(error.contains(&path.display().to_string()), "{error}");
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
+    }
+
+    #[test]
+    fn no_config_or_an_empty_one_starts_from_the_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        assert!(load_or_create_config(&path).unwrap().auth.is_none());
+
+        std::fs::write(&path, "").unwrap();
+        assert!(load_or_create_config(&path).unwrap().auth.is_none());
+    }
 
     struct Pasted(Option<&'static str>);
 
