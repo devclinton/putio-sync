@@ -6,6 +6,7 @@ little of the accent into a neutral base in OKLab. Prints CSS rules to paste int
 exits non-zero if any text pair falls under WCAG AA.
 
     python3 specs/012-ui-themes/themes.py
+    python3 specs/012-ui-themes/themes.py --contrast   # the higher-contrast rules (Tasks/57)
 """
 import sys
 
@@ -133,7 +134,85 @@ def check(name, mode, t):
     return failures
 
 
+# Higher contrast (Tasks/57): untinted neutrals, the same for every accent, and each
+# accent and status colour moved in lightness until it is 7:1 (WCAG AAA) on every surface.
+# Borders are at least 3:1 on every surface.
+HC_NEUTRALS = {  # (light, dark)
+    "bg": ("#f4f4f6", "#000000"),
+    "surface": ("#ffffff", "#0d0d10"),
+    "surface-2": ("#e9e9ee", "#1b1b20"),
+    "line": ("#62626e", "#9696a2"),
+    "text": ("#000000", "#ffffff"),
+    "muted": ("#33333b", "#d4d4dc"),
+}
+HC_SURFACES = ["bg", "surface", "surface-2"]
+HC_TEXT = 7.0
+HC_LINE = 3.0
+
+
+def strengthen(colour, mode):
+    """`colour` moved towards black (light mode) or white (dark) in OKLab lightness, keeping
+    its hue, until it is HC_TEXT on every surface"""
+    i = 0 if mode == "light" else 1
+    lab = to_oklab(hex2rgb(colour))
+    for _ in range(400):
+        c = rgb2hex(from_oklab(lab))
+        if all(contrast(c, HC_NEUTRALS[s][i]) >= HC_TEXT + 0.05 for s in HC_SURFACES):
+            return c
+        lab[0] += -0.0025 if mode == "light" else 0.0025
+        lab[1] *= 0.997  # a little less chroma keeps it inside sRGB
+        lab[2] *= 0.997
+    raise SystemExit(f"no {HC_TEXT}:1 version of {colour} in {mode}")
+
+
+def contrast_theme(name, mode):
+    i = 0 if mode == "light" else 1
+    t = {"accent": strengthen(ACCENTS[name][i], mode)}
+    t["on-accent"] = "#ffffff" if mode == "light" else "#000000"
+    return t
+
+
+def check_contrast(name, mode, t):
+    i = 0 if mode == "light" else 1
+    n = {k: v[i] for k, v in HC_NEUTRALS.items()}
+    failures = []
+    for fg in ["text", "muted", "accent", "ok", "warn", "bad"]:
+        for bg in HC_SURFACES:
+            colour = t.get(fg) or n.get(fg)
+            if (c := contrast(colour, n[bg])) < HC_TEXT:
+                failures.append(f"contrast {name}/{mode}: {fg} on {bg} = {c:.2f}")
+    for bg in HC_SURFACES:
+        if (c := contrast(n["line"], n[bg])) < HC_LINE:
+            failures.append(f"contrast {name}/{mode}: line on {bg} = {c:.2f}")
+    if (c := contrast(t["on-accent"], t["accent"])) < HC_TEXT:
+        failures.append(f"contrast {name}/{mode}: on-accent = {c:.2f}")
+    return failures
+
+
+def contrast_main():
+    failures, out = [], []
+    status = {m: {k: strengthen(v[i], m) for k, v in STATUS.items()} for i, m in enumerate(["light", "dark"])}
+    status["light"]["on-bad"], status["dark"]["on-bad"] = "#ffffff", "#000000"
+    pairs = {k: HC_NEUTRALS[k] for k in HC_NEUTRALS}
+    pairs.update({k: (status["light"][k], status["dark"][k]) for k in status["light"]})
+    body = " ".join(f"--{k}: light-dark({a}, {b});" for k, (a, b) in pairs.items())
+    out.append(f'[data-contrast="more"], [data-contrast="more"] [data-accent] {{ {body} }}')
+    for name in ACCENTS:
+        light, dark = contrast_theme(name, "light"), contrast_theme(name, "dark")
+        for mode, t in (("light", light), ("dark", dark)):
+            failures += check_contrast(name, mode, {**t, **status[mode]})
+        root = ('[data-contrast="more"], ' if name == "blue" else "") + f'[data-contrast="more"][data-accent="{name}"]'
+        body = " ".join(f"--{k}: light-dark({light[k]}, {dark[k]});" for k in ["accent", "on-accent"])
+        out.append(f'{root}, [data-contrast="more"] [data-accent="{name}"] {{ {body} }}')
+    print("\n".join(out))
+    for f in failures:
+        print("FAIL", f, file=sys.stderr)
+    sys.exit(1 if failures else 0)
+
+
 def main():
+    if "--contrast" in sys.argv:
+        contrast_main()
     failures = []
     out = []
     keys = list(NEUTRALS) + ["accent", "on-accent"]

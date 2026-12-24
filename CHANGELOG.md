@@ -14,6 +14,10 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Added
 
+- Settings, General, Appearance has a Contrast choice. More uses a higher-contrast palette
+  in light and dark, for every accent: text, accent and status colours that are 7:1 on
+  every surface, and borders that are 3:1. System (the default) follows the system's increase-contrast setting;
+  Standard keeps the usual palette. Saved in the browser.
 - Settings, General, has a Display card: choose a 12-hour or 24-hour clock, year-month-day
   dates, and decimal (1000, kB) or binary (1024, KB) file sizes. Saved in the browser, and
   the defaults are what the UI showed before.
