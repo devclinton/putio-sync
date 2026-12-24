@@ -31,6 +31,9 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   and modified time but different content (a copy that preserves times), is uploaded. It
   was deleted or archived without being sent. On Linux and macOS a kept file replaced
   that way is uploaded too.
+- `files delete --before` leaves out a file whose creation date is missing or cannot be
+  read, and says so; for a file named by id it stops instead. Such a file used to stay in
+  the delete list, and a date cut short crashed the command.
 - Two processes opening an older database at once (a command while the daemon starts) no
   longer fail with "database is locked" when the database still uses the older journal
   mode, or when its pipeline table from before 0.2.0 needs rebuilding.
