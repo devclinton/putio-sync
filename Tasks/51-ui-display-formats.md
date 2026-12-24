@@ -1,6 +1,6 @@
 # 51: Choose the clock, date and file-size formats in the web UI
 
-**Status:** in review. **Type:** `feat:`. **Branch:** `feat/ui-display-formats`
+**Status:** done (#191). **Type:** `feat:`. **Branch:** `feat/ui-display-formats`
 
 ## Problem
 
@@ -55,4 +55,4 @@ stored values; no `window`. Then the Rust UI asset and i18n tests.
 - [x] The whole UI node suite passes
 - [x] `ui_assets`, `ui_i18n` and `ui_js` tests pass
 - [x] Checked in a browser against a local daemon: the card renders, a click saves the choice and changes the formatted output (the card was mounted by hand: the daemon had no sign-in, so the Settings page itself was not reached)
-- [ ] PR CI green
+- [x] PR CI green
