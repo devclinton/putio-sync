@@ -1,6 +1,6 @@
 # 53: Compact rows in the web UI
 
-**Status:** in review. **Type:** `feat:`. **Branch:** `feat/ui-density-columns`
+**Status:** done (#194). **Type:** `feat:`. **Branch:** `feat/ui-density-columns`
 
 ## Problem
 
@@ -51,4 +51,4 @@ compact table rule. All six fail before the change. The look is checked in a bro
 - [x] `ui_assets`, `ui_i18n` and `ui_js` tests pass
 - [x] Checked in a browser against a local daemon with a sample table: rows go from 61 px to 39 px and buttons from 36 px to 28 px, the Settings form table keeps its padding, a phone-width screen is unchanged, the choice is saved. Found there and fixed: the checkbox column lost its zero right padding (the real list pages need a sign-in and were not opened)
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green

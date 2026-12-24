@@ -1,6 +1,6 @@
 # 52: List pages remember their sort order
 
-**Status:** in review. **Type:** `feat:`. **Branch:** `feat/ui-remember-sort`
+**Status:** done (#193). **Type:** `feat:`. **Branch:** `feat/ui-remember-sort`
 
 ## Problem
 
@@ -40,4 +40,4 @@ throws changes nothing. `listControls` builds DOM, so its wiring is checked in a
 - [x] `ui_assets`, `ui_i18n` and `ui_js` tests pass
 - [x] Checked in a browser against a local daemon, driving the served list control: a pick is stored and comes back, a link's sort wins without being stored, a heading click is stored, the default order forgets, a list without a name stores nothing (the real list pages need a sign-in and were not opened)
 - [x] Independent review: nothing blocking. Left: a link with an unknown `sort=` falls back to the remembered order, and a link cannot force the default order while a sort is remembered
-- [ ] PR CI green
+- [x] PR CI green

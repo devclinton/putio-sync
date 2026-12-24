@@ -1,6 +1,6 @@
 # 54: Choose the columns of the list pages
 
-**Status:** in review. **Type:** `feat:`. **Branch:** `feat/ui-column-chooser`
+**Status:** done (#195). **Type:** `feat:`. **Branch:** `feat/ui-column-chooser`
 
 ## Problem
 
@@ -51,4 +51,4 @@ so they are checked in a browser.
 - [x] `ui_assets`, `ui_i18n` and `ui_js` tests pass
 - [x] Checked in a browser against a local daemon, with a sample table built on the served list control: headings and cells stay in step as columns are hidden and shown, the choice is saved and comes back, sorting by a hidden column works, the menu closes on Escape and on a click outside, a list with nothing to hide shows no menu, and at phone width the panel opens inside the screen (the real list pages need a sign-in and were not opened)
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
