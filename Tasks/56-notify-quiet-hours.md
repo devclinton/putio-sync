@@ -25,6 +25,17 @@ buzzes a phone at 3 am; the only way to stop that was to turn email off.
 - Email only. Hooks run the owner's own commands, and notifier plugins group for
   themselves: neither is held. No schema change, no new dependency.
 
+## Review
+
+Nothing blocking. Confirmed by the reviewer: no two locks are held at once and none across
+an await; the ticker keeps running while email is held, so it goes out within about 15 s of
+the end with no further event; validation runs on load and on a settings save; no
+hand-written field list drops the setting. Fixed: the held count could go stale when a hold
+and a release crossed, so it is now counted from what is held; the example config, the
+Settings hint and the changelog say that local time means `TZ` in Docker, and what loses
+held email; the API docs name `held`. Tests added: a night longer than the cap, and email
+turned off while held; the waits no longer rely on fixed sleeps.
+
 ## Files touched
 
 - `putio-sync-core/src/email.rs`, `putio-sync-notify/src/lib.rs`, `putio-sync-notify/tests/smtp.rs`
@@ -46,7 +57,7 @@ buzzes a phone at 3 am; the only way to stop that was to turn email off.
 ## Success criteria
 
 - [x] The Rust tests did not compile before the change and pass after
-- [ ] `cargo fmt --check`, strict clippy (full and lite) and the core, notify, API and CLI tests pass
-- [ ] Config reference page regenerated and its check passes
-- [ ] Independent review, findings handled
+- [x] `cargo fmt --check`, strict clippy (full and lite) and the core, notify, API and CLI tests pass
+- [x] Config reference page regenerated and its check passes
+- [x] Independent review, findings handled
 - [ ] PR CI green

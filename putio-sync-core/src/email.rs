@@ -75,8 +75,8 @@ pub struct SmtpConfig {
     pub events: Vec<String>,
     /// Later events of one type within this time are sent as one summary; 0 sends each
     pub group_minutes: u32,
-    /// Hours with no email, as `"22:00-07:00"` in this machine's local time; may run past
-    /// midnight. Email from those hours is held and sent as one summary when they end.
+    /// Hours with no email, as `"22:00-07:00"` in the daemon's local time (set `TZ` in
+    /// Docker, otherwise UTC); may run past midnight. Email from those hours is held and sent as one summary when they end.
     /// Empty (the default) holds nothing.
     pub quiet_hours: String,
 }

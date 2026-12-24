@@ -204,16 +204,13 @@ impl EmailService {
                 held.uncounted += 1;
             }
         }
-        let count = held.messages.len() + held.uncounted;
         drop(held);
-        self.status_mut().held = count;
         self.inner.window_opened.notify_one();
     }
 
     /// What was held, as the email to send now: the one message itself, or a summary
     fn release_held(&self) -> Option<Message> {
         let held = std::mem::take(&mut *self.inner.held.lock().unwrap_or_else(|e| e.into_inner()));
-        self.status_mut().held = 0;
         let total = held.messages.len() + held.uncounted;
         if total == 0 {
             return None;
@@ -298,7 +295,14 @@ impl EmailService {
 
     /// Counts and the last delivery
     pub fn status(&self) -> EmailStatus {
-        self.status_mut().clone()
+        // Counted from what is held now, so it cannot go stale
+        let held = {
+            let held = self.inner.held.lock().unwrap_or_else(|e| e.into_inner());
+            held.messages.len() + held.uncounted
+        };
+        let mut status = self.status_mut().clone();
+        status.held = held;
+        status
     }
 
     /// Whether email is on for `event_type`
@@ -443,5 +447,48 @@ async fn dispatch(service: EmailService, mut rx: broadcast::Receiver<Arc<Event>>
             }
             Err(broadcast::error::RecvError::Closed) => break,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(n: usize) -> Message {
+        Message {
+            title: format!("Downloaded {n}"),
+            text: format!("file-{n}.mkv"),
+        }
+    }
+
+    #[test]
+    fn a_long_night_is_one_summary_that_lists_some_and_counts_the_rest() {
+        let email = EmailService::new(SmtpConfig::default());
+        let total = HELD_LIMIT + 30;
+        email.hold((0..total).map(message).collect());
+        assert_eq!(email.status().held, total);
+
+        let summary = email.release_held().unwrap();
+        assert_eq!(
+            summary.title,
+            format!("{total} notifications from quiet hours")
+        );
+        let lines: Vec<&str> = summary.text.lines().collect();
+        assert_eq!(lines.len(), HELD_LISTED + 1);
+        assert_eq!(lines[0], "Downloaded 0: file-0.mkv");
+        assert_eq!(
+            lines[HELD_LISTED],
+            format!("and {} more", total - HELD_LISTED)
+        );
+        // Released: nothing is held, and nothing is released twice
+        assert_eq!(email.status().held, 0);
+        assert!(email.release_held().is_none());
+    }
+
+    #[test]
+    fn nothing_held_releases_nothing() {
+        let email = EmailService::new(SmtpConfig::default());
+        assert!(email.release_held().is_none());
+        assert!(!email.has_held());
     }
 }

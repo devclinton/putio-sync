@@ -258,7 +258,7 @@ async fn quiet_hours_hold_email_and_send_one_digest_when_they_end() {
     email.start();
     events::emit(finished("Night file 1"));
     events::emit(finished("Night file 2"));
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    wait_for("both to be held", || email.status().held == 2).await;
     email.tick();
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(email.status().sent, 0, "held, not sent");
@@ -305,8 +305,7 @@ async fn one_email_held_in_quiet_hours_is_sent_as_it_is_and_the_test_email_is_ne
     assert_eq!(email.status().sent, 1);
 
     events::emit(finished("Only file"));
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(email.status().held, 1);
+    wait_for("it to be held", || email.status().held == 1).await;
 
     // Quiet hours taken out of the settings: the held email goes out on the next tick
     email.configure(SmtpConfig {
@@ -317,4 +316,32 @@ async fn one_email_held_in_quiet_hours_is_sent_as_it_is_and_the_test_email_is_ne
     wait_for("the held email", || email.status().sent == 2).await;
     assert_eq!(email.status().last.unwrap().subject, "Downloaded");
     assert!(seen.lock().unwrap().messages[1].contains("Only file"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn email_held_when_email_is_turned_off_is_dropped() {
+    let _turn = SERIAL.lock().await;
+    let (port, seen) = server().await;
+    let quiet = SmtpConfig {
+        quiet_hours: "22:00-07:00".to_string(),
+        group_minutes: 0,
+        ..config(port, SmtpSecurity::None)
+    };
+    let email = EmailService::new(quiet.clone());
+    let seconds = Arc::new(std::sync::atomic::AtomicU32::new(23 * 3600));
+    email.set_clock(clock_at(&seconds));
+    email.start();
+    events::emit(finished("Night file"));
+    wait_for("it to be held", || email.status().held == 1).await;
+
+    email.configure(SmtpConfig {
+        enabled: false,
+        ..quiet
+    });
+    seconds.store(8 * 3600, std::sync::atomic::Ordering::SeqCst);
+    email.tick();
+    wait_for("the held email to be let go", || email.status().held == 0).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(email.status().sent, 0);
+    assert!(seen.lock().unwrap().messages.is_empty());
 }
