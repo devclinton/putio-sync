@@ -2,7 +2,7 @@
 // storage budget and the forecast. Plain functions with no DOM, so
 // tests/ui/download_limits.test.mjs can run them under `node --test`.
 
-import { bytes } from "./format.js";
+import { bytes, isoDay } from "./format.js";
 
 /** A `download.windows` entry as an editor row, and back (trimmed, as typed otherwise) */
 export const windowRow = (entry) => ({ days: entry.days, start: entry.start, end: entry.end });
@@ -34,7 +34,7 @@ export function budgetPreviewLines(plan, percent) {
 /** Who started a storage run, from its recorded `trigger` */
 export const runBy = (trigger) => (trigger === "schedule" ? "automatic" : trigger === "budget" ? "storage budget" : "manual");
 
-const day = (iso) => new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+const day = (iso) => isoDay(new Date(iso)) || new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 
 /**
  * One disk of GET /stats/forecast as `{ use, text, tone }`: how full it is (null before

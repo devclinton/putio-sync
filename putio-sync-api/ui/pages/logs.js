@@ -6,7 +6,7 @@
 
 import { del, get, getToken, put } from "../api.js";
 import { docs, fill, h, toast, toastError } from "../app.js";
-import { dateTime } from "../format.js";
+import { dateTime, hourCycle } from "../format.js";
 
 const KEYS = ["level", "target", "q"];
 const LEVELS = ["error", "warn", "info", "debug", "trace"];
@@ -265,7 +265,7 @@ function row(l) {
   return h(
     "li",
     { class: "log-line" },
-    h("time", { datetime: l.time, title: dateTime(l.time), text: Number.isNaN(t.getTime()) ? l.time : t.toLocaleTimeString(undefined, { hour12: false }) }),
+    h("time", { datetime: l.time, title: dateTime(l.time), text: Number.isNaN(t.getTime()) ? l.time : t.toLocaleTimeString(undefined, hourCycle({ hour12: false })) }),
     h("span", { class: `badge ${BADGE[l.level] || ""}`, text: l.level }),
     h("span", { class: "muted", text: l.target }),
     h("span", { class: "log-msg" }, l.message, l.truncated ? " …" : null, l.fields.map(([k, v]) => [" ", h("span", { class: "muted", text: `${k}=` }), value(k, v)])),

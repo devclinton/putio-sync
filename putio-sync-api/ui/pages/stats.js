@@ -6,7 +6,7 @@
 import { downloadReports, get, releaseStats } from "../api.js";
 import { empty as emptyState, h, toastError } from "../app.js";
 import { forecastLine } from "../download_limits.js";
-import { bytes, duration, speed } from "../format.js";
+import { bytes, duration, hourCycle, isoDay, speed } from "../format.js";
 
 const RANGES = { "24h": "Last 24 hours", "7d": "Last 7 days", "30d": "Last 30 days", "90d": "Last 90 days", "1y": "Last year", all: "All time" };
 const DEFAULT_RANGE = "7d";
@@ -204,8 +204,8 @@ function svg(tag, attrs = {}) {
 }
 
 const dayFmt = (d) => d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
-const timeFmt = (d) => d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-const dateFmt = (d) => d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+const timeFmt = (d) => d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", ...hourCycle() });
+const dateFmt = (d) => isoDay(d) || d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
 /** "Tue 21 Oct, 18:00–00:00", "Tue 21 Oct" or "20 Oct 2026 – 26 Oct 2026" */
 function bucketLabel(start, secs) {
