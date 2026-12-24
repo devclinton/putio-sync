@@ -21,6 +21,16 @@ short of the browser's zoom, which also scales the layout.
   dependency. A higher-contrast choice from the same list item is a separate change: it
   needs its own palettes.
 
+## Review
+
+Nothing blocking. Fixed: the sidebar width and the phone tab bar's height were fixed in px
+and would have clipped larger labels, so they now grow with the text (and are unchanged at
+the default size); Reduced now also stops the colour fade of a mode or accent change.
+Confirmed by the reviewer: nothing else sets the root size, no font size is in px, no
+animation is load-bearing and no script waits for one to end. Left: the 600 px and 900 px
+layout breakpoints do not move with the text size; the chart's axis labels keep a 16 px
+line.
+
 ## Files touched
 
 - `putio-sync-api/ui/theme.js`, `ui/app.css`, `ui/settings/general.js`, `ui/i18n/en.json`
@@ -40,5 +50,5 @@ six fail before the change. The look is checked in a browser.
 - [x] The whole UI node suite passes
 - [ ] `ui_assets`, `ui_i18n` and `ui_js` tests pass
 - [ ] Checked in a browser
-- [ ] Independent review, findings handled
+- [x] Independent review, findings handled
 - [ ] PR CI green

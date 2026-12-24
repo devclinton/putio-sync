@@ -36,8 +36,9 @@
   --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px;
   --gap: 20px;
   --r-sm: 8px; --r-md: 12px; --r-lg: 20px; --r-pill: 999px;
-  --side: 224px;
-  --tabbar: 60px;
+  /* px at the default text size; they grow with a larger one (Settings, Appearance) */
+  --side: max(224px, 14rem);
+  --tabbar: max(60px, 3.75rem);
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
@@ -72,10 +73,11 @@
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--bg); }
 /* Text size and motion (Settings, Appearance; theme.js puts them on <html>). Every font
    size is in rem, so the root size scales all text. Reduced stops the entrance animations
-   and transitions even where the system setting does not ask for it. */
+   and transitions even where the system setting does not ask for it; `html` puts it above
+   the colour fade of a mode or accent change (.theming). */
 [data-text="large"] { font-size: 112.5%; }
 [data-text="larger"] { font-size: 125%; }
-[data-motion="reduced"] *, [data-motion="reduced"] *::before, [data-motion="reduced"] *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+html[data-motion="reduced"] *, html[data-motion="reduced"] *::before, html[data-motion="reduced"] *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 
 body {
   margin: 0;
@@ -827,7 +829,7 @@ button.brow:hover { background: var(--surface-2); }
 /* Narrow desktop */
 
 @media (max-width: 900px) and (min-width: 601px) {
-  :root { --side: 196px; }
+  :root { --side: max(196px, 12.25rem); }
   main { padding: 32px 24px 64px; }
 }
 

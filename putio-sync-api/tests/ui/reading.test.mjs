@@ -79,5 +79,8 @@ test("the new choices keep the others, and the other way round", () => {
 test("the stylesheet scales text from the root and stops motion", () => {
   assert.match(CSS, /^\[data-text="large"\] \{ font-size: 112\.5%; \}$/m);
   assert.match(CSS, /^\[data-text="larger"\] \{ font-size: 125%; \}$/m);
-  assert.match(CSS, /^\[data-motion="reduced"\] \*, \[data-motion="reduced"\] \*::before, \[data-motion="reduced"\] \*::after \{ animation: none !important; transition: none !important; scroll-behavior: auto !important; \}$/m);
+  assert.match(CSS, /^html\[data-motion="reduced"\] \*, html\[data-motion="reduced"\] \*::before, html\[data-motion="reduced"\] \*::after \{ animation: none !important; transition: none !important; scroll-behavior: auto !important; \}$/m);
+  // the bars that hold text grow with it, and are the same as before at the default size
+  assert.match(CSS, /--side: max\(224px, 14rem\);/);
+  assert.match(CSS, /--tabbar: max\(60px, 3\.75rem\);/);
 });
