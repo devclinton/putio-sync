@@ -21,6 +21,7 @@
  ", then restarts putio-sync": ", then restarts putio-sync",
  ", waiting for callback": ", waiting for callback",
  ", {0} failed": ", {0} failed",
+ ", {0} held for the quiet hours": ", {0} held for the quiet hours",
  "1 to 600; a webhook is tried up to 3 times": "1 to 600; a webhook is tried up to 3 times",
  "100 to 50,000": "100 to 50,000",
  "1000 (1.5 kB)": "1000 (1.5 kB)",
