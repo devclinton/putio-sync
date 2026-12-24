@@ -71,6 +71,13 @@ test("changing the density keeps the mode and accent, and the other way round", 
   assert.equal(appearance.get().density, "compact");
 });
 
-test("the stylesheet tightens table rows for compact", () => {
-  assert.match(CSS, /\[data-density="compact"\] \.table (th|td)/);
+test("the stylesheet tightens list tables for compact, but not on phones or in form tables", () => {
+  const block = /@media \(min-width: 601px\) \{\n((?:  .*\n)+)\}/g;
+  const compact = [...CSS.matchAll(block)].map((m) => m[1]).filter((body) => body.includes('[data-density="compact"]'));
+  assert.equal(compact.length, 1, "one block, for screens wider than a phone");
+  assert.match(compact[0], /\[data-density="compact"\] \.table:not\(\.override-table\) td \{ padding: \d+px \d+px; \}/);
+  // nothing outside that block, and nothing that reaches the form tables
+  const outside = CSS.replace(compact[0], "");
+  assert.equal(outside.includes('[data-density="compact"]'), false);
+  for (const line of compact[0].split("\n").filter((l) => /\b(th|td)\b/.test(l))) assert.match(line, /:not\(\.override-table\)/);
 });

@@ -20,6 +20,17 @@ few rows on a desktop screen. There was no way to tighten it.
   the config. No new dependency.
 - The column chooser from the same list item is a separate change.
 
+## Review
+
+Nothing blocking. Fixed: the compact rule also reached the small form tables in Settings
+(`.override-table`), shifting their first column; it now leaves them out, and the test
+checks that and that the rule is inside the wider-than-a-phone block. Checked by the
+reviewer: the select column keeps its padding, buttons in compact rows are 28 px high and
+icon buttons 36 px, the theme-contrast test does not read the new rule. Left: lists that are
+not tables keep their spacing (the Stats breakdown rows, folder-rule lists, the folder
+picker; the log lines are already tight); the tour's sentence about the Appearance card
+does not mention density.
+
 ## Files touched
 
 - `putio-sync-api/ui/theme.js`, `ui/app.css`, `ui/settings/general.js`, `ui/i18n/en.json`
@@ -39,5 +50,5 @@ compact table rule. All six fail before the change. The look is checked in a bro
 - [x] The whole UI node suite passes
 - [ ] `ui_assets`, `ui_i18n` and `ui_js` tests pass
 - [ ] Checked in a browser
-- [ ] Independent review, findings handled
+- [x] Independent review, findings handled
 - [ ] PR CI green
