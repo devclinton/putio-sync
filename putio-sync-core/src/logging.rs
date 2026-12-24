@@ -27,6 +27,25 @@ pub type LoggingResult<T> = Result<T, CoreError>;
 // file path) need a restart. The capture layer for the Logs page comes right after the
 // filter, so it keeps only the lines the level in effect lets through.
 
+/// Whether console log lines go to stderr instead of stdout
+static CONSOLE_TO_STDERR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Send console log lines to stderr (`true`) or stdout (`false`, the default). A command
+/// whose stdout is its result (a table, JSON, CSV) logs to stderr, so the result can be
+/// piped; a long-running daemon keeps its log on stdout. Call before [`init_logging`].
+pub fn console_to_stderr(stderr: bool) {
+    CONSOLE_TO_STDERR.store(stderr, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Where a console log line is written
+fn console() -> Box<dyn std::io::Write> {
+    if CONSOLE_TO_STDERR.load(std::sync::atomic::Ordering::Relaxed) {
+        Box::new(std::io::stderr())
+    } else {
+        Box::new(std::io::stdout())
+    }
+}
+
 /// Handle to the live level filter, set by `init_logging`
 static FILTER_HANDLE: OnceLock<reload::Handle<EnvFilter, Registry>> = OnceLock::new();
 
@@ -203,7 +222,7 @@ pub fn init_logging(config: &LoggingConfig) -> LoggingResult<()> {
                 .with(filter)
                 .with(crate::log_capture::CaptureLayer::new())
                 .with(file_layer)
-                .with(fmt::layer().compact())
+                .with(fmt::layer().compact().with_writer(console))
                 .try_init()
                 .map_err(|e| {
                     CoreError::ConfigError(format!("Failed to initialize logging: {}", e))
@@ -215,7 +234,7 @@ pub fn init_logging(config: &LoggingConfig) -> LoggingResult<()> {
                 .with(filter)
                 .with(crate::log_capture::CaptureLayer::new())
                 .with(file_layer)
-                .with(fmt::layer().pretty())
+                .with(fmt::layer().pretty().with_writer(console))
                 .try_init()
                 .map_err(|e| {
                     CoreError::ConfigError(format!("Failed to initialize logging: {}", e))
@@ -227,7 +246,7 @@ pub fn init_logging(config: &LoggingConfig) -> LoggingResult<()> {
                 .with(filter)
                 .with(crate::log_capture::CaptureLayer::new())
                 .with(file_layer)
-                .with(fmt::layer().json())
+                .with(fmt::layer().json().with_writer(console))
                 .try_init()
                 .map_err(|e| {
                     CoreError::ConfigError(format!("Failed to initialize logging: {}", e))
@@ -238,7 +257,7 @@ pub fn init_logging(config: &LoggingConfig) -> LoggingResult<()> {
             tracing_subscriber::registry()
                 .with(filter)
                 .with(crate::log_capture::CaptureLayer::new())
-                .with(fmt::layer().compact())
+                .with(fmt::layer().compact().with_writer(console))
                 .try_init()
                 .map_err(|e| {
                     CoreError::ConfigError(format!("Failed to initialize logging: {}", e))
@@ -248,7 +267,7 @@ pub fn init_logging(config: &LoggingConfig) -> LoggingResult<()> {
             tracing_subscriber::registry()
                 .with(filter)
                 .with(crate::log_capture::CaptureLayer::new())
-                .with(fmt::layer().pretty())
+                .with(fmt::layer().pretty().with_writer(console))
                 .try_init()
                 .map_err(|e| {
                     CoreError::ConfigError(format!("Failed to initialize logging: {}", e))
@@ -258,7 +277,7 @@ pub fn init_logging(config: &LoggingConfig) -> LoggingResult<()> {
             tracing_subscriber::registry()
                 .with(filter)
                 .with(crate::log_capture::CaptureLayer::new())
-                .with(fmt::layer().json())
+                .with(fmt::layer().json().with_writer(console))
                 .try_init()
                 .map_err(|e| {
                     CoreError::ConfigError(format!("Failed to initialize logging: {}", e))
@@ -281,7 +300,7 @@ pub fn init_logging(config: &LoggingConfig) -> LoggingResult<()> {
             tracing_subscriber::registry()
                 .with(filter)
                 .with(crate::log_capture::CaptureLayer::new())
-                .with(fmt::layer().compact())
+                .with(fmt::layer().compact().with_writer(console))
                 .try_init()
                 .map_err(|e| {
                     CoreError::ConfigError(format!("Failed to initialize logging: {}", e))

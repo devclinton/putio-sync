@@ -192,6 +192,17 @@ async fn run() {
         args.command,
         Commands::Doctor { .. } | Commands::Search { .. }
     );
+    // Only the long-running commands log to stdout, where a container's log collector
+    // reads it. Every other command's stdout is its result, so its log goes to stderr
+    // and `-o json` output can be piped without `--quiet`.
+    #[cfg(feature = "server")]
+    let long_running = matches!(
+        args.command,
+        Commands::Daemon { .. } | Commands::Server { .. }
+    );
+    #[cfg(not(feature = "server"))]
+    let long_running = false;
+    putio_sync_core::logging::console_to_stderr(!long_running);
     if report_on_stdout {
         logging::init_stderr(&config.logging.level);
     } else if let Err(e) = putio_sync_core::logging::init_logging(&config.logging) {
