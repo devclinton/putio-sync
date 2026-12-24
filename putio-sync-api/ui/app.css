@@ -543,6 +543,7 @@ form > .error-text { margin: 12px 0 0; }
 @media (min-width: 601px) {
   [data-density="compact"] .table:not(.override-table) th, [data-density="compact"] .table:not(.override-table) td { padding: 5px 10px; }
   [data-density="compact"] .table:not(.override-table) th { padding-top: 2px; }
+  [data-density="compact"] .table:not(.override-table) th.select-cell, [data-density="compact"] .table:not(.override-table) td.select-cell { padding-right: 0; }
   [data-density="compact"] .table .btn-small { min-height: 28px; padding: 0 9px; }
   [data-density="compact"] .table .bar { margin-top: 3px; }
 }
