@@ -73,6 +73,7 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
         JS,
         include_bytes!("../ui/download_limits.js"),
     ),
+    ("layout.js", JS, include_bytes!("../ui/layout.js")),
     ("network.js", JS, include_bytes!("../ui/network.js")),
     ("provider.js", JS, include_bytes!("../ui/provider.js")),
     ("search.js", JS, include_bytes!("../ui/search.js")),

@@ -14,6 +14,10 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Added
 
+- Settings, Downloads has a Tidy folders card for `[download.layout]`, with an example of
+  where an episode and a film would land. `GET` and `PUT /settings/download` carry the
+  same values as a `layout` object; a `PUT` without it leaves the layout as it is.
+
 - `[download.layout]`: downloads can land in tidy folders, `TV Shows/Show/Season 01/Show -
   S01E02.mkv` and `Movies/Movie (Year)/Movie (Year).mkv`, inside the download folder, with
   the naming Organise uses on Put.io. Off by default. Radarr's and Sonarr's files keep
