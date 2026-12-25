@@ -56,7 +56,7 @@ but only moves files that stay on put.io in stream mode.
 - [x] `cargo build --workspace`, `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, `cargo fmt --check` pass
 - [x] Config reference regenerated; `config.example.toml` and the docs describe the setting
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
 
 ## Review
 
