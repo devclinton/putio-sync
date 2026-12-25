@@ -14,6 +14,10 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Added
 
+- `[logging] color = "auto" | "always" | "never"` and a `--color` flag for one run choose
+  when console log lines are colored. The default, `auto`, colors them on a terminal only,
+  so a log in a file, a pipe or `docker logs` no longer carries escape codes;
+  `color = "always"` brings them back.
 - Settings, General, Appearance has a Contrast choice. More uses a higher-contrast palette
   in light and dark, for every accent: text, accent and status colours that are 7:1 on
   every surface, and borders that are 3:1. System (the default) follows the system's increase-contrast setting;

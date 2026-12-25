@@ -234,6 +234,7 @@ Logging configuration
 | `max_backups` | whole number | `5` |  | live | Number of daily log files to keep; older ones are deleted when a new day's file is opened (0 keeps all) |
 | `console_enabled` | true or false | `true` |  | restart | Enable console logging |
 | `console_format` | one of `"compact"`, `"pretty"`, `"json"` | `"compact"` | `PUTIO_SYNC_LOG_FORMAT` | restart | Console output format |
+| `color` | one of `"auto"`, `"always"`, `"never"` | `"auto"` |  | restart | When console log lines are colored: `auto` (on a terminal), `always` or `never` |
 | `module_filters` | list of strings | `[]` |  | live | Module-specific log filters (e.g., "putio_sync_download=trace") |
 | `buffer_lines` | whole number | `2000` |  | live | Recent lines kept for the Logs page (feature 047), `BUFFER_LINES_RANGE` |
 

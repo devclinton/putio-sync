@@ -22,6 +22,7 @@ pub const RESTART_ONLY: &[(&str, &[&str])] = &[
             "file_path",
             "console_enabled",
             "console_format",
+            "color",
         ],
     ),
     // The watch folders' release check, given to the daemon at startup

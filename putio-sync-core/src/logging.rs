@@ -38,7 +38,7 @@ pub fn console_to_stderr(stderr: bool) {
 }
 
 /// Where a console log line is written
-fn console() -> Box<dyn std::io::Write> {
+pub fn console() -> Box<dyn std::io::Write> {
     if CONSOLE_TO_STDERR.load(std::sync::atomic::Ordering::Relaxed) {
         Box::new(std::io::stderr())
     } else {
@@ -94,6 +94,89 @@ impl ConsoleFormat {
     }
 }
 
+/// When console log lines are colored
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ColorChoice {
+    /// On a terminal that did not decline it (`NO_COLOR`, `TERM=dumb`); never in a file, a
+    /// pipe or a container's log
+    #[default]
+    Auto,
+    /// Always, also in a file or a pipe
+    Always,
+    /// Never
+    Never,
+}
+
+impl ColorChoice {
+    /// The config value
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ColorChoice::Auto => "auto",
+            ColorChoice::Always => "always",
+            ColorChoice::Never => "never",
+        }
+    }
+
+    /// Whether to color lines written to a stream that is a `terminal` or not, with these
+    /// values of `NO_COLOR` and `TERM`
+    pub fn applies(self, terminal: bool, no_color: Option<&str>, term: Option<&str>) -> bool {
+        match self {
+            ColorChoice::Always => true,
+            ColorChoice::Never => false,
+            ColorChoice::Auto => {
+                terminal && no_color.is_none_or(str::is_empty) && term != Some("dumb")
+            }
+        }
+    }
+}
+
+impl std::str::FromStr for ColorChoice {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "auto" => Ok(ColorChoice::Auto),
+            "always" => Ok(ColorChoice::Always),
+            "never" => Ok(ColorChoice::Never),
+            other => Err(format!(
+                "invalid color '{other}': expected one of auto, always, never"
+            )),
+        }
+    }
+}
+
+/// The color choice given for this run (`--color`), which wins over `logging.color`
+static COLOR_FOR_RUN: Mutex<Option<ColorChoice>> = Mutex::new(None);
+
+/// Set the color choice for this run; `None` leaves it to the config. Call before
+/// [`init_logging`].
+pub fn color_for_run(choice: Option<ColorChoice>) {
+    *COLOR_FOR_RUN.lock().unwrap_or_else(|e| e.into_inner()) = choice;
+}
+
+/// The choice in effect: the one for this run, else the config's
+pub fn color_choice(config: &LoggingConfig, run: Option<ColorChoice>) -> ColorChoice {
+    run.unwrap_or(config.color)
+}
+
+/// Whether console log lines are colored, for the stream they go to
+/// (see [`console_to_stderr`])
+pub fn console_color(config: &LoggingConfig) -> bool {
+    use std::io::IsTerminal;
+    let run = *COLOR_FOR_RUN.lock().unwrap_or_else(|e| e.into_inner());
+    let terminal = if CONSOLE_TO_STDERR.load(std::sync::atomic::Ordering::Relaxed) {
+        std::io::stderr().is_terminal()
+    } else {
+        std::io::stdout().is_terminal()
+    };
+    color_choice(config, run).applies(
+        terminal,
+        std::env::var("NO_COLOR").ok().as_deref(),
+        std::env::var("TERM").ok().as_deref(),
+    )
+}
+
 /// Logging configuration
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct LoggingConfig {
@@ -126,6 +209,10 @@ pub struct LoggingConfig {
     #[serde(default)]
     pub console_format: ConsoleFormat,
 
+    /// When console log lines are colored: `auto` (on a terminal), `always` or `never`
+    #[serde(default)]
+    pub color: ColorChoice,
+
     /// Module-specific log filters (e.g., "putio_sync_download=trace")
     #[serde(default)]
     pub module_filters: Vec<String>,
@@ -148,6 +235,7 @@ impl Default for LoggingConfig {
             max_backups: default_max_backups(),
             console_enabled: default_true(),
             console_format: ConsoleFormat::default(),
+            color: ColorChoice::default(),
             module_filters: Vec::new(),
             buffer_lines: default_buffer_lines(),
         }
@@ -210,6 +298,7 @@ pub fn init_logging(config: &LoggingConfig) -> LoggingResult<()> {
     // Build the filter
     let (filter, source, directive) = build_filter(config)?;
     let (format, format_source) = resolve_format(config)?;
+    let ansi = console_color(config);
     let (filter, handle) = reload::Layer::new(filter);
     crate::log_capture::set_capacity(config.buffer_lines);
 
@@ -222,7 +311,7 @@ pub fn init_logging(config: &LoggingConfig) -> LoggingResult<()> {
                 .with(filter)
                 .with(crate::log_capture::CaptureLayer::new())
                 .with(file_layer)
-                .with(fmt::layer().compact().with_writer(console))
+                .with(fmt::layer().compact().with_writer(console).with_ansi(ansi))
                 .try_init()
                 .map_err(|e| {
                     CoreError::ConfigError(format!("Failed to initialize logging: {}", e))
@@ -234,7 +323,7 @@ pub fn init_logging(config: &LoggingConfig) -> LoggingResult<()> {
                 .with(filter)
                 .with(crate::log_capture::CaptureLayer::new())
                 .with(file_layer)
-                .with(fmt::layer().pretty().with_writer(console))
+                .with(fmt::layer().pretty().with_writer(console).with_ansi(ansi))
                 .try_init()
                 .map_err(|e| {
                     CoreError::ConfigError(format!("Failed to initialize logging: {}", e))
@@ -246,7 +335,7 @@ pub fn init_logging(config: &LoggingConfig) -> LoggingResult<()> {
                 .with(filter)
                 .with(crate::log_capture::CaptureLayer::new())
                 .with(file_layer)
-                .with(fmt::layer().json().with_writer(console))
+                .with(fmt::layer().json().with_writer(console).with_ansi(ansi))
                 .try_init()
                 .map_err(|e| {
                     CoreError::ConfigError(format!("Failed to initialize logging: {}", e))
@@ -257,7 +346,7 @@ pub fn init_logging(config: &LoggingConfig) -> LoggingResult<()> {
             tracing_subscriber::registry()
                 .with(filter)
                 .with(crate::log_capture::CaptureLayer::new())
-                .with(fmt::layer().compact().with_writer(console))
+                .with(fmt::layer().compact().with_writer(console).with_ansi(ansi))
                 .try_init()
                 .map_err(|e| {
                     CoreError::ConfigError(format!("Failed to initialize logging: {}", e))
@@ -267,7 +356,7 @@ pub fn init_logging(config: &LoggingConfig) -> LoggingResult<()> {
             tracing_subscriber::registry()
                 .with(filter)
                 .with(crate::log_capture::CaptureLayer::new())
-                .with(fmt::layer().pretty().with_writer(console))
+                .with(fmt::layer().pretty().with_writer(console).with_ansi(ansi))
                 .try_init()
                 .map_err(|e| {
                     CoreError::ConfigError(format!("Failed to initialize logging: {}", e))
@@ -277,7 +366,7 @@ pub fn init_logging(config: &LoggingConfig) -> LoggingResult<()> {
             tracing_subscriber::registry()
                 .with(filter)
                 .with(crate::log_capture::CaptureLayer::new())
-                .with(fmt::layer().json().with_writer(console))
+                .with(fmt::layer().json().with_writer(console).with_ansi(ansi))
                 .try_init()
                 .map_err(|e| {
                     CoreError::ConfigError(format!("Failed to initialize logging: {}", e))
@@ -300,7 +389,7 @@ pub fn init_logging(config: &LoggingConfig) -> LoggingResult<()> {
             tracing_subscriber::registry()
                 .with(filter)
                 .with(crate::log_capture::CaptureLayer::new())
-                .with(fmt::layer().compact().with_writer(console))
+                .with(fmt::layer().compact().with_writer(console).with_ansi(ansi))
                 .try_init()
                 .map_err(|e| {
                     CoreError::ConfigError(format!("Failed to initialize logging: {}", e))
@@ -891,6 +980,55 @@ pub fn init_from_env() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn color_is_automatic_by_default_and_old_configs_load() {
+        assert_eq!(LoggingConfig::default().color, ColorChoice::Auto);
+        let old: LoggingConfig = toml::from_str("level = \"debug\"").unwrap();
+        assert_eq!(old.color, ColorChoice::Auto);
+        let set: LoggingConfig = toml::from_str("color = \"never\"").unwrap();
+        assert_eq!(set.color, ColorChoice::Never);
+        assert!(toml::to_string(&set).unwrap().contains("color = \"never\""));
+        assert!(toml::from_str::<LoggingConfig>("color = \"sometimes\"").is_err());
+    }
+
+    #[test]
+    fn automatic_color_is_for_a_terminal_that_did_not_decline_it() {
+        let auto = |terminal, no_color: Option<&str>, term: Option<&str>| {
+            ColorChoice::Auto.applies(terminal, no_color, term)
+        };
+        assert!(auto(true, None, Some("xterm-256color")));
+        assert!(auto(true, None, None));
+        // a file, a pipe, `docker logs`
+        assert!(!auto(false, None, Some("xterm-256color")));
+        // https://no-color.org: set and not empty
+        assert!(!auto(true, Some("1"), Some("xterm")));
+        assert!(auto(true, Some(""), Some("xterm")));
+        assert!(!auto(true, None, Some("dumb")));
+    }
+
+    #[test]
+    fn always_and_never_do_not_look_at_the_terminal() {
+        for terminal in [true, false] {
+            for no_color in [None, Some("1")] {
+                assert!(ColorChoice::Always.applies(terminal, no_color, Some("dumb")));
+                assert!(!ColorChoice::Never.applies(terminal, no_color, Some("xterm")));
+            }
+        }
+    }
+
+    #[test]
+    fn a_choice_for_this_run_wins_over_the_config() {
+        let config = LoggingConfig {
+            color: ColorChoice::Always,
+            ..Default::default()
+        };
+        assert_eq!(color_choice(&config, None), ColorChoice::Always);
+        assert_eq!(
+            color_choice(&config, Some(ColorChoice::Never)),
+            ColorChoice::Never
+        );
+    }
 
     #[test]
     fn daily_appender_keeps_only_max_backups_files() {

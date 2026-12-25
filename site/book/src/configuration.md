@@ -26,6 +26,14 @@ word. The translations are machine-made; a string with no translation shows in E
 The catalogs are `putio-sync-cli/i18n/<code>.json`, and a correction is an edit to one
 line. A build without the `i18n` feature has English only.
 
+## Color
+
+Console log lines are colored on a terminal and plain everywhere else: in a file, a pipe
+or a container's log. `color` under `[logging]` changes that to `"always"` or `"never"`,
+and `--color auto|always|never`, anywhere on the command line, decides for one run:
+`putio-sync --color never status`. `auto` also leaves color out when `NO_COLOR` is set or
+`TERM` is `dumb`. The log file is never colored.
+
 ## Configuration
 
 Configuration is stored at `~/.putiosync/config.toml`. See `config.example.toml` for a complete example with all options documented.
