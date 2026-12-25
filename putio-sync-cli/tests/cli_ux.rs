@@ -104,6 +104,60 @@ fn json_output_is_only_json_and_logs_go_to_stderr() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("INFO"));
 }
 
+/// Log lines that go to a file or a pipe are plain text unless color is asked for, by
+/// `[logging] color` or by `--color`, which wins
+#[test]
+fn log_lines_in_a_pipe_are_colored_only_when_asked() {
+    let dir = assert_fs::TempDir::new().unwrap();
+    let run = |config_text: &str, args: &[&str]| -> String {
+        let config = dir.child("config.toml");
+        config.write_str(config_text).unwrap();
+        let output = cli()
+            .env_remove("NO_COLOR")
+            .arg("--config")
+            .arg(config.path())
+            .args(args)
+            .args(["queue", "list", "-o", "json"])
+            .assert()
+            .success()
+            .get_output()
+            .clone();
+        assert!(
+            !output.stdout.contains(&0x1b),
+            "the result is never colored"
+        );
+        let log = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(log.contains("INFO"), "{log}");
+        log
+    };
+    const ESC: char = '\u{1b}';
+    let plain = "[download]\nworkers = 2\n";
+    let always = "[download]\nworkers = 2\n[logging]\ncolor = \"always\"\n";
+    assert!(!run(plain, &[]).contains(ESC), "auto, in a pipe");
+    assert!(run(always, &[]).contains(ESC), "the config asks for it");
+    assert!(
+        run(plain, &["--color", "always"]).contains(ESC),
+        "the flag asks for it"
+    );
+    assert!(
+        !run(always, &["--color", "never"]).contains(ESC),
+        "the flag wins"
+    );
+    assert!(
+        !run(always, &["--color=auto"]).contains(ESC),
+        "the flag wins"
+    );
+}
+
+#[test]
+fn an_unknown_color_choice_is_refused_with_the_choices() {
+    cli()
+        .args(["--color", "sometimes", "queue", "list"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("auto, always, never"));
+}
+
 /// A config file that does not parse still says so
 #[test]
 fn a_config_file_that_does_not_parse_is_still_reported() {

@@ -72,6 +72,15 @@ pub struct Cli {
     )]
     pub quiet: bool,
 
+    /// Color in log lines for this run; without it `[logging] color` decides
+    #[arg(
+        long = "color",
+        value_name = "WHEN",
+        global = true,
+        help = "Color in log lines: auto (on a terminal), always or never"
+    )]
+    pub color: Option<putio_sync_core::logging::ColorChoice>,
+
     /// Language for this run (feature 060)
     #[arg(
         long = "lang",

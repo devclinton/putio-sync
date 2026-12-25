@@ -73,7 +73,7 @@ and the Settings page shows it until the file is fixed.
 
 A few settings are read only at startup: `[database]`, `[precheck]`,
 `api.enabled`, `api.url`, `api.listen` and the logging outputs (`file_enabled`,
-`file_path`, `console_enabled`, `console_format`). Under `daemon` the listeners follow the
+`file_path`, `console_enabled`, `console_format`, `color`). Under `daemon` the listeners follow the
 file: `api.bind`, `tailscale.tailnet_only` and all of `[metrics]` apply live (see
 [Listen addresses](web-ui.md#listen-addresses)). A new `[auth] token`, for example from
 `putio-sync login`, is used from the next Put.io request; a config without a token keeps

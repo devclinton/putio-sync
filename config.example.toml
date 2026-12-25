@@ -835,6 +835,17 @@ console_enabled = true
 # Default: "compact"
 console_format = "compact"
 
+# Color in console log lines
+# Options: "auto", "always", "never"
+# - auto: on a terminal, unless NO_COLOR is set or TERM is "dumb"; never in a file, a pipe
+#   or a container's log (default)
+# - always: also in a file, a pipe or `docker logs`, and when NO_COLOR is set
+# - never: plain text everywhere
+# `--color auto|always|never` on the command line wins for that run. The log file is
+# never colored. Restart to change.
+# Default: "auto"
+color = "auto"
+
 # Module-specific log filters
 # Allows fine-grained control over logging per module
 # Examples:

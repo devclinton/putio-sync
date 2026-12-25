@@ -61,6 +61,7 @@
  "Clear completed items from queue": "Clear completed items from queue",
  "Cleared {0} completed item(s) from queue": "Cleared {0} completed item(s) from queue",
  "Clock": "Clock",
+ "Color in log lines: auto (on a terminal), always or never": "Color in log lines: auto (on a terminal), always or never",
  "Commands:": "Commands:",
  "Completed:            {0}": "Completed:            {0}",
  "Config file": "Config file",

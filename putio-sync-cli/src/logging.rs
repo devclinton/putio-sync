@@ -2,7 +2,6 @@
 //!
 //! Maps CLI verbosity flags to tracing log levels with colored output support.
 
-use std::io::IsTerminal;
 use tracing::Level;
 use tracing_subscriber::{fmt, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
@@ -25,17 +24,18 @@ use tracing_subscriber::{fmt, layer::SubscriberExt, util::SubscriberInitExt, Env
 ///
 /// ```no_run
 /// use putio_sync_cli::logging;
+/// let config = putio_sync_core::logging::LoggingConfig::default();
 ///
 /// // Default level (WARN)
-/// logging::init(0, false);
+/// logging::init(0, false, &config);
 ///
 /// // Info level
-/// logging::init(1, false);
+/// logging::init(1, false, &config);
 ///
 /// // Quiet mode (ERROR only)
-/// logging::init(0, true);
+/// logging::init(0, true, &config);
 /// ```
-pub fn init(verbosity: u8, quiet: bool) {
+pub fn init(verbosity: u8, quiet: bool, config: &putio_sync_core::logging::LoggingConfig) {
     let level = if quiet {
         Level::ERROR
     } else {
@@ -56,32 +56,26 @@ pub fn init(verbosity: u8, quiet: bool) {
             fmt::layer()
                 .with_target(false) // Don't show target module
                 .with_thread_ids(false)
-                .with_ansi(supports_color()) // Colored output if supported
+                .with_writer(putio_sync_core::logging::console)
+                .with_ansi(putio_sync_core::logging::console_color(config))
                 .with_level(true),
         )
         .init();
 }
 
 /// Log to stderr only, so a command's stdout stays machine-readable (`doctor`)
-pub fn init_stderr(level: &str) {
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(level));
+pub fn init_stderr(config: &putio_sync_core::logging::LoggingConfig) {
+    let filter =
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(&config.level));
     tracing_subscriber::registry()
         .with(filter)
         .with(
             fmt::layer()
                 .with_writer(std::io::stderr)
                 .with_target(false)
-                .with_ansi(std::io::stderr().is_terminal() && std::env::var("NO_COLOR").is_err()),
+                .with_ansi(putio_sync_core::logging::console_color(config)),
         )
         .init();
-}
-
-/// Check if the terminal supports colored output
-fn supports_color() -> bool {
-    // Check if we're in a TTY and not in certain CI environments
-    std::io::stdout().is_terminal()
-        && std::env::var("NO_COLOR").is_err()
-        && std::env::var("TERM").as_deref() != Ok("dumb")
 }
 
 /// Map verbosity level to tracing Level
@@ -126,12 +120,5 @@ mod tests {
         assert_eq!(verbosity_to_level(0, true), Level::ERROR);
         assert_eq!(verbosity_to_level(1, true), Level::ERROR);
         assert_eq!(verbosity_to_level(2, true), Level::ERROR);
-    }
-
-    #[test]
-    fn test_supports_color() {
-        // This test just ensures the function doesn't panic
-        // Actual result depends on environment
-        let _ = supports_color();
     }
 }

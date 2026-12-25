@@ -203,12 +203,13 @@ async fn run() {
     #[cfg(not(feature = "server"))]
     let long_running = false;
     putio_sync_core::logging::console_to_stderr(!long_running);
+    putio_sync_core::logging::color_for_run(args.color);
     if report_on_stdout {
-        logging::init_stderr(&config.logging.level);
+        logging::init_stderr(&config.logging);
     } else if let Err(e) = putio_sync_core::logging::init_logging(&config.logging) {
         eprintln!("Warning: failed to initialize logging: {}", e);
         eprintln!("Warning: falling back to basic logging");
-        logging::init(args.verbose, args.quiet);
+        logging::init(args.verbose, args.quiet, &config.logging);
     }
 
     // Log startup information
