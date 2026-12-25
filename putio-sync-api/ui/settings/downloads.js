@@ -6,8 +6,9 @@
 import { confirmDownloadFolder, get, put } from "../api.js";
 import { entryFromRow, move, rowFromEntry } from "../bandwidth.js";
 import { windowEntry, windowRow } from "../download_limits.js";
-import { confirm, h, toast } from "../app.js";
+import { confirm, docs, h, toast } from "../app.js";
 import { confirmError, needsFolderConfirm } from "../download_folder.js";
+import { layoutBody, layoutExamples, layoutOf } from "../layout.js";
 import { fixMediaServer, gapText, mediaServerGap, streamUsed } from "../stream_mode.js";
 import { groupCard } from "./form.js";
 import { cards as subtitleCards } from "./subtitles.js";
@@ -62,6 +63,63 @@ async function folderBeforeSave(body, data) {
     return false;
   }
   return true;
+}
+
+// Plan 60: `[download.layout]`. The four values are one `layout` object in the group's
+// body, so the card draws them itself; the catalog lists them under these names, which
+// are also the inputs' ids (set-download-layout-tv, …).
+const LAYOUT_FIELDS = [
+  ["layout-tv", "Tidy folders for TV episodes", "Save each episode as Show/Season 01/Show - S01E02 in the TV folder", "b"],
+  ["layout-tv_folder", "TV folder", "Inside the download folder; empty is the download folder itself", "s?"],
+  ["layout-movies", "Tidy folders for movies", "Save each movie as Movie (Year)/Movie (Year) in the movies folder", "b"],
+  ["layout-movies_folder", "Movies folder", "Inside the download folder; empty is the download folder itself", "s?"],
+];
+const LAYOUT = {
+  id: "layout",
+  key: "download",
+  part: true,
+  title: "Tidy folders",
+  fields: [],
+  owns: ["layout"],
+  extra: (data) => {
+    const editor = layoutEditor(layoutOf(data));
+    return { nodes: editor.node, read: () => ({ layout: editor.read() }) };
+  },
+};
+
+/** Two switches, two folder names and where an episode and a film would land */
+function layoutEditor(layout) {
+  const row = { ...layout };
+  // Not role=status: form.js finds the card's message line by that role
+  const examples = h("div", { class: "spaced", "aria-live": "polite" });
+  const show = () => {
+    const lines = layoutExamples(layoutBody(row));
+    examples.replaceChildren(
+      lines.length ? h("p", { class: "muted", text: "New downloads land like this, inside the download folder:" }) : h("p", { class: "muted", text: "Off: each download lands where it sat on Put.io, under its release name." }),
+      ...lines.map((line) => h("p", {}, h("code", { text: line }))),
+    );
+  };
+  const [tv, tvFolder, movies, moviesFolder] = LAYOUT_FIELDS;
+  const check = ([name, label, hint], key) => {
+    const id = `set-download-${name}`;
+    const input = h("input", { type: "checkbox", id, checked: Boolean(row[key]), onchange: (ev) => ((row[key] = ev.currentTarget.checked), show()) });
+    return h("label", { class: "field check", for: id }, input, h("span", {}, label, h("small", { text: hint })));
+  };
+  const text = ([name, label, hint], key) => {
+    const id = `set-download-${name}`;
+    const input = h("input", { class: "input", id, type: "text", autocomplete: "off", spellcheck: "false", oninput: (ev) => ((row[key] = ev.currentTarget.value), show()) });
+    input.value = row[key];
+    return h("label", { class: "field", for: id }, h("span", { text: label }), input, h("small", { text: hint }));
+  };
+  show();
+  const node = h(
+    "div",
+    {},
+    h("p", { class: "muted" }, "The show, season, episode, film and year are read from the release name. A file that reads as neither stays where Put.io had it, Radarr's and Sonarr's files keep their path, and files already downloaded are not moved. A change applies from the next download. ", docs("configuration", "tidy-folders-for-downloads", "Guide")),
+    h("div", { class: "fields" }, check(tv, "tv"), text(tvFolder, "tv_folder"), check(movies, "movies"), text(moviesFolder, "movies_folder")),
+    examples,
+  );
+  return { node, read: () => layoutBody(row) };
 }
 const BANDWIDTH = {
   id: "bandwidth",
@@ -155,8 +213,8 @@ const VERIFY = {
 };
 
 /** The groups whose fields the settings catalog lists (061) */
-export const groups = [DOWNLOAD, STREAM, BANDWIDTH, HOURS, VERIFY];
-export const cards = (ctx) => [...[DOWNLOAD, STREAM, BANDWIDTH, HOURS, VERIFY].map((g) => groupCard(g, ctx)), ...subtitleCards(ctx), ...translationCards(ctx)];
+export const groups = [DOWNLOAD, { ...LAYOUT, fields: LAYOUT_FIELDS }, STREAM, BANDWIDTH, HOURS, VERIFY];
+export const cards = (ctx) => [...[DOWNLOAD, LAYOUT, STREAM, BANDWIDTH, HOURS, VERIFY].map((g) => groupCard(g, ctx)), ...subtitleCards(ctx), ...translationCards(ctx)];
 
 const LIMIT_KINDS = [
   ["rate", "MB/s"],

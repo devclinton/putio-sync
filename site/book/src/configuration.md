@@ -203,6 +203,10 @@ movies = true               # Movies/A Film (2019)/A Film (2019).mkv
 movies_folder = "Movies"
 ```
 
+The same switches are in the web UI under Settings, Downloads, Tidy folders, and in the
+`layout` object of `GET` and `PUT /settings/download`; a `PUT` without `layout` leaves it
+as it is, and one with only some of the four values sets the others to their defaults. A change applies from the next download.
+
 - Both folders are inside the download folder; a path with a leading `/` or `..` is refused.
 - The show, season, episode, film and year are read from the release name, as the Organise
   panel does for files on Put.io. A file no kind reads stays where Put.io had it.

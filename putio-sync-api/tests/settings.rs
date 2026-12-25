@@ -129,6 +129,7 @@ async fn download_settings_round_trip() {
             "verify_read_limit_mb_per_sec",
             "verify_follow_bandwidth_pause",
             "require_folder_marker",
+            "layout",
         ],
     );
     assert_eq!(body["require_folder_marker"], json!(true));
@@ -384,6 +385,60 @@ async fn download_windows_and_the_space_pause_are_checked_saved_and_live() {
         .iter()
         .flat_map(|(_, keys)| keys.iter())
         .any(|k| k.contains("windows") || k.contains("free_space")));
+}
+
+// Plan 60: the web UI saves `[download.layout]` through the download group
+#[tokio::test]
+async fn the_download_layout_is_checked_saved_and_live() {
+    let app = test_app().await;
+    let path = "/settings/download";
+    let body = get_ok(&app, path).await;
+    let off =
+        json!({"tv": false, "tv_folder": "TV Shows", "movies": false, "movies_folder": "Movies"});
+    assert_eq!(body["layout"], off);
+
+    // A folder outside the download folder is refused, and nothing changes
+    let mut outside = off.clone();
+    outside["tv_folder"] = json!("../elsewhere");
+    put_invalid(&app, path, body.clone(), "layout", outside).await;
+
+    // The preview shows the change as one that applies without a restart
+    let on = json!({"tv": true, "tv_folder": "Series", "movies": false, "movies_folder": "Movies"});
+    let mut next = body.clone();
+    next["layout"] = on.clone();
+    let response = app.post_json("/settings/download/preview", next).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let preview = body_json(response).await;
+    assert_eq!(preview["valid"], true, "{preview}");
+    assert_eq!(preview["changes"][0]["key"], "layout", "{preview}");
+    assert_eq!(preview["changes"][0]["live"], true, "{preview}");
+
+    put_changed(&app, path, body.clone(), "layout", on).await;
+    let layout = saved(&app).download.layout;
+    assert!(layout.tv && !layout.movies);
+    assert_eq!(layout.tv_folder, "Series");
+    // The download manager has it for the next download
+    let live = app.state.download_manager.get_config().await.layout;
+    assert!(live.tv, "the download manager kept the old layout");
+    assert_eq!(live.tv_folder, "Series");
+
+    // A client that does not know the field leaves the layout as it is
+    let mut old = get_ok(&app, path).await;
+    old.as_object_mut().unwrap().remove("layout");
+    let (status, response) = put(&app, path, old).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    assert!(saved(&app).download.layout.tv);
+
+    // Half an object fills in the rest with the defaults
+    let body = get_ok(&app, path).await;
+    put_changed(&app, path, body, "layout", off.clone()).await;
+    let mut partial = get_ok(&app, path).await;
+    partial["layout"] = json!({"movies": true});
+    let (status, response) = put(&app, path, partial).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    let layout = saved(&app).download.layout;
+    assert!(layout.movies && !layout.tv);
+    assert_eq!(layout.movies_folder, "Movies");
 }
 
 #[tokio::test]

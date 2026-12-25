@@ -489,6 +489,10 @@ pub struct DownloadSettings {
     /// Missing in a PUT body leaves it unchanged.
     #[serde(default)]
     pub require_folder_marker: Option<bool>,
+    /// `[download.layout]`, tidy local folders (plan 60); a body without it leaves the
+    /// saved layout as it is, and a part of it takes the defaults for the rest
+    #[serde(default)]
+    pub layout: Option<putio_sync_core::organise::LayoutConfig>,
 }
 
 /// File watcher configuration
@@ -961,6 +965,7 @@ const DOWNLOAD_LIVE: &[&str] = &[
     "verify_read_limit_mb_per_sec",
     "verify_follow_bandwidth_pause",
     "require_folder_marker",
+    "layout",
 ];
 
 /// Watcher fields the daemon's watcher and watch loop pick up at the next scan
@@ -1011,6 +1016,7 @@ fn download_view(config: &Config) -> DownloadSettings {
         verify_read_limit_mb_per_sec: Some(config.download.verify_read_limit_mb_per_sec),
         verify_follow_bandwidth_pause: Some(config.download.verify_follow_bandwidth_pause),
         require_folder_marker: Some(config.download.require_folder_marker),
+        layout: Some(config.download.layout.clone()),
     }
 }
 
@@ -1269,6 +1275,9 @@ fn apply_download(settings: DownloadSettings, config: &mut Config) -> Result<(),
     }
     if let Some(marker) = settings.require_folder_marker {
         config.download.require_folder_marker = marker;
+    }
+    if let Some(layout) = settings.layout {
+        config.download.layout = layout;
     }
     Ok(())
 }

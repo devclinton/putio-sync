@@ -163,6 +163,10 @@ const AFFECTS: &[(&str, &[(&str, &str)])] = &[
                 "Holds downloads until the download folder has its .putio-sync-folder file, so an unmounted share is never filled",
             ),
             (
+                "layout",
+                "Which folder and name a download gets inside the download folder; Radarr's and Sonarr's files keep theirs",
+            ),
+            (
                 "verify_max_redownloads",
                 "How often a file that does not match is downloaded again before it fails",
             ),
