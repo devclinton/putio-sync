@@ -133,6 +133,7 @@ pub async fn execute_download(
         // A folder named on the command line was just made or chosen; the marker is
         // for the configured one (feature 073)
         require_folder_marker: old_config.require_folder_marker && !explicit_dir,
+        layout: old_config.layout.clone(),
     };
     let delete_empty_folders_flag = delete_empty_folders.unwrap_or(old_config.delete_empty_folders);
     let sort_order = if let Some(s) = sort {

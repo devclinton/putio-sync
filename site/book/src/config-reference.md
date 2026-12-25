@@ -157,6 +157,17 @@ User presets and built-in overrides (`[download.presets.<name>]`)
 | `only` | list of strings | unset |  | live | Only these extensions are downloaded |
 | `block` | list of strings | `[]` |  | live | These extensions are not downloaded |
 
+### `[download.layout]`
+
+Tidy local folders and names for downloads (`[download.layout]`)
+
+| Key | Type | Default | Environment | Applies | Description |
+|-----|------|---------|-------------|---------|-------------|
+| `tv` | true or false | `false` |  | live | Download TV episodes to `<tv_folder>/Show/Season NN/Show - S01E02 - Title.ext` |
+| `tv_folder` | string | `"TV Shows"` |  | live | Folder for shows, inside the download folder; `""` is the download folder itself |
+| `movies` | true or false | `false` |  | live | Download movies to `<movies_folder>/Movie (Year)/Movie (Year).ext` |
+| `movies_folder` | string | `"Movies"` |  | live | Folder for movies, inside the download folder |
+
 ## `[database]`
 
 State database location (`[database]`)

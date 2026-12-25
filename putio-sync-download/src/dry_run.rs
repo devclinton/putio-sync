@@ -108,7 +108,11 @@ pub async fn dry_run(
                 report.skipped.add(size);
                 continue;
             }
-            let local = config.target_directory.join(&folder_path).join(&name);
+            // Where the built-in layout would put it; plugins are not asked in a dry run
+            let local = match config.layout.target(&file.name, &folder_path) {
+                Some(tidy) => config.target_directory.join(tidy.folder).join(tidy.name),
+                None => config.target_directory.join(&folder_path).join(&name),
+            };
             if same_size(&local, size) {
                 report.already_present.add(size);
                 continue;

@@ -763,6 +763,14 @@ fn defaults() -> toml::Table {
         "organise",
         putio_sync_core::organise::OrganiseConfig::default(),
     );
+    // `[download.layout]` is left out of the file while it is the default
+    if let Some(toml::Value::Table(download)) = table.get_mut("download") {
+        put(
+            download,
+            "layout",
+            putio_sync_core::organise::LayoutConfig::default(),
+        );
+    }
     put(
         &mut table,
         "plugin_registry",

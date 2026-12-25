@@ -14,6 +14,10 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Added
 
+- `[download.layout]`: downloads can land in tidy folders, `TV Shows/Show/Season 01/Show -
+  S01E02.mkv` and `Movies/Movie (Year)/Movie (Year).mkv`, inside the download folder, with
+  the naming Organise uses on Put.io. Off by default. Radarr's and Sonarr's files keep
+  their path and a plugin's folder or name wins.
 - `[logging] color = "auto" | "always" | "never"` and a `--color` flag for one run choose
   when console log lines are colored. The default, `auto`, colors them on a terminal only,
   so a log in a file, a pipe or `docker logs` no longer carries escape codes;

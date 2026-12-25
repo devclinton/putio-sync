@@ -68,23 +68,97 @@ impl OrganiseConfig {
 
     /// Check `tv_folder` and `movies_folder` stay inside the synced folder
     pub fn validate(&self) -> CoreResult<()> {
-        for (key, folder) in [
-            ("tv_folder", &self.tv_folder),
-            ("movies_folder", &self.movies_folder),
-        ] {
-            let folder = folder.trim();
-            if folder.starts_with(['/', '\\']) {
-                return Err(CoreError::ConfigError(format!(
-                    "organise.{key} must be relative to the synced Put.io folder"
-                )));
-            }
-            if folder.split(['/', '\\']).any(|p| p.trim() == "..") {
-                return Err(CoreError::ConfigError(format!(
-                    "organise.{key} must not contain .."
-                )));
-            }
+        check_folders(
+            "organise",
+            "the synced Put.io folder",
+            &self.tv_folder,
+            &self.movies_folder,
+        )
+    }
+}
+
+/// Refuse a `tv_folder` or `movies_folder` of `section` that is absolute or holds `..`
+fn check_folders(section: &str, base: &str, tv: &str, movies: &str) -> CoreResult<()> {
+    for (key, folder) in [("tv_folder", tv), ("movies_folder", movies)] {
+        let folder = folder.trim();
+        if folder.starts_with(['/', '\\']) {
+            return Err(CoreError::ConfigError(format!(
+                "{section}.{key} must be relative to {base}"
+            )));
         }
-        Ok(())
+        if folder.split(['/', '\\']).any(|p| p.trim() == "..") {
+            return Err(CoreError::ConfigError(format!(
+                "{section}.{key} must not contain .."
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// `[download.layout]`: tidy local folders and names for downloads, with the naming
+/// [`plan_target`] gives files on Put.io. Radarr's and Sonarr's files keep their path, and
+/// a plugin's folder or name wins.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LayoutConfig {
+    /// Download TV episodes to `<tv_folder>/Show/Season NN/Show - S01E02 - Title.ext`
+    pub tv: bool,
+    /// Folder for shows, inside the download folder; `""` is the download folder itself
+    pub tv_folder: String,
+    /// Download movies to `<movies_folder>/Movie (Year)/Movie (Year).ext`
+    pub movies: bool,
+    /// Folder for movies, inside the download folder
+    pub movies_folder: String,
+}
+
+impl Default for LayoutConfig {
+    fn default() -> Self {
+        let organise = OrganiseConfig::default();
+        Self {
+            tv: false,
+            tv_folder: organise.tv_folder,
+            movies: false,
+            movies_folder: organise.movies_folder,
+        }
+    }
+}
+
+impl LayoutConfig {
+    /// Whether nothing differs from the defaults, so the section is left out of the file
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Whether any kind is laid out
+    pub fn any(&self) -> bool {
+        self.tv || self.movies
+    }
+
+    /// Check `tv_folder` and `movies_folder` stay inside the download folder
+    pub fn validate(&self) -> CoreResult<()> {
+        check_folders(
+            "download.layout",
+            "the download folder",
+            &self.tv_folder,
+            &self.movies_folder,
+        )
+    }
+
+    /// The local folder (from the download folder) and name for `name` in Put.io folder
+    /// `folder`; `None` when no kind reads it or it is already there. The answer depends
+    /// only on the arguments and these settings, so a retry finds the same file.
+    pub fn target(&self, name: &str, folder: &str) -> Option<Target> {
+        if !self.any() {
+            return None;
+        }
+        let config = OrganiseConfig {
+            tv: self.tv,
+            tv_folder: self.tv_folder.clone(),
+            movies: self.movies,
+            movies_folder: self.movies_folder.clone(),
+            ..OrganiseConfig::default()
+        };
+        plan_target(&config, name, folder)
     }
 }
 
@@ -348,6 +422,73 @@ mod tests {
 
     fn is(folder: &str, name: &str) -> Option<(String, String)> {
         Some((folder.to_string(), name.to_string()))
+    }
+
+    #[test]
+    fn the_local_layout_is_off_until_asked_and_loads_from_an_old_config() {
+        let layout = LayoutConfig::default();
+        assert!(layout.is_default() && !layout.any());
+        assert_eq!(layout.target("Some.Show.S01E02.1080p.mkv", "Release"), None);
+        let old: crate::config::DownloadConfig =
+            toml::from_str(&toml::to_string(&crate::config::DownloadConfig::default()).unwrap())
+                .unwrap();
+        assert_eq!(old.layout, LayoutConfig::default());
+        assert!(
+            !toml::to_string(&crate::config::DownloadConfig::default())
+                .unwrap()
+                .contains("layout"),
+            "an unused layout is left out of the file"
+        );
+    }
+
+    #[test]
+    fn the_local_layout_names_episodes_and_films_like_organise() {
+        let layout = LayoutConfig {
+            tv: true,
+            movies: true,
+            ..LayoutConfig::default()
+        };
+        let at = |name: &str, folder: &str| layout.target(name, folder).map(|t| (t.folder, t.name));
+        assert_eq!(
+            at(
+                "Some.Show.S01E02.1080p.WEB-DL.mkv",
+                "Some.Show.S01E02.1080p.WEB-DL"
+            ),
+            is("TV Shows/Some Show/Season 01", "Some Show - S01E02.mkv")
+        );
+        assert_eq!(
+            at("A.Film.2019.1080p.BluRay.mkv", "A.Film.2019.1080p.BluRay"),
+            is("Movies/A Film (2019)", "A Film (2019).mkv")
+        );
+        assert_eq!(at("notes.txt", "Stuff"), None);
+        // The same file always gets the same place, so a retry finds its partial file
+        assert_eq!(
+            at("Some.Show.S01E02.1080p.WEB-DL.mkv", "x"),
+            at("Some.Show.S01E02.1080p.WEB-DL.mkv", "x")
+        );
+        let tv_only = LayoutConfig {
+            tv: true,
+            ..LayoutConfig::default()
+        };
+        assert_eq!(tv_only.target("A.Film.2019.1080p.BluRay.mkv", "x"), None);
+    }
+
+    #[test]
+    fn the_local_layout_refuses_a_folder_outside_the_download_folder() {
+        for bad in ["/mnt/tv", "../tv", "a/../../tv", "\\nas\\tv"] {
+            let layout = LayoutConfig {
+                tv_folder: bad.to_string(),
+                ..LayoutConfig::default()
+            };
+            let e = layout.validate().unwrap_err().to_string();
+            assert!(e.contains("download.layout.tv_folder"), "{bad}: {e}");
+            let layout = LayoutConfig {
+                movies_folder: bad.to_string(),
+                ..LayoutConfig::default()
+            };
+            assert!(layout.validate().is_err(), "{bad}");
+        }
+        assert!(LayoutConfig::default().validate().is_ok());
     }
 
     #[test]

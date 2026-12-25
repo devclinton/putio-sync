@@ -1167,6 +1167,12 @@ pub struct DownloadConfig {
     /// User presets and built-in overrides (`[download.presets.<name>]`)
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub presets: BTreeMap<String, Preset>,
+    /// Tidy local folders and names for downloads (`[download.layout]`)
+    #[serde(
+        default,
+        skip_serializing_if = "crate::organise::LayoutConfig::is_default"
+    )]
+    pub layout: crate::organise::LayoutConfig,
 }
 
 /// Watch configuration
@@ -1384,6 +1390,7 @@ impl Default for DownloadConfig {
             preset: None,
             rules: Vec::new(),
             presets: BTreeMap::new(),
+            layout: Default::default(),
         }
     }
 }
@@ -1893,6 +1900,7 @@ impl Config {
         self.dlna.validate()?;
         self.validate_dlna_with(&self.dlna)?;
         self.organise.validate()?;
+        self.download.layout.validate()?;
         self.putio.validate()?;
         crate::hooks::validate(&self.hooks)?;
         crate::plugins::validate(&self.plugins)?;
@@ -3645,6 +3653,7 @@ mod tests {
                 preset: None,
                 rules: Vec::new(),
                 presets: BTreeMap::new(),
+                layout: Default::default(),
             },
             watch: WatchConfig {
                 enabled: false,

@@ -47,6 +47,11 @@ fn non_default_settings() -> DownloadSettings {
             preset: Some("video".to_string()),
             ..FolderRule::default()
         }],
+        layout: putio_sync_core::organise::LayoutConfig {
+            tv: true,
+            tv_folder: "Series".to_string(),
+            ..Default::default()
+        },
         ..DownloadSettings::default()
     }
 }
@@ -77,8 +82,10 @@ fn every_manager_field_comes_from_settings() {
             stream_mp4: false,
             rules: RuleSet::from_config(&settings),
             verify: putio_sync_download::manager::VerifySettings::default(),
+            layout: settings.layout.clone(),
         }
     );
+    assert!(config.layout.tv && config.layout.tv_folder == "Series");
     assert!(config.rules.decide("", "a.iso") != putio_sync_core::rules::Decision::Download);
     assert!(config.rules.decide("Movies", "a.nfo") != putio_sync_core::rules::Decision::Download);
 }

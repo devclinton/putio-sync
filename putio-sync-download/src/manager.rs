@@ -84,6 +84,8 @@ pub struct DownloadConfig {
     pub rules: RuleSet,
     /// Download verification (feature 034)
     pub verify: VerifySettings,
+    /// Tidy local folders and names (`[download.layout]`)
+    pub layout: putio_sync_core::organise::LayoutConfig,
 }
 
 /// The `[download]` `verify_*` keys as the manager uses them (feature 034)
@@ -176,6 +178,7 @@ impl Default for DownloadConfig {
             stream_mp4: true,
             rules: RuleSet::default(),
             verify: VerifySettings::default(),
+            layout: Default::default(),
         }
     }
 }
@@ -207,6 +210,7 @@ impl From<&putio_sync_core::config::DownloadConfig> for DownloadConfig {
             stream_mp4: settings.stream_mp4,
             rules: RuleSet::from_config(settings),
             verify: VerifySettings::from(settings),
+            layout: settings.layout.clone(),
         }
     }
 }
@@ -886,6 +890,26 @@ pub trait RemoteDeleteGate: Send + Sync {
     ) -> DeferFuture<'a>;
 }
 
+/// How a download is named in logs and events
+#[derive(Debug, Clone, Copy)]
+struct Shown<'a> {
+    /// The file's name on Put.io, made safe
+    name: &'a str,
+    /// The folder, from the download folder, the file ends up in
+    folder: &'a str,
+}
+
+/// Where plugins and the built-in layout would put a download
+#[derive(Debug, Default)]
+struct Placement {
+    /// A plugin's folder
+    folder: Option<String>,
+    /// A plugin's name
+    name: Option<String>,
+    /// The built-in layout's folder and name
+    tidy: Option<putio_sync_core::organise::Target>,
+}
+
 /// The answer of [`PathRedirect::redirect`]
 pub type RedirectFuture<'a> =
     std::pin::Pin<Box<dyn std::future::Future<Output = Option<String>> + Send + 'a>>;
@@ -1439,11 +1463,16 @@ impl DownloadManager {
             .filter(|h| h.provides(hook))
     }
 
-    /// The local folder and name plugins give a download, `None` for the usual ones. The
-    /// *arr's files keep theirs; a numbered name from an earlier attempt is kept.
-    async fn placed(&self, file: &DownloadFile) -> (Option<String>, Option<String>) {
+    /// The local folder and name plugins give a download (`None` for the usual ones), and
+    /// the built-in layout's (`[download.layout]`) for the caller to use where a plugin gave
+    /// none. The *arr's files keep theirs; a numbered name from an earlier attempt is kept.
+    async fn placed(
+        &self,
+        file: &DownloadFile,
+        layout: &putio_sync_core::organise::LayoutConfig,
+    ) -> Placement {
         if file.fixed_path {
-            return (None, None);
+            return Placement::default();
         }
         let asked = hook_file(
             file.file_id.clone(),
@@ -1463,7 +1492,30 @@ impl DownloadManager {
         if folder.is_some() || name.is_some() {
             debug!(file_id = file.file_id.log(), folder = ?folder, name = ?name, "Plugin placed download");
         }
-        (folder, name)
+        Placement {
+            folder,
+            name,
+            // Read from Put.io's name and folder only, so every attempt gets the same answer
+            tidy: layout.target(&file.filename, &file.relative_path),
+        }
+    }
+
+    /// Whether the finished file at `path` is the download of `file` itself. A path the
+    /// layout chose can be another release's (the same episode in another quality) or a
+    /// file from the operator's own library; such a file is never resumed or overwritten.
+    async fn own_file(&self, file: &DownloadFile, path: &Path) -> bool {
+        let Some(database) = &self.database else {
+            return file.overwrite;
+        };
+        match database
+            .downloads()
+            .find_by_local_path(path.to_str().unwrap_or(""))
+            .await
+        {
+            Ok(Some(row)) => row.file_id == file.file_id,
+            Ok(None) => file.overwrite,
+            Err(_) => false,
+        }
     }
 
     /// Let the pipeline hold back deletes from Put.io (feature 025)
@@ -1616,14 +1668,33 @@ impl DownloadManager {
 
         // Construct the folder, preserving directory structure. A plugin may place or
         // rename it (028), then the pipeline may stage it (038).
-        let (placed, renamed) = self.placed(&file).await;
-        let folder = placed.unwrap_or_else(|| file.relative_path.clone());
+        let placement = self.placed(&file, &config.layout).await;
+        let asked_folder = placement
+            .folder
+            .clone()
+            .unwrap_or_else(|| file.relative_path.clone());
         let redirect = read_locked(&self.redirect).clone();
-        let relative_path = match redirect {
-            Some(r) => r.redirect(file_id.clone(), &folder).await,
+        let staged = match redirect {
+            Some(r) => r.redirect(file_id.clone(), &asked_folder).await,
             None => None,
-        }
-        .unwrap_or(folder);
+        };
+        // A staged file keeps its release folder and name for the pipeline's steps; the
+        // layout is for files that go straight to their place
+        let tidy = placement.tidy.filter(|_| staged.is_none());
+        let (tidy_folder, tidy_name) = match tidy {
+            Some(target) => (Some(target.folder), Some(target.name)),
+            None => (None, None),
+        };
+        // Whether the layout, not Put.io or a plugin, chose where this file goes
+        let tidy_path = (placement.folder.is_none() && tidy_folder.is_some())
+            || (placement.name.is_none() && tidy_name.is_some() && file.save_as.is_none());
+        // The folder events name: where the file ends up, staging aside
+        let event_folder = placement
+            .folder
+            .or(tidy_folder)
+            .unwrap_or_else(|| file.relative_path.clone());
+        let renamed = placement.name.or(tidy_name);
+        let relative_path = staged.unwrap_or_else(|| event_folder.clone());
         // Put.io names are sanitised, but a plugin or the redirect may hand back any path:
         // nothing may leave the target directory
         if Path::new(&relative_path)
@@ -1665,7 +1736,7 @@ impl DownloadManager {
             )?;
         }
 
-        let choice = if file.overwrite {
+        let mut choice = if file.overwrite {
             ExistingFile::Overwrite
         } else {
             config.effective(&file.relative_path).on_existing.value
@@ -1684,6 +1755,14 @@ impl DownloadManager {
         let mut claims = vec![self.claim_path(&target_path).await];
 
         let local = LocalState::of(&target_path).await;
+        if tidy_path
+            && matches!(local, LocalState::File { .. })
+            && !self.own_file(&file, &target_path).await
+        {
+            // Another release of the same episode or film, or the operator's own copy:
+            // keep it and save this one beside it
+            choice = ExistingFile::KeepBoth;
+        }
         let crc_match = match file.crc32.as_deref() {
             Some(remote) if needs_checksum(local, file.file_size, Some(remote), choice) => Some(
                 self.checksum_matches(file_id.clone(), &target_path, remote)
@@ -1863,14 +1942,24 @@ impl DownloadManager {
             .unwrap_or_else(|| name.clone());
         events::emit(Payload::DownloadStarted(events::DownloadStarted {
             file_id: file_id.clone(),
-            relative_path: event_path(&file.relative_path, &starting_as),
+            relative_path: event_path(&event_folder, &starting_as),
             name: starting_as,
             size_bytes: file.file_size,
             resumed: resumed_from.is_some_and(|from| from > 0),
             resumed_from_bytes: resumed_from.unwrap_or(0),
         }));
         let mut result = self
-            .transfer(&file, &filename, &target_path, &config, resumed_from, hash)
+            .transfer(
+                &file,
+                Shown {
+                    name: &filename,
+                    folder: &event_folder,
+                },
+                &target_path,
+                &config,
+                resumed_from,
+                hash,
+            )
             .await;
         while let (true, Ok(done), Some(expected)) = (hash, &result, remote.as_deref()) {
             let actual = done.crc32.clone().unwrap_or_default();
@@ -1897,7 +1986,7 @@ impl DownloadManager {
                 events::emit(Payload::VerifyFailed(events::VerifyFailed {
                     file_id: file_id.clone(),
                     name: name.clone(),
-                    relative_path: event_path(&file.relative_path, &name),
+                    relative_path: event_path(&event_folder, &name),
                     local_path: target_path.display().to_string(),
                     size_bytes: file.file_size,
                     expected_crc32: Some(expected.to_string()),
@@ -1925,7 +2014,7 @@ impl DownloadManager {
                 events::emit(Payload::VerifyRedownload(events::VerifyRedownload {
                     file_id: file_id.clone(),
                     name: name.clone(),
-                    relative_path: event_path(&file.relative_path, &name),
+                    relative_path: event_path(&event_folder, &name),
                     size_bytes: file.file_size,
                     attempt: redownloads,
                     max_redownloads,
@@ -1940,7 +2029,17 @@ impl DownloadManager {
                 Err(_) => 0,
             };
             result = self
-                .transfer(&file, &filename, &target_path, &config, None, hash)
+                .transfer(
+                    &file,
+                    Shown {
+                        name: &filename,
+                        folder: &event_folder,
+                    },
+                    &target_path,
+                    &config,
+                    None,
+                    hash,
+                )
                 .await
                 .map(|done| Transferred {
                     attempts: previous + done.attempts,
@@ -2023,7 +2122,7 @@ impl DownloadManager {
                     // Before download.finished, so 031's refresh only sees checked files (R4)
                     events::emit(Payload::VerifyPassed(events::VerifyPassed {
                         file_id: file_id.clone(),
-                        relative_path: event_path(&file.relative_path, &saved_as),
+                        relative_path: event_path(&event_folder, &saved_as),
                         name: saved_as.clone(),
                         local_path: target_path.display().to_string(),
                         size_bytes: file.file_size,
@@ -2035,7 +2134,7 @@ impl DownloadManager {
                 }
                 events::emit(Payload::DownloadFinished(events::DownloadFinished {
                     file_id: file_id.clone(),
-                    relative_path: event_path(&file.relative_path, &saved_as),
+                    relative_path: event_path(&event_folder, &saved_as),
                     name: saved_as,
                     local_path: target_path.display().to_string(),
                     size_bytes: file.file_size,
@@ -2074,7 +2173,7 @@ impl DownloadManager {
                 error!("Download failed for {}: {}", filename, e);
                 events::emit(Payload::DownloadFailed(events::DownloadFailed {
                     file_id: file_id.clone(),
-                    relative_path: event_path(&file.relative_path, &name),
+                    relative_path: event_path(&event_folder, &name),
                     name: name.clone(),
                     size_bytes: file.file_size,
                     error: redact::text(&e.to_string()),
@@ -2211,12 +2310,16 @@ impl DownloadManager {
     async fn transfer(
         &self,
         file: &DownloadFile,
-        filename: &str,
+        shown: Shown<'_>,
         target_path: &std::path::Path,
         config: &DownloadConfig,
         resume_from: Option<u64>,
         hash: bool,
     ) -> DownloadResult<Transferred> {
+        let Shown {
+            name: filename,
+            folder: event_folder,
+        } = shown;
         self.progress_trackers.write().await.insert(
             file.file_id.clone(),
             ProgressTracker::new(resume_from.unwrap_or(0)),
@@ -2324,7 +2427,7 @@ impl DownloadManager {
                         .unwrap_or_else(|| filename.to_string());
                     events::emit(Payload::DownloadProgress(events::DownloadProgress {
                         file_id: file.file_id.clone(),
-                        relative_path: event_path(&file.relative_path, &name),
+                        relative_path: event_path(event_folder, &name),
                         name,
                         size_bytes: file.file_size,
                         downloaded_bytes: downloaded,

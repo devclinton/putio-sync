@@ -190,6 +190,32 @@ done, `[download] on_existing` decides what happens:
   restarted, overwritten and saved-as files; `putio_sync_existing_files_total` counts each
   outcome.
 
+### Tidy folders for downloads
+
+By default a download lands where it sat on Put.io, under its release name. With
+`[download.layout]` it lands in the folders a media server expects:
+
+```toml
+[download.layout]
+tv = true                   # TV Shows/Some Show/Season 01/Some Show - S01E02.mkv
+tv_folder = "TV Shows"
+movies = true               # Movies/A Film (2019)/A Film (2019).mkv
+movies_folder = "Movies"
+```
+
+- Both folders are inside the download folder; a path with a leading `/` or `..` is refused.
+- The show, season, episode, film and year are read from the release name, as the Organise
+  panel does for files on Put.io. A file no kind reads stays where Put.io had it.
+- Files that Radarr or Sonarr asked for keep their path, so their import still finds them.
+- A plugin's `folder` and `rename` answers each win over the layout: a plugin that only
+  names the folder still gets the layout's file name.
+- When the tidy path is taken by another file (the same episode in another quality, or a
+  copy you already had), that file is left alone and the new one is saved beside it as
+  `Name (1).mkv`, whatever "when a file already exists" is set to.
+- Watch-folder downloads that the processing pipeline stages keep their release folder.
+- Files already downloaded are not moved. Changing the setting while a file is partly
+  downloaded starts that file again at its new place.
+
 ### Bandwidth schedules
 
 `bandwidth_limit_bytes_per_sec` caps all downloads together, not each worker. A schedule

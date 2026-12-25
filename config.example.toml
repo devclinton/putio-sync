@@ -273,6 +273,26 @@ blocked_extensions = ["exe", "msi", "bat", "cmd", "com", "scr", "pif", "vbs",
 # Default: 1048576 (1 MB/s)
 # slow_limit_bytes_per_sec = 1048576
 
+# Tidy local folders and names for downloads, read from the release name. Files
+# stay inside the download folder. Radarr's and Sonarr's files keep their path,
+# a plugin's folder or name wins, and a file no kind reads stays where Put.io
+# had it. A tidy path taken by another file is never overwritten: the new file is
+# saved beside it with a number. Changing this while a file is partly downloaded starts that file again
+# at its new place. Files already downloaded are not moved.
+# [download.layout]
+# Download TV episodes to "<tv_folder>/Show/Season NN/Show - S01E02 - Title.ext".
+# Default: false
+# tv = false
+# Folder for shows, inside the download folder (no leading "/", no "..").
+# Default: "TV Shows"
+# tv_folder = "TV Shows"
+# Download movies to "<movies_folder>/Movie (Year)/Movie (Year).ext".
+# Default: false
+# movies = false
+# Folder for movies, inside the download folder.
+# Default: "Movies"
+# movies_folder = "Movies"
+
 # Bandwidth schedule: limits by time of day and day of week, in the daemon's local
 # time (in Docker set TZ, otherwise UTC). The first entry containing the time wins.
 # days: daily, weekdays, weekends, mon, mon-fri, fri-mon, sat,sun
