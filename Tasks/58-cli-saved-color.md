@@ -33,10 +33,10 @@ on every run.
 ## Success criteria
 
 - [x] The new tests failed before the change (they did not compile)
-- [ ] `cargo fmt --check`, strict clippy (full and lite), core, CLI and API tests pass
+- [x] `cargo fmt --check`, strict clippy (full and lite), core, CLI and API tests pass
 - [x] Config reference and CLI catalogs regenerated, their checks pass
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
 
 ## Files touched
 
