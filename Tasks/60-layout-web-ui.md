@@ -1,6 +1,6 @@
 # 60: The download layout in the web UI
 
-**Status:** in review. **Type:** `feat:`. **Branch:** `feat/layout-web-ui`
+**Status:** done (PR #206). **Type:** `feat:`. **Branch:** `feat/layout-web-ui`
 
 ## Problem
 
@@ -39,7 +39,7 @@ download setting has a control under Settings, Downloads.
 - [x] UI catalog regenerated; docs and changelog updated
 - [x] The card checked in a browser against a local daemon
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
 
 ## Review
 
