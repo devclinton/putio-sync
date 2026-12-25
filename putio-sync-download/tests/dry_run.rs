@@ -157,3 +157,37 @@ async fn stops_at_the_time_limit() {
     assert!(report.partial);
     assert_eq!(report.files_seen, 0);
 }
+
+/// With the local layout on, a file already at its tidy path counts as present
+#[tokio::test]
+async fn looks_for_files_where_the_layout_puts_them() {
+    let mut server = mockito::Server::new_async().await;
+    list(
+        &mut server,
+        0,
+        &[entry(1, "Some.Show.S01E02.1080p.WEB-DL.mkv", 700, 0)],
+    )
+    .await;
+    let client = PutioApiClient::with_base_url("t".into(), server.url());
+    let dir = tempfile::tempdir().unwrap();
+    let season = dir.path().join("TV Shows/Some Show/Season 01");
+    std::fs::create_dir_all(&season).unwrap();
+    std::fs::write(season.join("Some Show - S01E02.mkv"), vec![0u8; 700]).unwrap();
+
+    let settings = DownloadSettings {
+        layout: putio_sync_core::organise::LayoutConfig {
+            tv: true,
+            ..Default::default()
+        },
+        ..DownloadSettings::default()
+    };
+    let report = dry_run(
+        &client,
+        &config(dir.path(), settings),
+        Duration::from_secs(5),
+    )
+    .await
+    .unwrap();
+    assert_eq!(report.already_present.count, 1);
+    assert_eq!(report.to_download.count, 0);
+}

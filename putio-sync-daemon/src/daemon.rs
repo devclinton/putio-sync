@@ -2178,6 +2178,7 @@ mod tests {
                 },
             ),
             verify: putio_sync_download::manager::VerifySettings::default(),
+            layout: Default::default(),
         };
         let config = DaemonConfig {
             database_path: Some(dir.path().join(".putiosync.db")),
