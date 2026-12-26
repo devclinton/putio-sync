@@ -1,6 +1,6 @@
 # 71: a finished download settles only the row it claimed
 
-**Status:** in review. **Type:** `fix:`. **Branch:** `fix/complete-under-claim`
+**Status:** done (PR #229). **Type:** `fix:`. **Branch:** `fix/complete-under-claim`
 
 ## Problem
 
@@ -36,7 +36,7 @@ the last byte lets the download finish with its row already gone.
       and `cargo test --workspace` pass
 - [x] Changelog updated
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
 
 ## Review
 
