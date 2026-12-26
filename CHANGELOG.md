@@ -59,6 +59,10 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Fixed
 
+- `login` changes only the sign-in in an existing config file. It rewrote the whole
+  file, which dropped comments and settings from a newer version, replaced `~` paths
+  with full ones and wrote out every default. The file is still made private (0600)
+  before the token goes in.
 - `history` and `stat`: `--until` includes the day it names. It stopped at the start of
   that day in `history` and left the day out in `stat`, so asking for a single day
   (`--since` and `--until` the same) showed nothing or only midnight's entries.

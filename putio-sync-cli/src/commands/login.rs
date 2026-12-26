@@ -269,27 +269,8 @@ pub async fn execute_login(
 
         let config_file_path = determine_config_path(config_path)?;
         debug!("Config path: {}", config_file_path.display());
-
-        // Load existing config or create a new one
-        let mut config = load_or_create_config(&config_file_path)?;
-
-        // Update config with new token
-        if beside {
-            let section = config
-                .providers
-                .entry(putio_sync_client::DEFAULT_PROVIDER.to_string())
-                .or_default();
-            section.enabled = true;
-            section.token = Some(access_token);
-        } else {
-            config.auth = Some(AuthConfig::with_token(access_token));
-        }
-
-        // Save config to file (with 0600 permissions on Unix)
         info!("Saving configuration...");
-        config
-            .save(&config_file_path)
-            .context("Failed to save configuration")?;
+        save_putio_token(&config_file_path, access_token, beside)?;
 
         println!(
             "{}",
@@ -346,6 +327,47 @@ impl TokenSource for TerminalToken {
         }
         Ok(Some(line))
     }
+}
+
+/// Save a Put.io token: as `[auth]`, or in Put.io's own section when it is used `beside`
+/// another default provider
+fn save_putio_token(path: &std::path::Path, token: String, beside: bool) -> Result<()> {
+    save_sign_in(path, |config| {
+        if beside {
+            let section = config
+                .providers
+                .entry(putio_sync_client::DEFAULT_PROVIDER.to_string())
+                .or_default();
+            section.enabled = true;
+            section.token = Some(token);
+        } else {
+            config.auth = Some(AuthConfig::with_token(token));
+        }
+    })
+}
+
+/// Save a sign-in to the config file at `path`. In a file that is there, `change` is
+/// applied to what the file holds and only the sign-in sections are edited, key by key:
+/// every other setting, comment and key this version does not know stays as written,
+/// and nothing from the environment or from expanded paths is written back. With no
+/// file yet, a new private one is written from the defaults.
+fn save_sign_in(path: &std::path::Path, change: impl FnOnce(&mut Config)) -> Result<()> {
+    if path.exists() {
+        // One that does not load is refused with the reason before anything is written
+        load_for_sign_in(path)?;
+        // The edit keeps the file's mode, and a file written by hand is often readable
+        // by others. It is about to hold a token: private first, then written.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+                .context("Failed to make the config file private")?;
+        }
+        return Config::edit_sign_ins(path, change).context("Failed to save configuration");
+    }
+    let mut config = load_or_create_config(path)?;
+    change(&mut config);
+    config.save(path).context("Failed to save configuration")
 }
 
 /// Where a provider's checked token is saved
@@ -426,10 +448,11 @@ pub(crate) async fn real_debrid_device_login(
         return Ok(());
     }
     let config_file_path = determine_config_path(config_path)?;
-    let mut config = load_or_create_config(&config_file_path)?;
-    as_default(&mut config, save_as);
-    config.set_provider_signin(realdebrid::NAME, &signin);
-    saved_real_debrid(&config, &config_file_path, save_as)
+    save_sign_in(&config_file_path, |config| {
+        as_default(config, save_as);
+        config.set_provider_signin(realdebrid::NAME, &signin);
+    })?;
+    saved_real_debrid(&config_file_path, save_as)
 }
 
 /// Real-Debrid saved as the install's default provider names itself in `[provider]`: a
@@ -440,9 +463,8 @@ fn as_default(config: &mut Config, save_as: SaveAs) {
     }
 }
 
-/// Save `config` after a Real-Debrid sign-in and say where it went
-fn saved_real_debrid(config: &Config, path: &std::path::Path, save_as: SaveAs) -> Result<()> {
-    config.save(path).context("Failed to save configuration")?;
+/// Say where a Real-Debrid sign-in was saved
+fn saved_real_debrid(path: &std::path::Path, save_as: SaveAs) -> Result<()> {
     println!("{}", t!("✓ Token saved to: {0}", path.display()));
     if save_as == SaveAs::Beside {
         println!(
@@ -492,30 +514,31 @@ pub(crate) async fn real_debrid_login(
         return Ok(());
     }
     let config_file_path = determine_config_path(config_path)?;
-    let mut config = load_or_create_config(&config_file_path)?;
-    // A pasted token replaces a device sign-in: nothing renews it
-    if let Some(section) = config
-        .providers
-        .get_mut(putio_sync_client::realdebrid::NAME)
-    {
-        section.client_id = None;
-        section.client_secret = None;
-        section.refresh_token = None;
-        section.token_expires_at = None;
-    }
-    as_default(&mut config, save_as);
-    match save_as {
-        SaveAs::Default => config.auth = Some(AuthConfig::with_token(token)),
-        SaveAs::Beside => {
-            let section = config
-                .providers
-                .entry(putio_sync_client::realdebrid::NAME.to_string())
-                .or_default();
-            section.enabled = true;
-            section.token = Some(token);
+    save_sign_in(&config_file_path, |config| {
+        // A pasted token replaces a device sign-in: nothing renews it
+        if let Some(section) = config
+            .providers
+            .get_mut(putio_sync_client::realdebrid::NAME)
+        {
+            section.client_id = None;
+            section.client_secret = None;
+            section.refresh_token = None;
+            section.token_expires_at = None;
         }
-    }
-    saved_real_debrid(&config, &config_file_path, save_as)
+        as_default(config, save_as);
+        match save_as {
+            SaveAs::Default => config.auth = Some(AuthConfig::with_token(token)),
+            SaveAs::Beside => {
+                let section = config
+                    .providers
+                    .entry(putio_sync_client::realdebrid::NAME.to_string())
+                    .or_default();
+                section.enabled = true;
+                section.token = Some(token);
+            }
+        }
+    })?;
+    saved_real_debrid(&config_file_path, save_as)
 }
 
 /// OAuth configuration loaded from .env
@@ -760,6 +783,261 @@ mod tests {
         assert_eq!(
             saved.auth.and_then(|a| a.token).as_deref(),
             Some("SECRET-rd-token")
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+
+    /// A config written by hand: comments, a `~` path, a setting left at its default by
+    /// not being there, and a key this version does not know
+    const BY_HAND: &str = "\
+# My NAS. Do not touch the folder below.
+[download]
+target_directory = \"~/media/incoming\"  # on the big disk
+workers = 3
+
+[provider]
+name = \"real-debrid\"
+
+[future]
+setting_from_a_newer_version = true
+";
+
+    /// What signing in must leave exactly as it was written
+    fn kept(saved: &str) {
+        for line in [
+            "# My NAS. Do not touch the folder below.",
+            "target_directory = \"~/media/incoming\"  # on the big disk",
+            "workers = 3",
+            "[future]",
+            "setting_from_a_newer_version = true",
+        ] {
+            assert!(saved.contains(line), "lost {line:?} from:\n{saved}");
+        }
+        // Nothing the file did not set is written out as a default
+        assert!(!saved.contains("[logging]"), "{saved}");
+        assert!(!saved.contains("max_retries"), "{saved}");
+    }
+
+    #[tokio::test]
+    async fn a_pasted_token_changes_only_the_sign_in_in_a_config_written_by_hand() {
+        let mut server = mockito::Server::new_async().await;
+        server
+            .mock("GET", "/user")
+            .with_body(r#"{"id": 42, "username": "someone", "type": "premium"}"#)
+            .create_async()
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, BY_HAND).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+
+        real_debrid_login(
+            false,
+            Some(path.clone()),
+            &mut Pasted(Some("SECRET-rd-token")),
+            Some(&server.url()),
+            SaveAs::Default,
+        )
+        .await
+        .unwrap();
+
+        let saved = std::fs::read_to_string(&path).unwrap();
+        kept(&saved);
+        let config = Config::load(&path).unwrap();
+        assert_eq!(config.provider.name, "real-debrid");
+        assert_eq!(
+            config.auth.and_then(|a| a.token).as_deref(),
+            Some("SECRET-rd-token")
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "others can read the token");
+        }
+    }
+
+    #[test]
+    fn a_putio_token_changes_only_the_sign_in_in_a_config_written_by_hand() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+
+        // As the default provider: `[auth]`
+        let putio = BY_HAND.replace("real-debrid", "putio");
+        std::fs::write(&path, &putio).unwrap();
+        save_putio_token(&path, "SECRET-putio-token".to_string(), false).unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        kept(&saved);
+        let config = Config::load(&path).unwrap();
+        assert_eq!(
+            config.auth.and_then(|a| a.token).as_deref(),
+            Some("SECRET-putio-token")
+        );
+
+        // Beside Real-Debrid: its own section, and Real-Debrid stays the default
+        std::fs::write(&path, BY_HAND).unwrap();
+        save_putio_token(&path, "SECRET-putio-token".to_string(), true).unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        kept(&saved);
+        let config = Config::load(&path).unwrap();
+        assert_eq!(config.provider.name, "real-debrid");
+        assert!(config.auth.is_none());
+        let section = &config.providers["putio"];
+        assert!(section.enabled);
+        assert_eq!(section.token.as_deref(), Some("SECRET-putio-token"));
+    }
+
+    /// What an earlier sign-in left in the file goes when a token replaces it: a
+    /// password must not stay behind, nor what renewed a device sign-in
+    #[tokio::test]
+    async fn a_token_replaces_an_older_sign_in_and_leaves_nothing_of_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+
+        // Put.io: a username and app password, replaced by a token
+        std::fs::write(
+            &path,
+            "# kept\n[auth]\nauth_method = \"AppPassword\"\nusername = \"someone\"\n\
+             password = \"SECRET-old-password\"\n\n[download]\nworkers = 3 # kept too\n",
+        )
+        .unwrap();
+        save_putio_token(&path, "SECRET-putio-token".to_string(), false).unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(!saved.contains("SECRET-old-password"), "{saved}");
+        assert!(!saved.contains("username"), "{saved}");
+        assert!(saved.contains("# kept\n"), "{saved}");
+        assert!(saved.contains("workers = 3 # kept too"), "{saved}");
+        let config = Config::load(&path).unwrap();
+        config.validate().unwrap();
+        let auth = config.auth.unwrap();
+        assert_eq!(auth.auth_method, putio_sync_core::config::AuthMethod::Token);
+        assert_eq!(auth.token.as_deref(), Some("SECRET-putio-token"));
+
+        // The same with `[auth]` written on one line
+        std::fs::write(
+            &path,
+            "auth = { auth_method = \"AppPassword\", username = \"someone\", \
+             password = \"SECRET-old-password\" }\n",
+        )
+        .unwrap();
+        save_putio_token(&path, "SECRET-putio-token".to_string(), false).unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(!saved.contains("SECRET-old-password"), "{saved}");
+        let auth = Config::load(&path).unwrap().auth.unwrap();
+        assert_eq!(auth.token.as_deref(), Some("SECRET-putio-token"));
+
+        // Real-Debrid: a device sign-in, replaced by a pasted token
+        let mut server = mockito::Server::new_async().await;
+        server
+            .mock("GET", "/user")
+            .with_body(r#"{"id": 42, "username": "someone", "type": "premium"}"#)
+            .create_async()
+            .await;
+        let device = format!(
+            "{BY_HAND}\n[auth]\ntoken = \"SECRET-old-access\"\n\n[providers.real-debrid]\n\
+             client_id = \"made-id\"\nclient_secret = \"SECRET-made-secret\"\n\
+             refresh_token = \"SECRET-refresh\"\ntoken_expires_at = 1900000000\n"
+        );
+        std::fs::write(&path, device).unwrap();
+        real_debrid_login(
+            false,
+            Some(path.clone()),
+            &mut Pasted(Some("SECRET-rd-token")),
+            Some(&server.url()),
+            SaveAs::Default,
+        )
+        .await
+        .unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        kept(&saved);
+        for gone in [
+            "SECRET-old-access",
+            "SECRET-made-secret",
+            "SECRET-refresh",
+            "made-id",
+            "token_expires_at",
+        ] {
+            assert!(!saved.contains(gone), "{gone} stayed in:\n{saved}");
+        }
+        let config = Config::load(&path).unwrap();
+        assert_eq!(
+            config.auth.and_then(|a| a.token).as_deref(),
+            Some("SECRET-rd-token")
+        );
+    }
+
+    /// A device sign-in in a config written by hand that names no provider: Real-Debrid
+    /// becomes the provider, and the rest stays
+    #[tokio::test]
+    async fn a_device_sign_in_changes_only_the_sign_in_in_a_config_written_by_hand() {
+        let mut server = mockito::Server::new_async().await;
+        server
+            .mock("GET", "/oauth/v2/device/code")
+            .match_query(mockito::Matcher::Any)
+            .with_body(r#"{"device_code":"DEV","user_code":"ABCD","interval":5,"expires_in":600,"verification_url":"https://real-debrid.com/device"}"#)
+            .create_async()
+            .await;
+        server
+            .mock("GET", "/oauth/v2/device/credentials")
+            .match_query(mockito::Matcher::Any)
+            .with_body(r#"{"client_id":"made-id","client_secret":"made-secret"}"#)
+            .create_async()
+            .await;
+        server
+            .mock("POST", "/oauth/v2/token")
+            .with_body(r#"{"access_token":"ACCESS","expires_in":3600,"token_type":"Bearer","refresh_token":"REFRESH"}"#)
+            .create_async()
+            .await;
+        server
+            .mock("GET", "/user")
+            .with_body(r#"{"id": 42, "username": "someone", "type": "premium"}"#)
+            .create_async()
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let no_provider = BY_HAND.replace("[provider]\nname = \"real-debrid\"\n\n", "");
+        assert!(!no_provider.contains("[provider]"));
+        std::fs::write(&path, no_provider).unwrap();
+
+        real_debrid_device_login(
+            false,
+            Some(path.clone()),
+            Some(&server.url()),
+            SaveAs::Default,
+            Some(std::time::Duration::from_millis(1)),
+        )
+        .await
+        .unwrap();
+
+        let saved = std::fs::read_to_string(&path).unwrap();
+        kept(&saved);
+        let config = Config::load(&path).unwrap();
+        config.validate().unwrap();
+        assert_eq!(config.provider.name, "real-debrid");
+        assert_eq!(config.auth.and_then(|a| a.token).as_deref(), Some("ACCESS"));
+        let section = &config.providers["real-debrid"];
+        assert_eq!(section.refresh_token.as_deref(), Some("REFRESH"));
+        assert_eq!(section.client_secret.as_deref(), Some("made-secret"));
+    }
+
+    #[test]
+    fn a_first_sign_in_writes_a_new_private_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("new").join("config.toml");
+        save_putio_token(&path, "SECRET-putio-token".to_string(), false).unwrap();
+        let config = Config::load(&path).unwrap();
+        assert_eq!(
+            config.auth.and_then(|a| a.token).as_deref(),
+            Some("SECRET-putio-token")
         );
         #[cfg(unix)]
         {
