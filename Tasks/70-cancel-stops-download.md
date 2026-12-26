@@ -1,6 +1,6 @@
 # 70: cancelling a download stops it
 
-**Status:** in review. **Type:** `fix:`. **Branch:** `fix/cancel-stops-download`
+**Status:** done (PR #227). **Type:** `fix:`. **Branch:** `fix/cancel-stops-download`
 
 Public API behaviour change approved by the user: "Stop, delete, remove".
 
@@ -43,7 +43,7 @@ removes a row, so a removed item kept downloading.
       and `cargo test --workspace` pass
 - [x] Changelog and docs updated
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
 
 ## Review
 
