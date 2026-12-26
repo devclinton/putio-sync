@@ -61,7 +61,9 @@ fn a_folder_and_a_file_of_another_kind_each_get_their_own_message() {
         .stderr(predicate::str::contains("--watch"));
     add(&dir, &["notes.txt"])
         .failure()
-        .stderr(predicate::str::contains("notes.txt is not a .torrent file"));
+        .stderr(predicate::str::contains(
+            "notes.txt is not a .torrent or .magnet file",
+        ));
     add(&dir, &["not-a-link"])
         .failure()
         .stderr(predicate::str::contains("Invalid source: 'not-a-link'"));
@@ -77,4 +79,34 @@ fn good_sources_pass_the_check() {
         .stderr(predicate::str::contains("File not found").not())
         .stderr(predicate::str::contains("Invalid source").not())
         .stderr(predicate::str::contains("not a .torrent file").not());
+}
+
+/// A .magnet file is a text file that holds one magnet link (plan 63)
+#[test]
+fn a_magnet_file_is_checked_like_a_torrent_file_and_must_hold_a_link() {
+    let dir = assert_fs::TempDir::new().unwrap();
+    add(&dir, &["typo.magnet"])
+        .failure()
+        .stderr(predicate::str::contains("File not found: typo.magnet"));
+
+    dir.child("empty.magnet").write_str("\n").unwrap();
+    dir.child("page.magnet")
+        .write_str("https://example.invalid/film")
+        .unwrap();
+    for name in ["empty.magnet", "page.magnet"] {
+        add(&dir, &[MAGNET, name])
+            .failure()
+            .stderr(predicate::str::contains(name))
+            .stderr(predicate::str::contains("does not hold a magnet link"));
+    }
+
+    // A good one gets past the check, to the missing sign-in
+    dir.child("Film.MAGNET")
+        .write_str(&format!("{MAGNET}\n"))
+        .unwrap();
+    add(&dir, &["Film.MAGNET"])
+        .failure()
+        .stderr(predicate::str::contains("does not hold a magnet link").not())
+        .stderr(predicate::str::contains("not a .torrent").not())
+        .stderr(predicate::str::contains("Invalid source").not());
 }

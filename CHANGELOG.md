@@ -59,6 +59,11 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Fixed
 
+- `putio-sync transfers add movie.magnet` adds the magnet link the file holds, as the docs
+  have always said; it was refused as an invalid source. `transfers add --watch <folder>`
+  without `--daemon` adds the folder's `.magnet` files too. A `.magnet` file that holds no
+  magnet link is refused before anything is sent; in a folder scan it is skipped with a
+  warning and the run ends with an error.
 - `putio-sync transfers add` says "File not found" for a `.torrent` file that is not
   there, instead of "Invalid source", and has its own message for a folder and for a file
   of another kind. Every source is checked before anything is sent, so a typo in the last

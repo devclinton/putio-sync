@@ -292,7 +292,7 @@ Add torrents to Put.io from files or magnet links.
 putio-sync transfers add [OPTIONS] [SOURCES]...
 
 Arguments:
-  [SOURCES]...              Torrent files or magnet links to add
+  [SOURCES]...              Torrent files (.torrent), magnet files (.magnet) or magnet links to add
 
 Options:
   --provider <NAME>         Use one provider: putio or real-debrid (see Choosing the provider)

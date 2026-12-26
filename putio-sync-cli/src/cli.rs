@@ -568,7 +568,7 @@ pub enum Commands {
         /// Torrent files or magnet links to add
         #[arg(
             value_name = "SOURCES",
-            help = "Torrent files (.torrent) or magnet links to add"
+            help = "Torrent files (.torrent), magnet files (.magnet) or magnet links to add"
         )]
         sources: Vec<String>,
 
@@ -577,7 +577,7 @@ pub enum Commands {
             short = 'w',
             long = "watch",
             value_name = "PATHS",
-            help = "Watch directories for .torrent files",
+            help = "Watch directories for .torrent and .magnet files",
             num_args = 1..
         )]
         watch: Vec<PathBuf>,
@@ -1585,7 +1585,7 @@ pub enum TransfersCommands {
         /// Torrent files or magnet links to add
         #[arg(
             value_name = "SOURCES",
-            help = "Torrent files (.torrent) or magnet links to add"
+            help = "Torrent files (.torrent), magnet files (.magnet) or magnet links to add"
         )]
         sources: Vec<String>,
 
@@ -1594,7 +1594,7 @@ pub enum TransfersCommands {
             short = 'w',
             long = "watch",
             value_name = "PATHS",
-            help = "Watch directories for .torrent files",
+            help = "Watch directories for .torrent and .magnet files",
             num_args = 1..
         )]
         watch: Vec<PathBuf>,

@@ -239,6 +239,124 @@ async fn a_failed_real_debrid_torrent_is_retried_by_adding_it_again() {
     added.assert_async().await;
 }
 
+const FILE_HASH: &str = "89abcdef0123456789abcdef0123456789abcdef";
+
+/// What Real-Debrid is asked when the magnet link of [`FILE_HASH`] is added; the mock
+/// returned is the add itself, expected once
+async fn magnet_add(server: &mut ServerGuard) -> mockito::Mock {
+    get(server, "/torrents", "[]".to_string()).await;
+    let added = server
+        .mock("POST", "/torrents/addMagnet")
+        .match_body(Matcher::UrlEncoded(
+            "magnet".into(),
+            format!("magnet:?xt=urn:btih:{FILE_HASH}"),
+        ))
+        .with_status(201)
+        .with_body(r#"{"id":"FROMFILE","uri":"u"}"#)
+        .expect(1)
+        .create_async()
+        .await;
+    get(
+        server,
+        "/torrents/info/FROMFILE",
+        info(
+            "FROMFILE",
+            "waiting_files_selection",
+            FILE_HASH,
+            &[(1, "/film.mkv", 10, 0)],
+        ),
+    )
+    .await;
+    server
+        .mock("POST", "/torrents/selectFiles/FROMFILE")
+        .with_status(204)
+        .create_async()
+        .await;
+    added
+}
+
+/// Plan 63: the docs have always said `transfers add movie.magnet` works
+#[tokio::test(flavor = "multi_thread")]
+async fn a_magnet_file_is_added_as_the_link_it_holds() {
+    let mut server = Server::new_async().await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = config(&dir);
+    let magnet = dir.path().join("Film.magnet");
+    std::fs::write(&magnet, format!("\n  magnet:?xt=urn:btih:{FILE_HASH}\n")).unwrap();
+    let added = magnet_add(&mut server).await;
+
+    let mut cmd = cli(&server);
+    cmd.arg("--config").arg(&path);
+    run(cmd, &["transfers", "add", magnet.to_str().unwrap()])
+        .await
+        .success();
+    added.assert_async().await;
+}
+
+/// `--watch` without `--daemon` adds the .magnet files of the folder too
+#[tokio::test(flavor = "multi_thread")]
+async fn a_watched_folder_is_scanned_once_for_magnet_files_too() {
+    let mut server = Server::new_async().await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = config(&dir);
+    let drop = dir.path().join("drop");
+    std::fs::create_dir(&drop).unwrap();
+    std::fs::write(
+        drop.join("film.magnet"),
+        format!("magnet:?xt=urn:btih:{FILE_HASH}"),
+    )
+    .unwrap();
+    std::fs::write(drop.join("notes.txt"), "not a transfer").unwrap();
+    let added = magnet_add(&mut server).await;
+
+    let mut cmd = cli(&server);
+    cmd.arg("--config").arg(&path);
+    run(
+        cmd,
+        &["transfers", "add", "--watch", drop.to_str().unwrap()],
+    )
+    .await
+    .success()
+    .stdout(predicate::str::contains(
+        "Found 1 .torrent or .magnet file(s)",
+    ));
+    added.assert_async().await;
+}
+
+/// A .magnet file with no link in it does not stop the scan: the files after it are
+/// still added, and the run ends with an error that says one was skipped
+#[tokio::test(flavor = "multi_thread")]
+async fn a_magnet_file_with_no_link_is_skipped_and_the_scan_goes_on() {
+    let mut server = Server::new_async().await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = config(&dir);
+    let drop = dir.path().join("drop");
+    std::fs::create_dir(&drop).unwrap();
+    // Sorted by name, the bad one comes first
+    std::fs::write(drop.join("a-empty.magnet"), "").unwrap();
+    std::fs::write(
+        drop.join("b-film.MAGNET"),
+        format!("magnet:?xt=urn:btih:{FILE_HASH}"),
+    )
+    .unwrap();
+    let added = magnet_add(&mut server).await;
+
+    let mut cmd = cli(&server);
+    cmd.arg("--config").arg(&path);
+    run(
+        cmd,
+        &["transfers", "add", "--watch", drop.to_str().unwrap()],
+    )
+    .await
+    .failure()
+    .stderr(predicate::str::contains("a-empty.magnet"))
+    .stderr(predicate::str::contains("does not hold a magnet link"))
+    .stderr(predicate::str::contains(
+        "1 file(s) in the watched folders were skipped",
+    ));
+    added.assert_async().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_provider_that_is_not_in_use_or_unknown_is_refused() {
     let server = Server::new_async().await;
