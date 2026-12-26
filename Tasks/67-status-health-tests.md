@@ -1,6 +1,6 @@
 # 67: status and health: tests, and health sees a held download folder
 
-**Status:** in review. **Type:** `fix:`. **Branch:** `test/status-command`
+**Status:** done (PR #220). **Type:** `fix:`. **Branch:** `test/status-command`
 
 ## Problem
 
@@ -37,7 +37,7 @@ beside the log.
       and `cargo test --workspace` pass
 - [x] Changelog updated
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
 
 ## Known and left
 
