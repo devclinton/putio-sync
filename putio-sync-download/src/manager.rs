@@ -3978,6 +3978,20 @@ impl DownloadManager {
         self.work_notify.notify_waiters();
     }
 
+    /// Mark the row this worker claimed as failed, unless someone changed it meanwhile: a
+    /// file paused (or queued again, or removed) while its download was failing stays as
+    /// that person left it
+    async fn mark_failed(&self, queue: &putio_sync_db::QueueRepository<'_>, file_id: RemoteId) {
+        match queue.fail_claimed(file_id.clone()).await {
+            Ok(true) => {}
+            Ok(false) => info!(
+                file_id = file_id.log(),
+                "The file's queue row changed while its download was failing; left as it is"
+            ),
+            Err(e) => warn!("Failed to update queue status to failed: {}", e),
+        }
+    }
+
     /// Download a row `process_queue` claimed, and settle the row
     async fn run_claimed(
         &self,
@@ -4013,10 +4027,7 @@ impl DownloadManager {
                             "No download link: {}", e
                         );
                         locked(&self.transient_failures).remove(&file_id);
-                        if let Err(e) = queue_repo.update_status(file_id, QueueStatus::Failed).await
-                        {
-                            warn!("Failed to update queue status to failed: {}", e);
-                        }
+                        self.mark_failed(&queue_repo, file_id).await;
                         return Ok(true);
                     }
                     Err(e) => {
@@ -4146,10 +4157,7 @@ impl DownloadManager {
                         }
 
                         // Update queue status to failed
-                        if let Err(e) = queue_repo.update_status(file_id, QueueStatus::Failed).await
-                        {
-                            warn!("Failed to update queue status to failed: {}", e);
-                        }
+                        self.mark_failed(&queue_repo, file_id).await;
 
                         Ok(true) // Still processed, even if failed
                     }
