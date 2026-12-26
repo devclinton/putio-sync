@@ -1,6 +1,6 @@
 # 63: `transfers add` takes .magnet files, as the docs say
 
-**Status:** in review. **Type:** `fix:`. **Branch:** `fix/transfers-add-magnet-file`
+**Status:** done (PR #213). **Type:** `fix:`. **Branch:** `fix/transfers-add-magnet-file`
 
 ## Problem
 
@@ -43,7 +43,7 @@ The code is made to match the docs, since the watcher already works that way:
       and `cargo test --workspace` pass
 - [x] CLI catalogs regenerated; changelog updated
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
 
 ## Review
 
