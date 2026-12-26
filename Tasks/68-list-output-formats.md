@@ -1,6 +1,6 @@
 # 68: queue and transfers lists refuse an unknown output format
 
-**Status:** in review. **Type:** `fix:`. **Branch:** `fix/list-output-formats`
+**Status:** done (PR #222). **Type:** `fix:`. **Branch:** `fix/list-output-formats`
 
 Left over from plan 65.
 
@@ -28,7 +28,7 @@ is touched. `files list` already refuses an unknown format itself and is left as
       and `cargo test --workspace` pass
 - [x] Changelog updated
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
 
 ## Review
 
