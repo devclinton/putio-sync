@@ -1,6 +1,6 @@
 # 61: Queue commands that say what they did
 
-**Status:** in review. **Type:** `fix:`. **Branch:** `fix/queue-commands`
+**Status:** done (PR #208). **Type:** `fix:`. **Branch:** `fix/queue-commands`
 
 ## Problem
 
@@ -42,7 +42,7 @@ and still fails; `retry` with no ids retries every failed row; remove and priori
       and `cargo test --workspace` pass
 - [x] CLI catalogs regenerated; docs and changelog updated
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
 
 ## Review
 
