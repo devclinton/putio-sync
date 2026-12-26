@@ -1,6 +1,6 @@
 # 69: a claim token on queue rows
 
-**Status:** in review. **Type:** `fix:`. **Branch:** `fix/queue-claim-token`
+**Status:** done (PR #225). **Type:** `fix:`. **Branch:** `fix/queue-claim-token`
 
 Schema change approved by the user ("Add the claim token"). Left over from plan 64.
 
@@ -46,7 +46,7 @@ removed and added again under a running download.
       and `cargo test --workspace` pass
 - [x] Changelog updated
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
 
 ## Known and left
 
