@@ -1,6 +1,6 @@
 # 65: history and stat: dates, totals and output formats
 
-**Status:** in review. **Type:** `fix:`. **Branch:** `fix/history-stat-dates`
+**Status:** done (PR #217). **Type:** `fix:`. **Branch:** `fix/history-stat-dates`
 
 ## Problem
 
@@ -39,7 +39,7 @@ paging, CSV quoting, bad dates, bad formats, totals, by-extension, and an empty 
       and `cargo test --workspace` pass
 - [x] Changelog and docs updated
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
 
 ## Known and left
 
