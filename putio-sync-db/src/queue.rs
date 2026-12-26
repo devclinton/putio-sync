@@ -453,6 +453,21 @@ impl<'a> QueueRepository<'a> {
         .await
     }
 
+    /// Mark `file_id` failed if its row is still `downloading`: the worker that held the
+    /// file reports that its download failed. A row paused, queued again or removed since
+    /// the worker claimed it is left as the person set it. Returns whether the row changed.
+    pub async fn fail_claimed(&self, file_id: impl Into<RemoteId>) -> DbResult<bool> {
+        let changed = self
+            .set_status_where(
+                &[file_id.into()],
+                QueueStatus::Failed,
+                "status = 'downloading'",
+                "Failed to update queue status",
+            )
+            .await?;
+        Ok(!changed.is_empty())
+    }
+
     /// Put the `downloading` rows among `file_ids` back to `pending`: the Pause local
     /// downloads switch stops them without pausing them. Returns the ids it changed.
     pub async fn unclaim_files(&self, file_ids: &[RemoteId]) -> DbResult<Vec<RemoteId>> {

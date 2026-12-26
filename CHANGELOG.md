@@ -59,6 +59,8 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Fixed
 
+- A file paused just as its download fails stays paused. The worker marked it failed
+  whatever its queue entry said by then, which undid the pause.
 - `putio-sync transfers add movie.magnet` adds the magnet link the file holds, as the docs
   have always said; it was refused as an invalid source. `transfers add --watch <folder>`
   without `--daemon` adds the folder's `.magnet` files too. A `.magnet` file that holds no
