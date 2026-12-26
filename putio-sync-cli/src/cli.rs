@@ -469,7 +469,11 @@ pub enum Commands {
         since: Option<String>,
 
         /// Show stats until date
-        #[arg(long = "until", value_name = "DATE", help = "Show stats until date")]
+        #[arg(
+            long = "until",
+            value_name = "DATE",
+            help = "Show stats until date (that day included)"
+        )]
         until: Option<String>,
 
         /// Output format
@@ -478,6 +482,8 @@ pub enum Commands {
             long = "output",
             value_name = "FORMAT",
             default_value = "table",
+            value_parser = ["table", "json"],
+            hide_possible_values = true,
             help = "Output format (table, json)"
         )]
         output: String,
@@ -529,7 +535,11 @@ pub enum Commands {
         since: Option<String>,
 
         /// Show history until date
-        #[arg(long = "until", value_name = "DATE", help = "Show history until date")]
+        #[arg(
+            long = "until",
+            value_name = "DATE",
+            help = "Show history until date (that day included)"
+        )]
         until: Option<String>,
 
         /// Limit number of results
@@ -557,6 +567,8 @@ pub enum Commands {
             long = "output",
             value_name = "FORMAT",
             default_value = "table",
+            value_parser = ["table", "json", "csv"],
+            hide_possible_values = true,
             help = "Output format (table, json, csv)"
         )]
         output: String,

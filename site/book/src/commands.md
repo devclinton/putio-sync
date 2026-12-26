@@ -334,7 +334,7 @@ putio-sync stat [OPTIONS]
 Options:
   --by-extension            Show breakdown by file extension
   --since <DATE>            Show stats since date (e.g., "2025-01-01")
-  --until <DATE>            Show stats until date
+  --until <DATE>            Show stats until date (that day included)
   -o, --output <FORMAT>     Output format: table, json [default: table]
 ```
 
@@ -381,7 +381,7 @@ putio-sync history [OPTIONS]
 Options:
   --action <ACTION>         Filter by action: downloaded, deleted
   --since <DATE>            Show history since date
-  --until <DATE>            Show history until date
+  --until <DATE>            Show history until date (that day included)
   -n, --limit <N>           Limit number of results [default: 50]
   --offset <N>              Offset for pagination [default: 0]
   -o, --output <FORMAT>     Output format: table, json, csv [default: table]

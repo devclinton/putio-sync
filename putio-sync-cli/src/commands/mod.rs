@@ -209,6 +209,27 @@ pub(crate) fn config_or_default(
         .map_err(|e| anyhow::anyhow!("Could not load config file {}: {e}", path.display()))
 }
 
+/// The first second (`--since`) or the last second (`--until`) of the day `date` names,
+/// in the form history timestamps are stored in, so that both bounds include their day.
+/// History timestamps are UTC, and so are these days.
+pub(crate) fn day_bound(date: Option<&str>, end_of_day: bool) -> anyhow::Result<Option<String>> {
+    let Some(date) = date else {
+        return Ok(None);
+    };
+    // 2025-01-15, 2025/01/15, 01/15/2025, 15-Jan-2025
+    let day = ["%Y-%m-%d", "%Y/%m/%d", "%m/%d/%Y", "%d-%b-%Y"]
+        .iter()
+        .find_map(|format| chrono::NaiveDate::parse_from_str(date, format).ok());
+    let Some(day) = day else {
+        anyhow::bail!(
+            "Invalid date format: '{}'. Expected format: YYYY-MM-DD",
+            date
+        );
+    };
+    let time = if end_of_day { "23:59:59" } else { "00:00:00" };
+    Ok(Some(format!("{} {time}", day.format("%Y-%m-%d"))))
+}
+
 /// The config at `path` (the default path without one) and that path, for a command
 /// that also saves a renewed sign-in to it. See [`config_or_default`].
 pub(crate) fn config_and_path(

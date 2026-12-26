@@ -59,6 +59,13 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Fixed
 
+- `history` and `stat`: `--until` includes the day it names. It stopped at the start of
+  that day in `history` and left the day out in `stat`, so asking for a single day
+  (`--since` and `--until` the same) showed nothing or only midnight's entries.
+- `history`: the "of N entries" total counts what `--since` and `--until` match, not the
+  whole history.
+- `history` and `stat` refuse an `--output` format they do not have. They printed the
+  table instead, which a script reading JSON could not tell from a result.
 - A file paused just as its download fails stays paused. The worker marked it failed
   whatever its queue entry said by then, which undid the pause.
 - `putio-sync transfers add movie.magnet` adds the magnet link the file holds, as the docs

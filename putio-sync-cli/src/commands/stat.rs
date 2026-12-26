@@ -44,8 +44,8 @@ pub async fn execute_stat(
     let config = load_config(config_path.clone())?;
 
     // Validate date formats
-    let since_date = validate_and_format_date(since.as_deref())?;
-    let until_date = validate_and_format_date(until.as_deref())?;
+    let since_date = super::day_bound(since.as_deref(), false)?;
+    let until_date = super::day_bound(until.as_deref(), true)?;
 
     // Initialize database
     let db_path = putio_sync_core::database::prepare(&config, config_path.as_deref()).await;
@@ -125,34 +125,6 @@ fn load_config(config_path: Option<PathBuf>) -> Result<Config> {
     });
 
     super::config_or_default(&path)
-}
-
-/// Validate and format date to ISO 8601
-fn validate_and_format_date(date_str: Option<&str>) -> Result<Option<String>> {
-    if let Some(date) = date_str {
-        // Try to parse various date formats and convert to ISO 8601
-        use chrono::NaiveDate;
-
-        let formats = vec![
-            "%Y-%m-%d", // 2025-01-15
-            "%Y/%m/%d", // 2025/01/15
-            "%m/%d/%Y", // 01/15/2025
-            "%d-%b-%Y", // 15-Jan-2025
-        ];
-
-        for format in &formats {
-            if let Ok(parsed_date) = NaiveDate::parse_from_str(date, format) {
-                return Ok(Some(parsed_date.format("%Y-%m-%d").to_string()));
-            }
-        }
-
-        anyhow::bail!(
-            "Invalid date format: '{}'. Expected format: YYYY-MM-DD",
-            date
-        );
-    }
-
-    Ok(None)
 }
 
 /// Display statistics in table format
@@ -385,19 +357,5 @@ mod tests {
         assert_eq!(format_count(999), "999");
         assert_eq!(format_count(1000), "1,000");
         assert_eq!(format_count(1234567), "1,234,567");
-    }
-
-    #[test]
-    fn test_validate_date_format() {
-        assert!(validate_and_format_date(None).unwrap().is_none());
-        assert_eq!(
-            validate_and_format_date(Some("2025-01-15")).unwrap(),
-            Some("2025-01-15".to_string())
-        );
-        assert_eq!(
-            validate_and_format_date(Some("2025/01/15")).unwrap(),
-            Some("2025-01-15".to_string())
-        );
-        assert!(validate_and_format_date(Some("invalid")).is_err());
     }
 }
