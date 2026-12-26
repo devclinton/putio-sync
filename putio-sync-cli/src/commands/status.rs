@@ -219,6 +219,18 @@ pub async fn execute_health(config_path: Option<PathBuf>) -> Result<()> {
         }
     }
 
+    // A held download folder stops every download: not healthy, whatever else is fine
+    if let Some(config) = &config {
+        let folder = DownloadFolder::check(config).await;
+        let mark = if folder.held.is_some() {
+            overall_healthy = false;
+            "❌"
+        } else {
+            "✅"
+        };
+        println!("{mark} {}", folder.line());
+    }
+
     if overall_healthy {
         println!("\n{}", t!("✅ System is healthy"));
         Ok(())
@@ -279,16 +291,6 @@ async fn generate_download_status(
     if let Some(config) = config {
         status.workers_configured = config.download.workers;
         read_queue_counts(&mut status, config, config_path).await;
-
-        // Check if target directory exists and is writable
-        let target_dir = &config.download.target_directory;
-        if target_dir.exists() && target_dir.is_dir() {
-            // Try to test write access
-            let test_file = target_dir.join(".putiosync_test");
-            if std::fs::write(&test_file, b"test").is_ok() {
-                let _ = std::fs::remove_file(&test_file);
-            }
-        }
 
         // Test API connectivity if auth is configured
         if let Some(ref auth) = config.auth {

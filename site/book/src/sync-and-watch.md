@@ -348,8 +348,10 @@ services:
     # Delete-after and file filters come from config.toml (download.delete_after_download,
     # download.whitelist_patterns): the daemon ignores --delete-after and --filter.
     healthcheck:
-      # `health` exits 0 when healthy and 1 on any warning or problem (it also fails
-      # on a config file that does not load)
+      # `health` exits 0 when healthy and 1 on any warning or problem. It also fails
+      # on a config file that does not load, and while the download folder is held
+      # (missing, not confirmed with `putio-sync folder confirm`, or not writable):
+      # nothing downloads then, and a restart does not fix it.
       test: ["CMD", "putio-sync", "health"]
       interval: 30s
       timeout: 10s

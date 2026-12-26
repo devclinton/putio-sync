@@ -59,6 +59,12 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Fixed
 
+- `health` fails when the download folder is held (missing, not confirmed, not
+  writable), and says why and what to do. It reported a healthy system while every
+  download was on hold. A container that uses `health` as its health check now shows
+  unhealthy until the folder is confirmed or the share is back. `status` no longer
+  writes a second test file into the download folder; the folder check's own
+  short-lived one is written only in a folder that is not held.
 - `login` changes only the sign-in in an existing config file. It rewrote the whole
   file, which dropped comments and settings from a newer version, replaced `~` paths
   with full ones and wrote out every default. The file is still made private (0600)
