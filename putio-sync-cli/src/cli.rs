@@ -1497,6 +1497,17 @@ pub enum QueueCommands {
         files: Vec<putio_sync_client::RemoteId>,
     },
 
+    /// Queue failed items again
+    #[command(about = "Queue failed items again")]
+    Retry {
+        /// File IDs to retry
+        #[arg(
+            value_name = "FILES",
+            help = "File IDs to retry (omit to retry every failed item)"
+        )]
+        files: Vec<putio_sync_client::RemoteId>,
+    },
+
     /// Remove items from queue
     #[command(about = "Remove items from queue")]
     Remove {

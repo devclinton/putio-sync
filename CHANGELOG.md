@@ -14,6 +14,9 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Added
 
+- `putio-sync queue retry [ids]` queues failed downloads again, in their old place; with
+  no ids, every failed one.
+
 - Settings, Downloads has a Tidy folders card for `[download.layout]`, with an example of
   where an episode and a film would land. `GET` and `PUT /settings/download` carry the
   same values as a `layout` object; a `PUT` without it leaves the layout as it is.
@@ -55,6 +58,13 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   a crafted database and `-wal` file pair could make queries return stale memory.
 
 ### Fixed
+
+- `putio-sync queue pause`, `resume`, `remove` and `priority` no longer report success for
+  an id that is not in the queue: they say which ids were left alone and why, and exit
+  with an error. `queue pause` now only pauses files that are waiting (a running download
+  was marked paused while it carried on; pause it in the web UI), and `queue resume` only
+  resumes paused ones, so it no longer queues a finished file again.
+  `queue resume` on a failed file used to retry it; use `queue retry`.
 
 - A watch folder file that reuses the name of one uploaded earlier, with different
   content, is uploaded. It was taken for the earlier file until the next restart: left
