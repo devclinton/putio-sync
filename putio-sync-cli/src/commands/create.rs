@@ -77,51 +77,84 @@ async fn add_sources(
         if is_magnet_link(source) {
             add_magnet_link(client, several, source, parent_id).await?;
         } else {
-            // `check_sources` took it for a .torrent file; one that went away since
-            // fails to be read
-            add_torrent_file(client, several, source, parent_id).await?;
+            // `check_sources` took it for a file; one that went away since fails to be read
+            add_file(client, several, std::path::Path::new(source), parent_id).await?;
         }
     }
 
     Ok(())
 }
 
-/// Refuse the first source that is neither a magnet link nor a .torrent file on disk
+/// Add a .torrent file, or the link a .magnet file holds
+async fn add_file(
+    client: &dyn Provider,
+    several: bool,
+    path: &std::path::Path,
+    parent_id: Option<i64>,
+) -> Result<()> {
+    if has_extension(path, "magnet") {
+        let link = magnet_in_file(path)?;
+        add_magnet_link(client, several, &link, parent_id).await
+    } else {
+        add_torrent_file(client, several, &path.to_string_lossy(), parent_id).await
+    }
+}
+
+/// The magnet link a .magnet file holds: its text, trimmed, as the watcher reads it
+fn magnet_in_file(path: &std::path::Path) -> Result<String> {
+    let text = std::fs::read_to_string(path)
+        .with_context(|| format!("Failed to read {}", path.display()))?;
+    let link = text.trim();
+    if !link.starts_with("magnet:") {
+        anyhow::bail!(
+            "{} does not hold a magnet link: its text must start with magnet:",
+            path.display()
+        );
+    }
+    Ok(link.to_string())
+}
+
+/// Refuse the first source that is neither a magnet link nor a .torrent or .magnet file
+/// on disk
 fn check_sources(sources: &[String]) -> Result<()> {
     sources.iter().try_for_each(|source| check_source(source))
 }
 
-/// What is wrong with `source`, in the words of what it looks like: a .torrent file that
-/// is not there, a folder, a file of another kind, or nothing this command takes
+/// What is wrong with `source`, in the words of what it looks like: a .torrent or .magnet
+/// file that is not there, a folder, a file of another kind, a .magnet file with no link
+/// in it, or nothing this command takes
 fn check_source(source: &str) -> Result<()> {
     if is_magnet_link(source) {
         return Ok(());
     }
     let path = std::path::Path::new(source);
-    let torrent = has_torrent_extension(path);
+    let magnet = has_extension(path, "magnet");
+    let known = magnet || has_extension(path, "torrent");
     if path.is_dir() {
         anyhow::bail!(
-            "{} is a folder. Use --watch \"{}\" to add the .torrent files in it",
+            "{} is a folder. Use --watch \"{}\" to add the .torrent and .magnet files in it",
             path.display(),
             path.display()
         );
     }
-    match (path.exists(), torrent) {
+    match (path.exists(), known) {
+        // A .magnet file with no link in it is refused now, before anything is sent
+        (true, true) if magnet => magnet_in_file(path).map(|_| ()),
         (true, true) => Ok(()),
-        (true, false) => anyhow::bail!("{} is not a .torrent file", path.display()),
+        (true, false) => anyhow::bail!("{} is not a .torrent or .magnet file", path.display()),
         (false, true) => anyhow::bail!("File not found: {}", path.display()),
         (false, false) => anyhow::bail!(
-            "Invalid source: '{}'. Must be a magnet link (magnet:?...) or .torrent file",
+            "Invalid source: '{}'. Must be a magnet link (magnet:?...), a .torrent file or a .magnet file",
             source
         ),
     }
 }
 
-/// `.torrent`, in any case
-fn has_torrent_extension(path: &std::path::Path) -> bool {
+/// Whether `path` ends in `.extension`, in any case
+fn has_extension(path: &std::path::Path, extension: &str) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
+        .is_some_and(|e| e.eq_ignore_ascii_case(extension))
 }
 
 /// Check if a string is a magnet link
@@ -207,6 +240,7 @@ async fn process_watch_directories(
 ) -> Result<()> {
     info!("Processing watch directories");
 
+    let mut skipped = 0;
     for dir in watch_dirs {
         if !dir.exists() {
             eprintln!(
@@ -226,27 +260,39 @@ async fn process_watch_directories(
 
         debug!("Scanning directory: {}", dir.display());
 
-        // Find all .torrent files in the directory
+        // Find all .torrent and .magnet files in the directory
         let torrent_files = find_torrent_files(dir)?;
 
         if torrent_files.is_empty() {
-            println!("{}", t!("No .torrent files found in {0}", dir.display()));
+            println!(
+                "{}",
+                t!("No .torrent or .magnet files found in {0}", dir.display())
+            );
         } else {
             println!(
                 "{}",
                 t!(
-                    "Found {0} .torrent file(s) in {1}",
+                    "Found {0} .torrent or .magnet file(s) in {1}",
                     torrent_files.len(),
                     dir.display()
                 )
             );
 
             for file in torrent_files {
-                add_torrent_file(client, several, &file.to_string_lossy(), parent_id).await?;
+                // A .magnet file with no link in it is left where it is, and the scan goes on
+                if let Err(e) = check_source(&file.to_string_lossy()) {
+                    eprintln!("{}", t!("Warning: {0}", format!("{e:#}")));
+                    skipped += 1;
+                    continue;
+                }
+                add_file(client, several, &file, parent_id).await?;
             }
         }
     }
 
+    if skipped > 0 {
+        anyhow::bail!("{skipped} file(s) in the watched folders were skipped");
+    }
     Ok(())
 }
 
@@ -268,7 +314,7 @@ async fn watch_daemon(
     Ok(())
 }
 
-/// Find all .torrent files in a directory (non-recursive)
+/// Find all .torrent and .magnet files in a directory (non-recursive), by name
 fn find_torrent_files(dir: &PathBuf) -> Result<Vec<PathBuf>> {
     let mut torrent_files = Vec::new();
 
@@ -276,14 +322,12 @@ fn find_torrent_files(dir: &PathBuf) -> Result<Vec<PathBuf>> {
         let entry = entry?;
         let path = entry.path();
 
-        if path.is_file() {
-            if let Some(ext) = path.extension() {
-                if ext == "torrent" {
-                    torrent_files.push(path);
-                }
-            }
+        if path.is_file() && (has_extension(&path, "torrent") || has_extension(&path, "magnet")) {
+            torrent_files.push(path);
         }
     }
+    // The folder lists in no order of its own
+    torrent_files.sort();
 
     Ok(torrent_files)
 }
