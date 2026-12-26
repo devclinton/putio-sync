@@ -202,3 +202,24 @@ async fn a_file_removed_while_its_download_fails_stays_removed() {
     .await;
     assert_eq!(after, None);
 }
+
+/// A file cancelled through the API goes back to waiting while its first download is
+/// still running, and a second worker claims it. When the first download then fails,
+/// the row is the second worker's: it stays downloading (plan 69).
+#[tokio::test]
+async fn a_failure_does_not_settle_a_later_claim_of_the_same_file() {
+    let after = fail_while(|db| async move {
+        db.queue()
+            .update_status(ID, QueueStatus::Pending)
+            .await
+            .unwrap();
+        let second = db.queue().claim_next_pending().await.unwrap();
+        assert!(second.is_some(), "the second worker found nothing to claim");
+    })
+    .await;
+    assert_eq!(
+        after.as_deref(),
+        Some("downloading"),
+        "the first worker's failure settled the second worker's claim"
+    );
+}

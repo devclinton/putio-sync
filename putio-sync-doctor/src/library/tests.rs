@@ -70,6 +70,7 @@ fn queued(file_id: i64, status: &str) -> QueueItem {
         save_as: None,
         fixed_path: false,
         redownload: false,
+        claim: 0,
     }
 }
 

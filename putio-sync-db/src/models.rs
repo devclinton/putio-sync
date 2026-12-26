@@ -78,6 +78,11 @@ pub struct QueueItem {
     /// (feature 034)
     #[sqlx(default)]
     pub redownload: bool,
+    /// The token of the claim a worker holds on this row, new for each claim; 0 when no
+    /// claim was made since the column was added (plan 69). Internal: never sent out.
+    #[sqlx(default)]
+    #[serde(skip)]
+    pub claim: i64,
 }
 
 impl QueueItem {

@@ -185,7 +185,9 @@ impl<'a> QueueRepository<'a> {
         sqlx::query_as::<_, QueueItem>(
             r#"
             UPDATE download_queue
-            SET status = 'downloading', updated_at = CURRENT_TIMESTAMP
+            SET status = 'downloading', updated_at = CURRENT_TIMESTAMP,
+                -- A new token for each claim; never 0, which means unclaimed
+                claim = (SELECT CASE WHEN r = 0 THEN 1 ELSE r END FROM (SELECT random() AS r))
             WHERE file_id = (
                 SELECT file_id FROM download_queue
                 WHERE status = 'pending' AND file_size <= ?
@@ -453,19 +455,22 @@ impl<'a> QueueRepository<'a> {
         .await
     }
 
-    /// Mark `file_id` failed if its row is still `downloading`: the worker that held the
-    /// file reports that its download failed. A row paused, queued again or removed since
-    /// the worker claimed it is left as the person set it. Returns whether the row changed.
-    pub async fn fail_claimed(&self, file_id: impl Into<RemoteId>) -> DbResult<bool> {
-        let changed = self
-            .set_status_where(
-                &[file_id.into()],
-                QueueStatus::Failed,
-                "status = 'downloading'",
-                "Failed to update queue status",
-            )
-            .await?;
-        Ok(!changed.is_empty())
+    /// Mark `file_id` failed if its row is still `downloading` under `claim`, the token
+    /// [`claim_next_pending_fitting`](Self::claim_next_pending_fitting) returned to the
+    /// worker reporting the failure. A row paused, queued again, removed or claimed again
+    /// by another worker since is left alone. Returns whether the row changed.
+    pub async fn fail_claimed(&self, file_id: impl Into<RemoteId>, claim: i64) -> DbResult<bool> {
+        let file_id: RemoteId = file_id.into();
+        let changed = sqlx::query(
+            "UPDATE download_queue SET status = 'failed', updated_at = CURRENT_TIMESTAMP \
+             WHERE file_id = ? AND status = 'downloading' AND claim = ?",
+        )
+        .bind(&file_id)
+        .bind(claim)
+        .execute(self.pool)
+        .await
+        .map_err(tracked(DbOp::Queue, "Failed to update queue status"))?;
+        Ok(changed.rows_affected() > 0)
     }
 
     /// Put the `downloading` rows among `file_ids` back to `pending`: the Pause local
