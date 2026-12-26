@@ -4165,16 +4165,17 @@ impl DownloadManager {
                             }
                         }
 
-                        // Update queue status to completed and remove
-                        if let Err(e) = queue_repo
-                            .update_status(file_id.clone(), QueueStatus::Completed)
-                            .await
-                        {
-                            warn!("Failed to update queue status to completed: {}", e);
-                        }
-
-                        if let Err(e) = queue_repo.remove(file_id.clone()).await {
-                            warn!("Failed to remove completed item from queue: {}", e);
+                        // Out of the queue, but only the row this worker claimed: one
+                        // cancelled and queued again, or claimed again, is not ours
+                        match queue_repo.complete_claimed(file_id.clone(), claim).await {
+                            Ok(true) => {}
+                            Ok(false) => debug!(
+                                file_id = file_id.log(),
+                                "Queue row changed hands while the download finished; left as it is"
+                            ),
+                            Err(e) => {
+                                warn!("Failed to remove completed item from queue: {}", e)
+                            }
                         }
                         locked(&self.transient_failures).remove(&file_id);
 

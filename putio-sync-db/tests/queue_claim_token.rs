@@ -96,3 +96,43 @@ async fn an_old_database_gets_the_column_and_can_be_opened_twice() {
     let claimed = a.queue().claim_next_pending().await.unwrap().unwrap();
     assert_ne!(claimed.claim, 0);
 }
+
+/// A finished download takes its row out only under its own claim (plan 71)
+#[tokio::test]
+async fn a_completion_removes_the_row_only_under_its_claim() {
+    let (_dir, db) = db_with_one_row().await;
+    let queue = db.queue();
+    let first = queue.claim_next_pending().await.unwrap().unwrap();
+    queue.update_status(7, QueueStatus::Pending).await.unwrap();
+    let second = queue.claim_next_pending().await.unwrap().unwrap();
+    assert!(!queue.complete_claimed(7, first.claim).await.unwrap());
+    assert_eq!(status(&db).await, "downloading");
+    assert!(queue.complete_claimed(7, second.claim).await.unwrap());
+    assert!(queue.get_by_file_id(7).await.unwrap().is_none());
+}
+
+/// Removed and queued again: the new row has no claim yet, and stays
+#[tokio::test]
+async fn a_completion_leaves_a_row_queued_again() {
+    let (_dir, db) = db_with_one_row().await;
+    let queue = db.queue();
+    let first = queue.claim_next_pending().await.unwrap().unwrap();
+    queue.remove(7).await.unwrap();
+    queue
+        .add(7, "a.mkv", 10, "", "", 0, QueueStatus::Pending)
+        .await
+        .unwrap();
+    assert!(!queue.complete_claimed(7, first.claim).await.unwrap());
+    assert_eq!(status(&db).await, "pending");
+}
+
+/// Paused as it finished: the file is there, so the row goes
+#[tokio::test]
+async fn a_completion_removes_a_row_paused_under_the_same_claim() {
+    let (_dir, db) = db_with_one_row().await;
+    let queue = db.queue();
+    let first = queue.claim_next_pending().await.unwrap().unwrap();
+    queue.update_status(7, QueueStatus::Paused).await.unwrap();
+    assert!(queue.complete_claimed(7, first.claim).await.unwrap());
+    assert!(queue.get_by_file_id(7).await.unwrap().is_none());
+}

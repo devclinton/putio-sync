@@ -473,6 +473,27 @@ impl<'a> QueueRepository<'a> {
         Ok(changed.rows_affected() > 0)
     }
 
+    /// Take `file_id` out of the queue after its download finished, if its row still
+    /// carries `claim`, the token the finishing worker was given (plan 71). The row's
+    /// status does not matter: a pause or a stop of the queue that came as the download
+    /// finished changes nothing, the file is there. A row removed and queued again, or
+    /// claimed again by another worker, has another token and stays. Returns whether a
+    /// row was removed.
+    pub async fn complete_claimed(
+        &self,
+        file_id: impl Into<RemoteId>,
+        claim: i64,
+    ) -> DbResult<bool> {
+        let file_id: RemoteId = file_id.into();
+        let removed = sqlx::query("DELETE FROM download_queue WHERE file_id = ? AND claim = ?")
+            .bind(&file_id)
+            .bind(claim)
+            .execute(self.pool)
+            .await
+            .map_err(tracked(DbOp::Queue, "Failed to remove from queue"))?;
+        Ok(removed.rows_affected() > 0)
+    }
+
     /// Put the `downloading` rows among `file_ids` back to `pending`: the Pause local
     /// downloads switch stops them without pausing them. Returns the ids it changed.
     pub async fn unclaim_files(&self, file_ids: &[RemoteId]) -> DbResult<Vec<RemoteId>> {

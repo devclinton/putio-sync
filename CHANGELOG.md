@@ -59,6 +59,9 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Fixed
 
+- A download that finished takes only its own queue row out of the queue. When the row
+  was cancelled and queued again, or claimed by another worker, while the download was
+  finishing, the new row was removed.
 - Cancelling a download (**Stop and remove** on the Queue page,
   `DELETE /local/downloads/{id}`) stops it, deletes the partial file and takes the file
   out of the queue, as the button says. It set the file back to waiting without
