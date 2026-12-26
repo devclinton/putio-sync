@@ -59,6 +59,10 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Fixed
 
+- `putio-sync transfers add` says "File not found" for a `.torrent` file that is not
+  there, instead of "Invalid source", and has its own message for a folder and for a file
+  of another kind. Every source is checked before anything is sent, so a typo in the last
+  one no longer fails after the earlier ones were added.
 - `putio-sync queue pause`, `resume`, `remove` and `priority` no longer report success for
   an id that is not in the queue: they say which ids were left alone and why, and exit
   with an error. `queue pause` now only pauses files that are waiting (a running download
