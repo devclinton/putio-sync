@@ -1,6 +1,6 @@
 # 64: A download that fails does not undo a pause
 
-**Status:** in review. **Type:** `fix:`. **Branch:** `fix/failed-download-keeps-pause`
+**Status:** done (PR #215). **Type:** `fix:`. **Branch:** `fix/failed-download-keeps-pause`
 
 ## Problem
 
@@ -35,7 +35,7 @@ waiting or removed when that was done while the download was failing.
       and `cargo test --workspace` pass
 - [x] Changelog updated
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
 
 ## Review
 
