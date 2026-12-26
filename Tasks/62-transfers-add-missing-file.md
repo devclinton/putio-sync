@@ -1,6 +1,6 @@
 # 62: `transfers add` says a missing .torrent file is missing
 
-**Status:** in review. **Type:** `fix:`. **Branch:** `fix/transfers-add-missing-file`
+**Status:** done (PR #211). **Type:** `fix:`. **Branch:** `fix/transfers-add-missing-file`
 
 ## Problem
 
@@ -33,7 +33,7 @@ past the check.
       and `cargo test --workspace` pass
 - [x] Changelog updated
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
 
 ## Review
 
