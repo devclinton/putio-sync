@@ -48,8 +48,8 @@ pub async fn execute_history(
     };
 
     // Validate and format dates
-    let since_date = validate_and_format_date(since.as_deref())?;
-    let until_date = validate_and_format_date(until.as_deref())?;
+    let since_date = super::day_bound(since.as_deref(), false)?;
+    let until_date = super::day_bound(until.as_deref(), true)?;
 
     // Initialize database
     let db_path = putio_sync_core::database::prepare(&config, config_path.as_deref()).await;
@@ -61,9 +61,9 @@ pub async fn execute_history(
 
     let history_repo = HistoryRepository::new(db.pool());
 
-    // Get total count for pagination info
+    // How many entries the filters match, for the footer
     let total_count = history_repo
-        .count(action_filter, None)
+        .count_by_date(since_date.as_deref(), until_date.as_deref(), action_filter)
         .await
         .context("Failed to count history entries")?;
 
@@ -135,34 +135,6 @@ fn parse_action(action_str: &str) -> Result<HistoryAction> {
             e
         )
     })
-}
-
-/// Validate and format date to ISO 8601
-fn validate_and_format_date(date_str: Option<&str>) -> Result<Option<String>> {
-    if let Some(date) = date_str {
-        use chrono::NaiveDate;
-
-        let formats = vec![
-            "%Y-%m-%d", // 2025-01-15
-            "%Y/%m/%d", // 2025/01/15
-            "%m/%d/%Y", // 01/15/2025
-            "%d-%b-%Y", // 15-Jan-2025
-        ];
-
-        for format in &formats {
-            if let Ok(parsed_date) = NaiveDate::parse_from_str(date, format) {
-                // Return in ISO 8601 format with time
-                return Ok(Some(format!("{} 00:00:00", parsed_date.format("%Y-%m-%d"))));
-            }
-        }
-
-        anyhow::bail!(
-            "Invalid date format: '{}'. Expected format: YYYY-MM-DD",
-            date
-        );
-    }
-
-    Ok(None)
 }
 
 /// Format timestamp for display
@@ -472,19 +444,5 @@ mod tests {
         assert!(parse_action("downloaded").is_ok());
         assert!(parse_action("deleted").is_ok());
         assert!(parse_action("invalid").is_err());
-    }
-
-    #[test]
-    fn test_validate_date_format() {
-        assert!(validate_and_format_date(None).unwrap().is_none());
-        assert_eq!(
-            validate_and_format_date(Some("2025-01-15")).unwrap(),
-            Some("2025-01-15 00:00:00".to_string())
-        );
-        assert_eq!(
-            validate_and_format_date(Some("2025/01/15")).unwrap(),
-            Some("2025-01-15 00:00:00".to_string())
-        );
-        assert!(validate_and_format_date(Some("invalid")).is_err());
     }
 }

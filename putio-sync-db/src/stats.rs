@@ -110,7 +110,7 @@ impl<'a> StatsRepository<'a> {
         query.push_str(
             r#"
             GROUP BY extension
-            ORDER BY total_bytes DESC
+            ORDER BY total_bytes DESC, extension
             "#,
         );
 

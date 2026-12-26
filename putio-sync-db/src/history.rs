@@ -240,25 +240,10 @@ impl<'a> HistoryRepository<'a> {
         limit: i64,
         offset: i64,
     ) -> DbResult<Vec<DownloadHistory>> {
-        let mut query = String::from("SELECT * FROM download_history WHERE 1=1");
-        let mut bindings: Vec<String> = Vec::new();
+        let (filter, bindings) = date_filters(since, until, action);
+        let mut query = format!("SELECT * FROM download_history WHERE 1=1{filter}");
 
-        if let Some(since_date) = since {
-            query.push_str(" AND timestamp >= ?");
-            bindings.push(since_date.to_string());
-        }
-
-        if let Some(until_date) = until {
-            query.push_str(" AND timestamp <= ?");
-            bindings.push(until_date.to_string());
-        }
-
-        if let Some(action_filter) = &action {
-            query.push_str(" AND action = ?");
-            bindings.push(action_filter.to_string());
-        }
-
-        query.push_str(" ORDER BY timestamp DESC LIMIT ? OFFSET ?");
+        query.push_str(" ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?");
 
         let mut q = sqlx::query_as::<_, DownloadHistory>(sqlx::AssertSqlSafe(query.as_str()));
         for binding in &bindings {
@@ -272,6 +257,27 @@ impl<'a> HistoryRepository<'a> {
             .map_err(tracked(DbOp::History, "Failed to query history by date"))?;
 
         Ok(history)
+    }
+
+    /// Count history entries matching the same filters as [`Self::query_by_date`]: both
+    /// bounds are inclusive and in the stored `YYYY-MM-DD HH:MM:SS` form
+    pub async fn count_by_date(
+        &self,
+        since: Option<&str>,
+        until: Option<&str>,
+        action: Option<HistoryAction>,
+    ) -> DbResult<i64> {
+        let (filter, bindings) = date_filters(since, until, action);
+        let sql = format!("SELECT COUNT(*) FROM download_history WHERE 1=1{filter}");
+        let mut q = sqlx::query_as::<_, (i64,)>(sqlx::AssertSqlSafe(sql.as_str()));
+        for binding in bindings {
+            q = q.bind(binding);
+        }
+        let count = q
+            .fetch_one(self.pool)
+            .await
+            .map_err(tracked(DbOp::History, "Failed to count history by date"))?;
+        Ok(count.0)
     }
 
     /// Count history entries matching the same filters as [`Self::query`]
@@ -352,6 +358,30 @@ fn filters(action: Option<HistoryAction>, name: Option<&str>) -> (String, Vec<St
     if let Some(name) = name.filter(|n| !n.is_empty()) {
         sql.push_str(" AND LOWER(filename) LIKE ? ESCAPE '\\'");
         bindings.push(like_pattern(name));
+    }
+    (sql, bindings)
+}
+
+/// The `WHERE` additions and their values for a time range (both bounds inclusive) and
+/// an action
+fn date_filters(
+    since: Option<&str>,
+    until: Option<&str>,
+    action: Option<HistoryAction>,
+) -> (String, Vec<String>) {
+    let mut sql = String::new();
+    let mut bindings = Vec::new();
+    if let Some(since) = since {
+        sql.push_str(" AND timestamp >= ?");
+        bindings.push(since.to_string());
+    }
+    if let Some(until) = until {
+        sql.push_str(" AND timestamp <= ?");
+        bindings.push(until.to_string());
+    }
+    if let Some(action) = action {
+        sql.push_str(" AND action = ?");
+        bindings.push(action.to_string());
     }
     (sql, bindings)
 }
