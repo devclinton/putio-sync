@@ -27,6 +27,9 @@ pub async fn execute_create(
         anyhow::bail!("No sources or watch directories specified. Provide torrent files, magnet links, or watch directories.");
     }
 
+    // Every source is checked before signing in, so a typo in the last one sends nothing
+    check_sources(&sources)?;
+
     let (config, path) = super::config_and_path(config_path)?;
     // Saving into a folder needs a provider with folders
     let needs: &[Feature] = if parent_id.is_some_and(|id| id != 0) {
@@ -73,28 +76,57 @@ async fn add_sources(
         // Detect if source is a file or magnet link
         if is_magnet_link(source) {
             add_magnet_link(client, several, source, parent_id).await?;
-        } else if is_torrent_file(source) {
-            add_torrent_file(client, several, source, parent_id).await?;
         } else {
-            anyhow::bail!(
-                "Invalid source: '{}'. Must be a magnet link (magnet:?...) or .torrent file",
-                source
-            );
+            // `check_sources` took it for a .torrent file; one that went away since
+            // fails to be read
+            add_torrent_file(client, several, source, parent_id).await?;
         }
     }
 
     Ok(())
 }
 
+/// Refuse the first source that is neither a magnet link nor a .torrent file on disk
+fn check_sources(sources: &[String]) -> Result<()> {
+    sources.iter().try_for_each(|source| check_source(source))
+}
+
+/// What is wrong with `source`, in the words of what it looks like: a .torrent file that
+/// is not there, a folder, a file of another kind, or nothing this command takes
+fn check_source(source: &str) -> Result<()> {
+    if is_magnet_link(source) {
+        return Ok(());
+    }
+    let path = std::path::Path::new(source);
+    let torrent = has_torrent_extension(path);
+    if path.is_dir() {
+        anyhow::bail!(
+            "{} is a folder. Use --watch \"{}\" to add the .torrent files in it",
+            path.display(),
+            path.display()
+        );
+    }
+    match (path.exists(), torrent) {
+        (true, true) => Ok(()),
+        (true, false) => anyhow::bail!("{} is not a .torrent file", path.display()),
+        (false, true) => anyhow::bail!("File not found: {}", path.display()),
+        (false, false) => anyhow::bail!(
+            "Invalid source: '{}'. Must be a magnet link (magnet:?...) or .torrent file",
+            source
+        ),
+    }
+}
+
+/// `.torrent`, in any case
+fn has_torrent_extension(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
+}
+
 /// Check if a string is a magnet link
 fn is_magnet_link(s: &str) -> bool {
     s.starts_with("magnet:?")
-}
-
-/// Check if a string is a .torrent file path
-fn is_torrent_file(s: &str) -> bool {
-    let path = std::path::Path::new(s);
-    path.exists() && path.extension().and_then(|e| e.to_str()) == Some("torrent")
 }
 
 /// Add a magnet link
@@ -124,16 +156,6 @@ async fn add_torrent_file(
 ) -> Result<()> {
     let path = std::path::Path::new(file_path);
     info!("Adding .torrent file: {}", path.display());
-
-    // Verify file exists
-    if !path.exists() {
-        anyhow::bail!("File not found: {}", path.display());
-    }
-
-    // Verify file extension
-    if path.extension().and_then(|e| e.to_str()) != Some("torrent") {
-        anyhow::bail!("Invalid file extension. Expected .torrent file");
-    }
 
     let bytes =
         std::fs::read(path).with_context(|| format!("Failed to read {}", path.display()))?;
