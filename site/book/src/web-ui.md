@@ -422,7 +422,7 @@ addresses, for a plugin server or an indexer on the same machine.
 | `GET /active` | The Active pipeline: items by stage and state (each with `waiting`, as on queue rows), counts, `nas_paused` and `recently_finished` |
 | `POST /active/{pause,resume}` | `{"keys": ["transfer:12", ...]}`: pause or resume items; one result per key |
 | `POST /local/queue/{file_id}/{move_up,move_down,move_first,move_last,skip}` | Reorder or skip one item |
-| `GET /local/downloads`, `DELETE /local/downloads/{id}` | Active downloads; cancel one (404 if unknown) |
+| `GET /local/downloads`, `DELETE /local/downloads/{id}` | Active downloads; cancel one: stop it, delete the partial file and take it out of the queue (404 if unknown) |
 | `GET /putio/files?parent_id=`, `GET /putio/files/{id}` | Browse Put.io |
 | `DELETE /putio/files/{id}` | Delete from Put.io; 409 when the file is queued, downloading or paused |
 | `POST /putio/files/delete` | `{"file_ids": [1, 2]}`: delete several with one Put.io call; 409 (nothing deleted, names in `details`) when any is queued, downloading or paused; 400 for an empty list |

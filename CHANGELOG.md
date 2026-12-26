@@ -59,6 +59,11 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Fixed
 
+- Cancelling a download (**Stop and remove** on the Queue page,
+  `DELETE /local/downloads/{id}`) stops it, deletes the partial file and takes the file
+  out of the queue, as the button says. It set the file back to waiting without
+  stopping it, so the download went on and the file was downloaded again. Radarr/Sonarr
+  removals that cancel a running download stop it too.
 - With two or more download workers, a file cancelled while downloading and picked up
   again by another worker is no longer marked failed when the first download fails.
   Each claim of a queue entry now carries its own token, and a worker settles only its

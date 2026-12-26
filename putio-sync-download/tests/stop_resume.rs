@@ -321,3 +321,116 @@ async fn a_stopped_download_frees_its_slot_for_the_next_file() {
     );
     assert!(part.exists());
 }
+
+/// Cancelling a running download (the web UI's "Stop and remove", plan 70) stops it,
+/// deletes its partial file and takes the file out of the queue: nothing is downloaded
+/// again, completed or marked failed
+#[tokio::test]
+async fn cancel_stops_a_running_download_deletes_the_partial_and_drops_the_row() {
+    let (url, seen) = slow_server().await;
+    let (dir, db, manager) = setup(&url, 1).await;
+    db.queue()
+        .add(1, "file1.mkv", SIZE as i64, "", "", 0, QueueStatus::Pending)
+        .await
+        .unwrap();
+    let failed_before = failures();
+
+    let worker = manager.clone();
+    let run = tokio::spawn(async move { worker.process_queue().await });
+    let part = partial(dir.path(), 1);
+    wait_for(Duration::from_secs(5), "the download to start", || {
+        requested(&seen, 1)
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    manager.cancel_download(1).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), run)
+        .await
+        .expect("the download stops within 5 s")
+        .unwrap()
+        .unwrap();
+
+    assert!(!part.exists(), "the partial file was kept");
+    assert!(!dir.path().join("file1.mkv").exists());
+    assert!(db.queue().get_by_file_id(1).await.unwrap().is_none());
+    assert!(db
+        .downloads()
+        .find_by_file_id(1)
+        .await
+        .unwrap()
+        .is_none_or(|d| d.status != "completed"));
+    assert_eq!(failures(), failed_before, "a cancel is not a failure");
+
+    // Nothing is left to claim, and no more bytes are asked for
+    assert!(!manager.process_queue().await.unwrap());
+    let asked = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|s| s.path == "/files/1/download")
+        .count();
+    assert_eq!(asked, 1);
+}
+
+/// A cancel of a file that is waiting, not running, takes it out of the queue
+#[tokio::test]
+async fn cancel_of_a_waiting_file_drops_the_row() {
+    let (url, seen) = slow_server().await;
+    let (_dir, db, manager) = setup(&url, 1).await;
+    db.queue()
+        .add(1, "file1.mkv", SIZE as i64, "", "", 0, QueueStatus::Pending)
+        .await
+        .unwrap();
+    manager.cancel_download(1).await.unwrap();
+    assert!(db.queue().get_by_file_id(1).await.unwrap().is_none());
+    assert!(!manager.process_queue().await.unwrap());
+    assert!(!requested(&seen, 1));
+}
+
+/// A download that continues a shorter file found at the real name, cancelled: that file
+/// was not started by this download, so it is put back at its name, never deleted
+#[tokio::test]
+async fn cancel_puts_back_a_file_it_was_continuing_and_deletes_nothing() {
+    let (url, seen) = slow_server().await;
+    let (dir, db, manager) = setup(&url, 1).await;
+    let found = dir.path().join("file1.mkv");
+    let start: Vec<u8> = (0..4 * CHUNK).map(byte).collect();
+    std::fs::write(&found, &start).unwrap();
+    db.queue()
+        .add(1, "file1.mkv", SIZE as i64, "", "", 0, QueueStatus::Pending)
+        .await
+        .unwrap();
+
+    let worker = manager.clone();
+    let run = tokio::spawn(async move { worker.process_queue().await });
+    wait_for(Duration::from_secs(5), "the download to start", || {
+        requested(&seen, 1)
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    manager.cancel_download(1).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), run)
+        .await
+        .expect("the download stops within 5 s")
+        .unwrap()
+        .unwrap();
+
+    // It continued from the file's end, and the file is back, starting as it did
+    let ranges: Vec<Option<String>> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|s| s.path == "/files/1/download")
+        .map(|s| s.range.clone())
+        .collect();
+    assert_eq!(
+        ranges,
+        [Some(format!("bytes={}-{}", start.len(), SIZE - 1))]
+    );
+    let now = std::fs::read(&found).expect("the file it continued was deleted");
+    assert!(now.len() >= start.len() && now.len() < SIZE);
+    assert_eq!(&now[..start.len()], &start[..]);
+    assert!(!partial(dir.path(), 1).exists());
+    assert!(db.queue().get_by_file_id(1).await.unwrap().is_none());
+}

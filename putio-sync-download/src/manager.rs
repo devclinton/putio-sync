@@ -2157,6 +2157,41 @@ impl DownloadManager {
                     keep_remote: !recorded,
                 })
             }
+            Err(DownloadError::Stopped)
+                if self
+                    .stop_signal(file_id.clone())
+                    .is_some_and(|signal| signal.is_cancelled()) =>
+            {
+                if matches!(outcome, Some((ExistingOutcome::Resumed, _))) {
+                    // The partial was a file found at the real name, not one this
+                    // download started: it goes back where it was found
+                    match tokio::fs::rename(&temp_path, &target_path).await {
+                        Ok(()) => info!(
+                            file_id = file_id.log(),
+                            name = %filename,
+                            "Download cancelled; the file it continued is back at its name"
+                        ),
+                        Err(e) => warn!(
+                            file_id = file_id.log(),
+                            error = %e,
+                            "Download cancelled; could not put the file it continued back \
+                             at its name, so it is kept as a partial file"
+                        ),
+                    }
+                    return Err(DownloadError::Stopped);
+                }
+                match tokio::fs::remove_file(&temp_path).await {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => warn!(
+                        file_id = file_id.log(),
+                        error = %e,
+                        "Could not delete the partial file of a cancelled download"
+                    ),
+                }
+                info!(file_id = file_id.log(), name = %filename, "Download cancelled; partial file deleted");
+                Err(DownloadError::Stopped)
+            }
             Err(DownloadError::Stopped) => {
                 info!(file_id = file_id.log(), name = %filename, "Download stopped; partial file kept");
                 if tokio::fs::metadata(&temp_path)
@@ -3756,17 +3791,18 @@ impl DownloadManager {
         let _busy = BusyGuard::new();
         let file_id = queue_item.file_id.clone();
         let _stop = self.register_stop(file_id.clone());
-        // A pause between the claim and the registration above found no signal to stop
-        if queue_repo
-            .get_by_file_id(file_id.clone())
-            .await
-            .ok()
-            .flatten()
-            .is_some_and(|row| row.status != "downloading")
-        {
+        // A pause, cancel or new claim between the claim and the registration above found
+        // no signal to stop: the row is no longer this worker's to download
+        let still_ours = match queue_repo.get_by_file_id(file_id.clone()).await {
+            Ok(Some(row)) => row.status == "downloading" && row.claim == queue_item.claim,
+            Ok(None) => false,
+            // Unknown: go on, as before the check existed
+            Err(_) => true,
+        };
+        if !still_ours {
             debug!(
                 file_id = file_id.log(),
-                "Claimed row was paused before it started"
+                "Claimed row was paused, cancelled or claimed again before it started"
             );
             return Ok(true);
         }
@@ -4654,26 +4690,25 @@ impl DownloadManager {
         Ok(active_downloads.into_iter().find(|d| d.file_id == file_id))
     }
 
-    /// Cancel an active download
-    ///
-    /// Updates the queue item status to 'pending' so it won't be processed by workers.
-    /// Note: This doesn't forcefully stop an in-progress download, but marks it to not
-    /// be retried. The current download will complete or fail naturally.
+    /// Cancel a download (plan 70): take the file out of the queue, and stop it if it is
+    /// running. A stopped download deletes its own partial file, so nothing removes a
+    /// file that is still being written. Nothing is marked done or failed, and the
+    /// provider keeps its copy; the next sync may queue the file again.
     pub async fn cancel_download(&self, file_id: impl Into<RemoteId>) -> DownloadResult<()> {
         let file_id: RemoteId = file_id.into();
         let db = self.database.as_ref().ok_or_else(|| {
             DownloadError::InternalError("Database required for cancel operation".to_string())
         })?;
 
-        let queue_repo = db.queue();
-
-        // Update status to pending (effectively pausing it)
-        queue_repo
-            .update_status(file_id.clone(), QueueStatus::Pending)
-            .await
-            .map_err(|e| {
-                DownloadError::InternalError(format!("Failed to cancel download: {}", e))
-            })?;
+        // The row first: no worker can claim the file again once it is gone
+        db.queue().remove(file_id.clone()).await.map_err(|e| {
+            DownloadError::InternalError(format!("Failed to cancel download: {}", e))
+        })?;
+        // The cancel rides on the running download's own signal, so it ends with that
+        // download and never reaches a later one of the same file
+        if let Some(signal) = self.stop_signal(file_id.clone()) {
+            signal.cancel();
+        }
 
         // Remove from progress trackers
         self.progress_trackers.write().await.remove(&file_id);

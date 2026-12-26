@@ -166,10 +166,23 @@ fn format_speed(bytes_per_sec: f64) -> String {
 #[derive(Debug, Default)]
 pub struct StopSignal {
     flag: AtomicBool,
+    /// The stop is a cancel: the download's partial file goes too (plan 70)
+    cancelled: AtomicBool,
     notify: Notify,
 }
 
 impl StopSignal {
+    /// Ask the download to stop, and to delete the partial file it wrote
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+        self.stop();
+    }
+
+    /// Whether the stop asked for is a cancel
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+
     /// Ask the download to stop
     pub fn stop(&self) {
         self.flag.store(true, Ordering::SeqCst);

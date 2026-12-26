@@ -320,8 +320,10 @@ async fn cancel_unknown_download_is_404() {
     assert!(body["error"].is_string(), "{body}");
 }
 
+/// Cancel takes the file out of the queue (plan 70), as the web UI's "Stop and remove"
+/// says; it was set back to waiting, and downloaded again at once
 #[tokio::test]
-async fn cancel_queued_download_returns_it_to_pending() {
+async fn cancel_takes_a_download_out_of_the_queue() {
     let app = seeded().await;
     app.db()
         .queue()
@@ -333,7 +335,8 @@ async fn cancel_queued_download_returns_it_to_pending() {
         .await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(stats(&app).await["downloading"], 0);
-    assert_eq!(stats(&app).await["pending"], 3);
+    assert_eq!(stats(&app).await["pending"], 2);
+    assert!(app.db().queue().get_by_file_id(3).await.unwrap().is_none());
 }
 
 #[tokio::test]
