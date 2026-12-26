@@ -207,9 +207,10 @@ async fn get_download_progress(
 ///
 /// DELETE /local/downloads/:id
 ///
-/// Cancels an active download by updating its status to pending.
-/// The download will not be retried until manually resumed. An id that is not in the
-/// queue is 404.
+/// Takes the file out of the queue and stops its download if it is running; the partial
+/// file that download wrote is deleted (plan 70). The provider keeps its copy, and the
+/// next sync may queue the file again. A download already past its last byte finishes.
+/// An id that is not in the queue is 404.
 async fn cancel_download(
     State(state): State<AppState>,
     Path(download_id): Path<RemoteId>,
