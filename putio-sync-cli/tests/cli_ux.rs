@@ -171,3 +171,59 @@ fn a_config_file_that_does_not_parse_is_still_reported() {
         .assert()
         .stderr(predicate::str::contains("parse"));
 }
+
+/// A format a command does not have is refused when the arguments are read, before the
+/// config, the database or the provider. Printing the table instead looks like a
+/// result to a script that asked for JSON.
+#[test]
+fn an_output_format_a_list_command_does_not_have_is_refused() {
+    let dir = assert_fs::TempDir::new().unwrap();
+    let config = dir.child("config.toml");
+    // No sign-in and no database: nothing can be asked or read
+    config.write_str("[download]\nworkers = 2\n").unwrap();
+    // English, whatever the machine running the tests speaks
+    let cli = || {
+        let mut cmd = cli();
+        for name in ["PUTIO_SYNC_LANG", "LANGUAGE", "LC_ALL", "LC_MESSAGES"] {
+            cmd.env_remove(name);
+        }
+        cmd.env("LANG", "C");
+        cmd
+    };
+    for command in [
+        &["queue", "list"][..],
+        &["queue", "stats"],
+        &["transfers", "list"],
+    ] {
+        for format in ["xml", "JSON", "csv"] {
+            cli()
+                .env("HOME", dir.path())
+                .arg("--config")
+                .arg(config.path())
+                .args(command)
+                .args(["-o", format])
+                .assert()
+                .code(2)
+                .stdout(predicate::str::is_empty())
+                .stderr(predicate::str::contains(format))
+                .stderr(predicate::str::contains("table"));
+        }
+    }
+    assert!(
+        !dir.child(".putiosync.db").path().exists(),
+        "a refused command opened the database"
+    );
+    // The formats they have still work
+    for command in [&["queue", "list"][..], &["queue", "stats"]] {
+        for format in ["table", "json"] {
+            cli()
+                .env("HOME", dir.path())
+                .arg("--config")
+                .arg(config.path())
+                .args(command)
+                .args(["--output", format])
+                .assert()
+                .success();
+        }
+    }
+}

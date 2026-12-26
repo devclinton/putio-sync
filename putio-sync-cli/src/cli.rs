@@ -1438,6 +1438,8 @@ pub enum QueueCommands {
             long = "output",
             value_name = "FORMAT",
             default_value = "table",
+            value_parser = ["table", "json"],
+            hide_possible_values = true,
             help = "Output format (table, json)"
         )]
         output: String,
@@ -1560,6 +1562,8 @@ pub enum QueueCommands {
             long = "output",
             value_name = "FORMAT",
             default_value = "table",
+            value_parser = ["table", "json"],
+            hide_possible_values = true,
             help = "Output format (table, json)"
         )]
         output: String,
@@ -1578,6 +1582,8 @@ pub enum TransfersCommands {
             long = "output",
             value_name = "FORMAT",
             default_value = "table",
+            value_parser = ["table", "json"],
+            hide_possible_values = true,
             help = "Output format (table, json)"
         )]
         output: String,

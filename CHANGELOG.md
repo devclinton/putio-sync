@@ -59,6 +59,8 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Fixed
 
+- `queue list`, `queue stats` and `transfers list` refuse an `--output` format they do
+  not have, as `history` and `stat` do. They printed the table instead.
 - `health` fails when the download folder is held (missing, not confirmed, not
   writable), and says why and what to do. It reported a healthy system while every
   download was on hold. A container that uses `health` as its health check now shows
