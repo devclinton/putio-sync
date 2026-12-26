@@ -59,6 +59,10 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
 
 ### Fixed
 
+- With two or more download workers, a file cancelled while downloading and picked up
+  again by another worker is no longer marked failed when the first download fails.
+  Each claim of a queue entry now carries its own token, and a worker settles only its
+  own claim.
 - `queue list`, `queue stats` and `transfers list` refuse an `--output` format they do
   not have, as `history` and `stat` do. They printed the table instead.
 - `health` fails when the download folder is held (missing, not confirmed, not

@@ -3978,11 +3978,16 @@ impl DownloadManager {
         self.work_notify.notify_waiters();
     }
 
-    /// Mark the row this worker claimed as failed, unless someone changed it meanwhile: a
-    /// file paused (or queued again, or removed) while its download was failing stays as
-    /// that person left it
-    async fn mark_failed(&self, queue: &putio_sync_db::QueueRepository<'_>, file_id: RemoteId) {
-        match queue.fail_claimed(file_id.clone()).await {
+    /// Mark the row this worker claimed (under `claim`) as failed, unless it changed
+    /// meanwhile: a file paused, queued again or removed while its download was failing
+    /// stays as that person left it, and a later claim by another worker is that worker's
+    async fn mark_failed(
+        &self,
+        queue: &putio_sync_db::QueueRepository<'_>,
+        file_id: RemoteId,
+        claim: i64,
+    ) {
+        match queue.fail_claimed(file_id.clone(), claim).await {
             Ok(true) => {}
             Ok(false) => info!(
                 file_id = file_id.log(),
@@ -4002,6 +4007,7 @@ impl DownloadManager {
             DownloadError::InternalError("Database required for queue processing".to_string())
         })?;
         let queue_repo = db.queue();
+        let claim = queue_item.claim;
         let file_id = queue_item.file_id;
 
         // Verify file still exists on Put.io and get current info
@@ -4027,7 +4033,7 @@ impl DownloadManager {
                             "No download link: {}", e
                         );
                         locked(&self.transient_failures).remove(&file_id);
-                        self.mark_failed(&queue_repo, file_id).await;
+                        self.mark_failed(&queue_repo, file_id, claim).await;
                         return Ok(true);
                     }
                     Err(e) => {
@@ -4157,7 +4163,7 @@ impl DownloadManager {
                         }
 
                         // Update queue status to failed
-                        self.mark_failed(&queue_repo, file_id).await;
+                        self.mark_failed(&queue_repo, file_id, claim).await;
 
                         Ok(true) // Still processed, even if failed
                     }

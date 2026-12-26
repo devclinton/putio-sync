@@ -500,6 +500,8 @@ impl Database {
             ("download_history", "verify", "TEXT"),
             ("download_history", "redownloads", "INTEGER"),
             ("download_queue", "redownload", "INTEGER NOT NULL DEFAULT 0"),
+            // The token of the claim a worker holds on the row (plan 69); 0 when unclaimed
+            ("download_queue", "claim", "INTEGER NOT NULL DEFAULT 0"),
         ] {
             self.add_column_if_missing(table, column, declaration)
                 .await?;
