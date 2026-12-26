@@ -146,8 +146,9 @@ The folder is held when it:
   folder** on the Status page or `putio-sync folder confirm`.
 - **can't be written to**, or **does not answer within 3 seconds** (a share that hangs).
 
-The Status page headline, the Queue and Active pages, `putio-sync status` and Doctor say
-which it is and what to do; **Check now** on Status or Doctor looks again at once.
+The Status page headline, the Queue and Active pages, `putio-sync status`,
+`putio-sync health` (which exits 1 while the folder is held) and Doctor say which it is
+and what to do; **Check now** on Status or Doctor looks again at once.
 Changing the download folder in Settings asks first and writes the file into the new
 folder.
 
