@@ -39,7 +39,7 @@ The full lists are under [What works](#what-works) and
 3. Run `putio-sync login` and paste the token when asked. The token is checked with one
    call to Real-Debrid and saved as `[auth] token`, the same place and the same file
    permissions (owner only) as a Put.io token. It is not shown on screen, and it is
-   hidden in logs, crash reports and `putio-sync config show`.
+   hidden in logs and crash reports.
 4. Start it with `putio-sync daemon` (or `putio-sync server --download`).
 
 The provider is read once at startup. To go back to Put.io, remove the `[provider]`
@@ -68,9 +68,8 @@ beside it the same way.
 
 Restart after adding a provider or switching one off. A changed token alone is used by
 the running daemon from its next request. `enabled = false` in that section switches the
-provider off without removing the token. The token is hidden in logs, crash reports and
-`putio-sync config show`, is not sent by the settings API and is left out of a settings
-export. With no `[providers.*]` section nothing changes for a Put.io install.
+provider off without removing the token. The token is hidden in logs and crash
+reports, is not sent by the settings API and is left out of a settings export. With no `[providers.*]` section nothing changes for a Put.io install.
 
 ### Signing in with a code instead
 
