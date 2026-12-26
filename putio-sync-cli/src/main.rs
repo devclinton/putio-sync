@@ -463,6 +463,9 @@ async fn run() {
             QueueCommands::Resume { files } => {
                 commands::queue::execute_resume(files, args.config).await
             }
+            QueueCommands::Retry { files } => {
+                commands::queue::execute_retry(files, args.config).await
+            }
             QueueCommands::Remove { files } => {
                 commands::queue::execute_remove(files, args.config).await
             }

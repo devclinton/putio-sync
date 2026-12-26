@@ -416,6 +416,19 @@ impl<'a> QueueRepository<'a> {
         .await
     }
 
+    /// Pause the `pending` rows among `file_ids`, leaving running ones alone: for a caller
+    /// in another process than the downloads, which cannot stop them (the CLI). Returns the
+    /// ids it changed.
+    pub async fn pause_pending(&self, file_ids: &[RemoteId]) -> DbResult<Vec<RemoteId>> {
+        self.set_status_where(
+            file_ids,
+            QueueStatus::Paused,
+            "status = 'pending'",
+            "Failed to pause queue items",
+        )
+        .await
+    }
+
     /// Put the `paused` rows among `file_ids` back to `pending`. Priority and row id are
     /// kept, so queue order is unchanged. Returns the ids it changed.
     pub async fn resume_files(&self, file_ids: &[RemoteId]) -> DbResult<Vec<RemoteId>> {

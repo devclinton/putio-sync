@@ -37,6 +37,24 @@ Real-Debrid is the default): see
 - `queue add --all` on Real-Debrid's top level skips the torrents, which list as folders.
   Pass their ids instead.
 
+### `queue`
+
+`queue list`, `add`, `pause`, `resume`, `retry`, `remove`, `priority`, `clear` and `stats`
+work on the download queue in the database, so they also work while the daemon runs.
+
+- `queue pause <ids>` pauses files that are waiting; `queue resume <ids>` puts paused
+  files back in the queue, in their old place. With no ids they turn the **Pause local
+  downloads** switch on and off, which stops running downloads too. A single running
+  download is paused from the web UI: the command line is another process and cannot
+  stop it.
+- A running daemon starts a resumed or retried file within about 30 seconds.
+- `queue retry <ids>` queues failed files again; with no ids, every failed file.
+- `queue remove <ids>` takes files out of the queue, and `queue priority <id> <n>` moves
+  one (higher is downloaded first).
+- Each of these acts on the files it can and prints a line for every id it left alone,
+  with the reason: it is not in the queue, or its status (a finished file is not resumed,
+  a failed one is retried, not resumed). The command then exits with an error.
+
 ### `files list`
 
 List files and folders on Put.io. (The old top-level `list`, `delete` and `create` still

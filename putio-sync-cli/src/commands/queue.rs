@@ -175,9 +175,8 @@ pub async fn execute_pause(file_ids: Vec<RemoteId>, config_path: Option<PathBuf>
 
     let config = load_config(config_path.clone())?;
     let db = open_database(&config, config_path.as_deref()).await?;
-    let queue_repo = db.queue();
 
-    let count = if file_ids.is_empty() {
+    if file_ids.is_empty() {
         // No files named: turn the Pause local downloads switch on. Rows keep their status.
         db.flags()
             .set_bool(NAS_DOWNLOADS_PAUSED, true)
@@ -188,22 +187,24 @@ pub async fn execute_pause(file_ids: Vec<RemoteId>, config_path: Option<PathBuf>
             t!("Pause local downloads is on; `queue resume` turns it off")
         );
         return Ok(());
-    } else {
-        // Pause specific files
-        let mut paused = 0;
-        for file_id in file_ids {
-            queue_repo
-                .update_status(file_id.clone(), QueueStatus::Paused)
-                .await
-                .with_context(|| format!("Failed to pause file {}", file_id))?;
-            paused += 1;
+    }
+
+    // Pending rows only. A running download belongs to the daemon's process, which this
+    // one cannot stop: marking its row paused would say so while the download carries on
+    let paused = db
+        .queue()
+        .pause_pending(&file_ids)
+        .await
+        .context("Failed to pause queue items")?;
+    println!("{}", t!("Paused {0} queue item(s)", paused.len()));
+    refused(&db, &file_ids, &paused, |status| {
+        if status == QueueStatus::Downloading.to_string() {
+            t!("it is downloading; pause it in the web UI, or stop every download with `queue pause` and no ids")
+        } else {
+            t!("it is {0}, not pending", status)
         }
-        paused
-    };
-
-    println!("{}", t!("Paused {0} queue item(s)", count));
-
-    Ok(())
+    })
+    .await
 }
 
 /// Execute queue resume subcommand
@@ -212,9 +213,8 @@ pub async fn execute_resume(file_ids: Vec<RemoteId>, config_path: Option<PathBuf
 
     let config = load_config(config_path.clone())?;
     let db = open_database(&config, config_path.as_deref()).await?;
-    let queue_repo = db.queue();
 
-    let count = if file_ids.is_empty() {
+    if file_ids.is_empty() {
         // No files named: turn the Pause local downloads switch off
         db.flags()
             .set_bool(NAS_DOWNLOADS_PAUSED, false)
@@ -222,21 +222,99 @@ pub async fn execute_resume(file_ids: Vec<RemoteId>, config_path: Option<PathBuf
             .context("Failed to turn the Pause local downloads switch off")?;
         println!("{}", t!("Pause local downloads is off"));
         return Ok(());
-    } else {
-        // Resume specific files
-        let mut resumed = 0;
-        for file_id in file_ids {
-            queue_repo
-                .update_status(file_id.clone(), QueueStatus::Pending)
-                .await
-                .with_context(|| format!("Failed to resume file {}", file_id))?;
-            resumed += 1;
+    }
+
+    let resumed = db
+        .queue()
+        .resume_files(&file_ids)
+        .await
+        .context("Failed to resume queue items")?;
+    println!("{}", t!("Resumed {0} queue item(s)", resumed.len()));
+    refused(&db, &file_ids, &resumed, |status| {
+        if status == QueueStatus::Failed.to_string() {
+            t!("it is failed, not paused; `queue retry` queues it again")
+        } else {
+            t!("it is {0}, not paused", status)
         }
-        resumed
+    })
+    .await
+}
+
+/// Execute queue retry subcommand: failed rows go back to pending, in their old place
+pub async fn execute_retry(file_ids: Vec<RemoteId>, config_path: Option<PathBuf>) -> Result<()> {
+    info!("Starting queue retry command");
+
+    let config = load_config(config_path.clone())?;
+    let db = open_database(&config, config_path.as_deref()).await?;
+    let queue_repo = db.queue();
+
+    // No files named: every failed row
+    let all = file_ids.is_empty();
+    let file_ids = if all {
+        queue_repo
+            .failed()
+            .await
+            .context("Failed to list failed queue items")?
+            .into_iter()
+            .map(|item| item.file_id)
+            .collect()
+    } else {
+        file_ids
     };
+    if file_ids.is_empty() {
+        println!("{}", t!("No failed items to retry"));
+        return Ok(());
+    }
 
-    println!("{}", t!("Resumed {0} queue item(s)", count));
+    let retried = queue_repo
+        .retry_files(&file_ids)
+        .await
+        .context("Failed to retry queue items")?;
+    println!("{}", t!("Queued {0} failed item(s) again", retried.len()));
+    if all {
+        // A row that stopped being failed in between needs no word
+        return Ok(());
+    }
+    refused(&db, &file_ids, &retried, |status| {
+        t!("it is {0}, not failed", status)
+    })
+    .await
+}
 
+/// Say why each of `asked` that is not in `done` was left alone, and fail when there is
+/// one: it is not in the queue, or `why` for the status it has
+async fn refused(
+    db: &Database,
+    asked: &[RemoteId],
+    done: &[RemoteId],
+    why: impl Fn(&str) -> String,
+) -> Result<()> {
+    let mut seen: Vec<&RemoteId> = Vec::new();
+    let mut left = 0;
+    for file_id in asked.iter().filter(|id| !done.contains(id)) {
+        if seen.contains(&file_id) {
+            continue;
+        }
+        seen.push(file_id);
+        let reason = match db
+            .queue()
+            .get_by_file_id(file_id.clone())
+            .await
+            .with_context(|| format!("Failed to look up file {}", file_id))?
+        {
+            Some(item) => why(&item.status),
+            None => t!("it is not in the queue"),
+        };
+        eprintln!("{}", t!("File {0} was left alone: {1}", file_id, reason));
+        left += 1;
+    }
+    if left > 0 {
+        anyhow::bail!(t!(
+            "{0} of {1} file(s) were left alone",
+            left,
+            left + done.len()
+        ));
+    }
     Ok(())
 }
 
@@ -252,17 +330,32 @@ pub async fn execute_remove(file_ids: Vec<RemoteId>, config_path: Option<PathBuf
     let db = open_database(&config, config_path.as_deref()).await?;
     let queue_repo = db.queue();
 
+    let mut removed = Vec::new();
     for file_id in &file_ids {
+        if removed.contains(file_id) || !in_queue(&db, file_id).await? {
+            continue;
+        }
         queue_repo
             .remove(file_id.clone())
             .await
             .with_context(|| format!("Failed to remove file {} from queue", file_id))?;
         println!("{}", t!("Removed file {0} from queue", file_id));
+        removed.push(file_id.clone());
     }
 
-    println!("\n{}", t!("Removed {0} file(s) from queue", file_ids.len()));
+    println!("\n{}", t!("Removed {0} file(s) from queue", removed.len()));
+    // A row that turned up since the look above
+    refused(&db, &file_ids, &removed, |status| t!("it is {0}", status)).await
+}
 
-    Ok(())
+/// Whether `file_id` has a queue row
+async fn in_queue(db: &Database, file_id: &RemoteId) -> Result<bool> {
+    Ok(db
+        .queue()
+        .get_by_file_id(file_id.clone())
+        .await
+        .with_context(|| format!("Failed to look up file {}", file_id))?
+        .is_some())
 }
 
 /// Execute queue clear subcommand
@@ -325,6 +418,9 @@ pub async fn execute_priority(
     let db = open_database(&config, config_path.as_deref()).await?;
     let queue_repo = db.queue();
 
+    if !in_queue(&db, &file_id).await? {
+        anyhow::bail!(t!("File {0} is not in the queue", file_id));
+    }
     queue_repo
         .update_priority(file_id.clone(), priority)
         .await
