@@ -149,6 +149,11 @@ changelogs, such as [putio-sync-cli/CHANGELOG.md](putio-sync-cli/CHANGELOG.md).
   one IP, so a client with a stale token could lock the owner out. Startup now warns
   when `api.auth_token` is shorter than 24 characters.
 
+- A stalled transfer's age now survives a restart (074). The daemon keeps each watched
+  transfer's last progress in its database, so after the weekly restart the Transfers page
+  still shows how long a transfer has been stuck, and the "Transfer stalled" warning and
+  `transfer.stuck` event are not sent again for a stall already reported.
+
 ## [0.6.1] - 2026-12-14
 
 ### Fixed
