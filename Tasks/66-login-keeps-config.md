@@ -1,6 +1,6 @@
 # 66: login keeps the config file
 
-**Status:** in review. **Type:** `fix:`. **Branch:** `fix/login-keeps-config`
+**Status:** done (PR #219). **Type:** `fix:`. **Branch:** `fix/login-keeps-config`
 
 Touches where the sign-in is saved; approved by the user ("Fix login").
 
@@ -39,7 +39,7 @@ token and through a Put.io token saved as the default and beside another provide
       and `cargo test --workspace` pass
 - [x] Changelog updated
 - [x] Independent review, findings handled
-- [ ] PR CI green
+- [x] PR CI green
 
 ## Known and left
 
